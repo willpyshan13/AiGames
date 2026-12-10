@@ -1,3 +1,6 @@
+#[path = "twenty_four.rs"]
+mod twenty_four;
+use twenty_four::*;
 #[path = "forest_train.rs"]
 mod forest_train;
 use forest_train::*;
@@ -161,6 +164,7 @@ enum GameMode {
     Sokoban,
     Sudoku,
     MagicSquare,
+    TwentyFour,
     Breakout,
     ElementLab,
     LightPath,
@@ -207,6 +211,7 @@ impl GameMode {
             Self::Sokoban => "推箱子",
             Self::Sudoku => "数独乐园",
             Self::MagicSquare => "幻方",
+            Self::TwentyFour => "24点挑战",
             Self::Breakout => "霓虹打砖块",
             Self::ElementLab => "元素小实验室",
             Self::LightPath => "光路小侦探",
@@ -253,6 +258,7 @@ impl GameMode {
             Self::Sokoban => "把每个箱子推到发光的目标格",
             Self::Sudoku => "4×4 入门、6×6 进阶与 9×9 经典数独",
             Self::MagicSquare => "高级幻方：让每行、每列与两条对角线的和相同",
+            Self::TwentyFour => "一次生成 3 道题，用加减乘除拼出 24",
             Self::Breakout => "拖动挡板反弹小球，连击砖块收集道具",
             Self::ElementLab => "点亮元素周期表，拼出生活里的小配方",
             Self::LightPath => "旋转镜片，让光束反射并点亮水晶",
@@ -330,6 +336,9 @@ impl GameMode {
             }
             Self::MagicSquare => {
                 "选择空格后用数字键填写数值，按下一个数字可继续输入两位数；每行、每列和两条对角线的和都要相同。"
+            }
+            Self::TwentyFour => {
+                "一次生成 3 道必有解题目，点上方扑克牌和下方运算符拼出完整算式，凑出 24 即可过关。"
             }
             Self::Breakout => "左右拖动挡板接球，打碎砖块，接住掉落的道具。",
             Self::ElementLab => "在元素周期表中找到需要的元素，拼出水、氧气等小配方。",
@@ -4163,6 +4172,7 @@ struct Session {
     sokoban: SokobanGame,
     sudoku: SudokuGame,
     magic_square: MagicSquareGame,
+    twenty_four: TwentyFourGame,
     breakout: BreakoutGame,
     elements: ElementGame,
     light_path: LightPathGame,
@@ -4333,6 +4343,7 @@ impl Session {
             sokoban: SokobanGame::new(),
             sudoku: load_sudoku(),
             magic_square: load_magic_square(),
+            twenty_four: TwentyFourGame::new(),
             breakout: BreakoutGame::new(),
             elements: load_elements(),
             light_path: LightPathGame::new(),
@@ -4488,6 +4499,7 @@ impl Session {
             Ok("sokoban") => Some(GameMode::Sokoban),
             Ok("sudoku") => Some(GameMode::Sudoku),
             Ok("magic-square") => Some(GameMode::MagicSquare),
+            Ok("twenty-four") | Ok("24") => Some(GameMode::TwentyFour),
             _ => None,
         } {
             select_game(&mut session, mode);
@@ -5007,6 +5019,7 @@ fn select_game(s: &mut Session, mode: GameMode) {
             | GameMode::Sokoban
             | GameMode::Sudoku
             | GameMode::MagicSquare
+            | GameMode::TwentyFour
             | GameMode::RabbitHome => Work::default(),
             GameMode::Breakout => Work::default(),
             GameMode::ElementLab => Work::default(),
@@ -5322,6 +5335,15 @@ enum Action {
     MagicSquareCheck,
     MagicSquareNew,
     MagicSquareReset,
+    TwentyFourSelectPuzzle(usize),
+    TwentyFourCard(usize),
+    TwentyFourOp(OpKind),
+    TwentyFourParen(bool),
+    TwentyFourBackspace,
+    TwentyFourClear,
+    TwentyFourHint,
+    TwentyFourNext,
+    TwentyFourNewRound,
     LightRotate(usize),
     LightReset,
     LightNext,
@@ -7348,6 +7370,7 @@ fn layout_camera(
             | GameMode::Sokoban
             | GameMode::Sudoku
             | GameMode::MagicSquare
+            | GameMode::TwentyFour
             | GameMode::LightPath
     ) {
         camera.viewport = None;
@@ -7769,6 +7792,7 @@ fn rebuild_world(
                     | GameMode::Sokoban
                     | GameMode::Sudoku
                     | GameMode::MagicSquare
+                    | GameMode::TwentyFour
                     | GameMode::FreeBuild
                     | GameMode::CrystalGarden
             ) {
@@ -7837,6 +7861,7 @@ fn rebuild_world(
             | GameMode::Sokoban
             | GameMode::Sudoku
             | GameMode::MagicSquare
+            | GameMode::TwentyFour
     ) {
         return;
     }
@@ -8734,6 +8759,12 @@ fn tick(
         }
         if s.magic_square.elapsed_secs() / 5 != before / 5 {
             s.persist_magic_square();
+        }
+        return;
+    }
+    if s.mode == GameMode::TwentyFour {
+        if s.twenty_four.tick(time.delta_secs()) {
+            s.ui_dirty = true;
         }
         return;
     }
@@ -10252,6 +10283,7 @@ fn is_primary_game_action(action: &Action) -> bool {
             | Action::SudokuNew
             | Action::MagicSquareNew
             | Action::MagicSquareReset
+            | Action::TwentyFourNewRound
             | Action::LightNext
             | Action::BallStart
             | Action::CloudWalk(CloudAction::Enter)
@@ -11316,6 +11348,51 @@ fn buttons(
             Action::MagicSquareReset => {
                 if s.mode == GameMode::MagicSquare {
                     s.magic_square.reset();
+                }
+            }
+            Action::TwentyFourSelectPuzzle(idx) => {
+                if s.mode == GameMode::TwentyFour {
+                    s.twenty_four.select_puzzle(idx);
+                }
+            }
+            Action::TwentyFourCard(idx) => {
+                if s.mode == GameMode::TwentyFour {
+                    s.twenty_four.tap_card(idx);
+                }
+            }
+            Action::TwentyFourOp(op) => {
+                if s.mode == GameMode::TwentyFour {
+                    s.twenty_four.tap_op(op);
+                }
+            }
+            Action::TwentyFourParen(open) => {
+                if s.mode == GameMode::TwentyFour {
+                    s.twenty_four.tap_paren(open);
+                }
+            }
+            Action::TwentyFourBackspace => {
+                if s.mode == GameMode::TwentyFour {
+                    s.twenty_four.backspace();
+                }
+            }
+            Action::TwentyFourClear => {
+                if s.mode == GameMode::TwentyFour {
+                    s.twenty_four.clear();
+                }
+            }
+            Action::TwentyFourHint => {
+                if s.mode == GameMode::TwentyFour {
+                    s.twenty_four.hint();
+                }
+            }
+            Action::TwentyFourNext => {
+                if s.mode == GameMode::TwentyFour {
+                    s.twenty_four.next_or_new_round();
+                }
+            }
+            Action::TwentyFourNewRound => {
+                if s.mode == GameMode::TwentyFour {
+                    s.twenty_four.new_round();
                 }
             }
             Action::LightRotate(index) => {
@@ -13150,6 +13227,16 @@ fn rebuild_ui(
         magic_square_ui(
             &mut commands,
             &s.magic_square,
+            &art,
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::TwentyFour {
+        warm_puzzle_ui::twenty_four_ui(
+            &mut commands,
+            &s.twenty_four,
             &art,
             layout.width / ui_scale.0,
             layout.height / ui_scale.0,
@@ -27397,6 +27484,11 @@ fn library_icon(parent: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                             );
                         }
                     }
+                }
+                GameMode::TwentyFour => {
+                    block(icon, 13., 15., 25., 36., 5., pale);
+                    block(icon, 32., 19., 25., 36., 5., white);
+                    block(icon, 37., 26., 15., 15., 4., Color::srgb(0.79, 0.27, 0.23));
                 }
                 GameMode::Classic2048 | GameMode::Klotski | GameMode::Sokoban => {
                     for (x, y) in [(13., 13.), (37., 13.), (13., 37.), (37., 37.)] {

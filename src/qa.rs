@@ -1583,6 +1583,19 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             });
             p.push_back(QaStep::Shot("new-puzzle"));
         }
+        GameMode::TwentyFour => {
+            click(&mut p, TwentyFourCard(0));
+            click(&mut p, TwentyFourOp(OpKind::Add));
+            click(&mut p, TwentyFourCard(1));
+            click(&mut p, TwentyFourHint);
+            click(&mut p, TwentyFourClear);
+            click(&mut p, TwentyFourSelectPuzzle(1));
+            check(&mut p, "切换到第 2 题", |s| s.twenty_four.active_idx == 1);
+            click(&mut p, TwentyFourNewRound);
+            check(&mut p, "生成 3 道新题并回到第 1 题", |s| {
+                s.twenty_four.active_idx == 0 && s.twenty_four.puzzles.len() == 3
+            });
+        }
     }
     p.push_back(QaStep::Shot("checked"));
     if !matches!(s.mode, GameMode::Descent | GameMode::GoldRunner) {

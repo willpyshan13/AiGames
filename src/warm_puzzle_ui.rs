@@ -2815,3 +2815,434 @@ pub(super) fn magic_square_ui(
             }
         });
 }
+
+// ============================================================================
+// 7. TWENTY-FOUR (Warm Storybook Poker Tabletop)
+// ============================================================================
+fn spawn_poker_card(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    idx: usize,
+    value: u8,
+    suit: u8,
+    used: bool,
+    card_w: f32,
+    card_h: f32,
+) {
+    let suit_sym = match suit % 4 {
+        0 => "♠",
+        1 => "♥",
+        2 => "♣",
+        _ => "♦",
+    };
+    let is_red = matches!(suit % 4, 1 | 3);
+    let ink = if used {
+        if is_red {
+            Color::srgb_u8(194, 134, 126)
+        } else {
+            Color::srgb_u8(134, 118, 102)
+        }
+    } else if is_red {
+        Color::srgb_u8(201, 69, 59)
+    } else {
+        Color::srgb_u8(46, 36, 28)
+    };
+    let (bg, border, bottom_b) = if used {
+        (Color::srgb_u8(239, 228, 210), Color::srgb_u8(199, 174, 139), 2.5)
+    } else {
+        (Color::srgb_u8(255, 253, 249), Color::srgb_u8(212, 181, 141), 5.5)
+    };
+    let corner_fs = (card_h * 0.115).clamp(11., 16.);
+    let center_fs = (card_h * 0.34).clamp(28., 44.);
+
+    parent
+        .spawn((
+            Button,
+            Action::TwentyFourCard(idx),
+            ButtonTone(bg),
+            Node {
+                width: Val::Px(card_w),
+                height: Val::Px(card_h),
+                padding: UiRect::axes(Val::Px(9.), Val::Px(7.)),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::SpaceBetween,
+                border: UiRect {
+                    left: Val::Px(2.),
+                    right: Val::Px(2.),
+                    top: Val::Px(2.),
+                    bottom: Val::Px(bottom_b),
+                },
+                ..default()
+            },
+            BackgroundColor(bg),
+            BorderColor(border),
+            BorderRadius::all(Val::Px(15.)),
+        ))
+        .with_children(|card| {
+            card.spawn(Node {
+                width: Val::Percent(100.),
+                justify_content: JustifyContent::FlexStart,
+                ..row()
+            })
+            .with_children(|top| {
+                label(top, art, format!("{value} {suit_sym}"), corner_fs, ink);
+            });
+            card.spawn(Node {
+                width: Val::Percent(100.),
+                flex_grow: 1.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|mid| {
+                label(mid, art, value.to_string(), center_fs, ink);
+            });
+            card.spawn(Node {
+                width: Val::Percent(100.),
+                justify_content: JustifyContent::FlexEnd,
+                ..row()
+            })
+            .with_children(|bot| {
+                label(bot, art, format!("{suit_sym} {value}"), corner_fs, ink);
+            });
+        });
+}
+
+fn spawn_twenty_four_tab(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    idx: usize,
+    active: bool,
+    solved: bool,
+) {
+    let text = if solved {
+        format!("第 {} 题 ✓", idx + 1)
+    } else {
+        format!("第 {} 题", idx + 1)
+    };
+    let (bg, border, fg) = if active {
+        (WARM_ORANGE, WARM_ORANGE_DARK, Color::WHITE)
+    } else if solved {
+        (
+            Color::srgb_u8(227, 243, 231),
+            Color::srgb_u8(130, 193, 151),
+            Color::srgb_u8(45, 122, 77),
+        )
+    } else {
+        (Color::NONE, Color::NONE, WARM_MUTED)
+    };
+    parent
+        .spawn((
+            Button,
+            Action::TwentyFourSelectPuzzle(idx),
+            ButtonTone(bg),
+            Node {
+                height: Val::Px(30.),
+                padding: UiRect::horizontal(Val::Px(12.)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(Val::Px(if active || solved { 1.5 } else { 0. })),
+                ..default()
+            },
+            BackgroundColor(bg),
+            BorderColor(border),
+            BorderRadius::all(Val::Px(9.)),
+        ))
+        .with_children(|btn| {
+            label(btn, art, text, 13., fg);
+        });
+}
+
+pub(super) fn twenty_four_ui(
+    commands: &mut Commands,
+    g: &TwentyFourGame,
+    art: &Art,
+    width: f32,
+    height: f32,
+) {
+    let p = g.active();
+    let clock = g.clock_label();
+    let eval = p.eval();
+    let (res_bg, res_border, res_fg, res_text) = if p.solved {
+        (
+            Color::srgb_u8(227, 243, 231),
+            Color::srgb_u8(130, 193, 151),
+            Color::srgb_u8(45, 122, 77),
+            "= 24 ✓".to_owned(),
+        )
+    } else if let Some(val) = eval {
+        (
+            Color::srgb_u8(250, 238, 218),
+            Color::srgb_u8(214, 184, 140),
+            WARM_INK,
+            format!("= {}", val.format_value()),
+        )
+    } else {
+        (
+            Color::srgb_u8(250, 244, 234),
+            Color::srgb_u8(223, 203, 176),
+            WARM_MUTED,
+            g.feedback.clone(),
+        )
+    };
+
+    let card_h = (height - 196.).clamp(104., 152.);
+    let card_w = (card_h * 0.74).clamp(78., 112.);
+    let card_gap = ((width - 120. - card_w * 4.) / 3.).clamp(12., 28.);
+    let btn_h = (height * 0.12).clamp(40., 48.);
+    let op_w = ((width - 420.) / 6.8).clamp(42., 56.);
+    let next_label = if g.all_solved() {
+        "再来 3 题".to_owned()
+    } else {
+        format!("下一题 ({}/3)", g.solved_count())
+    };
+
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                padding: UiRect::axes(Val::Px(16.), Val::Px(12.)),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::SpaceBetween,
+                row_gap: Val::Px(10.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(WARM_PAPER),
+        ))
+        .with_children(|root| {
+            // Top bar
+            root.spawn(Node {
+                width: Val::Percent(100.),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(8.),
+                ..row()
+            })
+            .with_children(|top| {
+                top.spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(8.),
+                    ..row()
+                })
+                .with_children(|left| {
+                    toy_back_button(left, art, false);
+                    toy_title_pill(left, art, "24点挑战", 15.);
+                    left.spawn((
+                        Node {
+                            padding: UiRect::all(Val::Px(3.)),
+                            column_gap: Val::Px(4.),
+                            border: UiRect::all(Val::Px(2.)),
+                            ..row()
+                        },
+                        BackgroundColor(WARM_SEG_BG),
+                        BorderColor(WARM_SEG_BORDER),
+                        BorderRadius::all(Val::Px(13.)),
+                    ))
+                    .with_children(|tabs| {
+                        for idx in 0..3 {
+                            spawn_twenty_four_tab(
+                                tabs,
+                                art,
+                                idx,
+                                g.active_idx == idx,
+                                g.puzzles[idx].solved,
+                            );
+                        }
+                    });
+                });
+                top.spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(8.),
+                    ..row()
+                })
+                .with_children(|right| {
+                    toy_stat_pill(right, art, clock, 13., WARM_GREEN_TEXT, false);
+                    toy_button(
+                        right,
+                        art,
+                        "换 3 题",
+                        Some(Action::TwentyFourNewRound),
+                        Val::Px(82.),
+                        34.,
+                        13.5,
+                        ToyTone::Primary,
+                    );
+                });
+            });
+
+            // Oak tabletop mat
+            root.spawn((
+                Node {
+                    width: Val::Percent(100.),
+                    flex_grow: 1.,
+                    padding: UiRect::axes(Val::Px(18.), Val::Px(12.)),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    row_gap: Val::Px(10.),
+                    border: toy_tray_border(),
+                    ..default()
+                },
+                BackgroundColor(WARM_TRAY_BG),
+                BorderColor(WARM_TRAY_BORDER),
+                BorderRadius::all(Val::Px(22.)),
+            ))
+            .with_children(|mat| {
+                mat.spawn(Node {
+                    width: Val::Percent(100.),
+                    flex_grow: 1.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(card_gap),
+                    ..row()
+                })
+                .with_children(|cards| {
+                    for idx in 0..4 {
+                        spawn_poker_card(
+                            cards,
+                            art,
+                            idx,
+                            p.cards[idx],
+                            p.suits[idx],
+                            p.is_card_used(idx),
+                            card_w,
+                            card_h,
+                        );
+                    }
+                });
+
+                mat.spawn((
+                    Node {
+                        width: Val::Percent(100.),
+                        height: Val::Px(46.),
+                        padding: UiRect::horizontal(Val::Px(14.)),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(10.),
+                        border: UiRect::all(Val::Px(2.)),
+                        ..row()
+                    },
+                    BackgroundColor(WARM_CARD),
+                    BorderColor(Color::srgb_u8(201, 173, 134)),
+                    BorderRadius::all(Val::Px(14.)),
+                ))
+                .with_children(|expr| {
+                    let expr_fs = if p.tokens.is_empty() { 13.5 } else { 20. };
+                    let expr_color = if p.tokens.is_empty() { WARM_MUTED } else { WARM_INK };
+                    label(expr, art, p.expr_text(), expr_fs, expr_color);
+                    expr.spawn((
+                        Node {
+                            padding: UiRect::axes(Val::Px(12.), Val::Px(5.)),
+                            border: UiRect::all(Val::Px(1.5)),
+                            ..default()
+                        },
+                        BackgroundColor(res_bg),
+                        BorderColor(res_border),
+                        BorderRadius::all(Val::Px(10.)),
+                    ))
+                    .with_children(|res| {
+                        label(res, art, res_text, 14., res_fg);
+                    });
+                });
+            });
+
+            // Bottom controls bar
+            root.spawn(Node {
+                width: Val::Percent(100.),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(10.),
+                ..row()
+            })
+            .with_children(|bar| {
+                bar.spawn(Node {
+                    column_gap: Val::Px(7.),
+                    ..row()
+                })
+                .with_children(|ops| {
+                    for op in [OpKind::Add, OpKind::Sub, OpKind::Mul, OpKind::Div] {
+                        toy_button(
+                            ops,
+                            art,
+                            op.symbol(),
+                            Some(Action::TwentyFourOp(op)),
+                            Val::Px(op_w),
+                            btn_h,
+                            22.,
+                            ToyTone::Cream,
+                        );
+                    }
+                    toy_button(
+                        ops,
+                        art,
+                        "(",
+                        Some(Action::TwentyFourParen(true)),
+                        Val::Px(op_w),
+                        btn_h,
+                        20.,
+                        ToyTone::Cream,
+                    );
+                    toy_button(
+                        ops,
+                        art,
+                        ")",
+                        Some(Action::TwentyFourParen(false)),
+                        Val::Px(op_w),
+                        btn_h,
+                        20.,
+                        ToyTone::Cream,
+                    );
+                });
+
+                bar.spawn(Node {
+                    column_gap: Val::Px(7.),
+                    ..row()
+                })
+                .with_children(|tools| {
+                    toy_button(
+                        tools,
+                        art,
+                        "退格",
+                        Some(Action::TwentyFourBackspace),
+                        Val::Px(64.),
+                        btn_h,
+                        14.,
+                        ToyTone::Cream,
+                    );
+                    toy_button(
+                        tools,
+                        art,
+                        "提示",
+                        Some(Action::TwentyFourHint),
+                        Val::Px(64.),
+                        btn_h,
+                        14.,
+                        ToyTone::Cream,
+                    );
+                    toy_button(
+                        tools,
+                        art,
+                        "清空",
+                        Some(Action::TwentyFourClear),
+                        Val::Px(64.),
+                        btn_h,
+                        14.,
+                        ToyTone::Danger,
+                    );
+                    toy_button(
+                        tools,
+                        art,
+                        next_label,
+                        Some(Action::TwentyFourNext),
+                        Val::Px(116.),
+                        btn_h,
+                        14.,
+                        ToyTone::Active,
+                    );
+                });
+            });
+        });
+}
