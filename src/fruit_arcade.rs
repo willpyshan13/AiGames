@@ -1,104 +1,128 @@
 use super::*;
 const GOLD: Color = Color::srgb(1., 0.79, 0.28);
 const DARK: Color = Color::srgb(0.035, 0.065, 0.15);
-const RED: Color = Color::srgb(0.84, 0.25, 0.20);
-const RATES: [u32; 5] = [3, 4, 5, 6, 10];
 const NAMES: [&str; 5] = ["樱桃", "柠檬", "葡萄", "橙子", "幸运 7"];
 pub(super) struct ArcadeGame {
-    points: u32,
-    bets: [u32; 5],
-    running: bool,
-    age: f32,
-    clock: f32,
-    head: usize,
-    start: usize,
-    target: usize,
-    prize: u32,
+    pub(super) reels: [f32; 3],
+    pub(super) stopped: [bool; 3],
+    pub(super) target: [usize; 3],
+    pub(super) spinning: bool,
+    pub(super) won: bool,
+    pub(super) attempts_left: u8,
+    pub(super) rounds_won: u32,
+    pub(super) round: u32,
+    feedback: String,
     seed: u64,
-    played: bool,
 }
 impl ArcadeGame {
     #[cfg(debug_assertions)]
     pub(super) fn qa_state(&self) -> serde_json::Value {
-        serde_json::json!({"points": self.points, "bets": self.bets,
-            "running": self.running, "played": self.played, "prize": self.prize})
+        serde_json::json!({"spinning": self.spinning, "won": self.won, "stopped": self.stopped,
+            "target": self.target, "attempts_left": self.attempts_left,
+            "rounds_won": self.rounds_won, "round": self.round})
     }
     pub(super) fn new() -> Self {
         Self {
-            points: 1000,
-            bets: [0; 5],
-            running: false,
-            age: 0.,
-            clock: 0.,
-            head: 0,
-            start: 0,
-            target: 0,
-            prize: 0,
+            reels: [0., 1.7, 3.2],
+            stopped: [true; 3],
+            target: [0, 4, 2],
+            spinning: false,
+            won: false,
+            attempts_left: 3,
+            rounds_won: 0,
+            round: 1,
+            feedback: "看清目标组合，按节奏逐列停轮。".into(),
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos() as u64)
                 .unwrap_or(7)
                 | 1,
-            played: false,
         }
     }
-    fn total(&self) -> u32 {
-        self.bets.iter().sum()
-    }
-    pub(super) fn add(&mut self, i: usize) {
-        if !self.running && i < 5 && self.total() + 10 <= self.points {
-            self.bets[i] += 10;
-        }
-    }
-    pub(super) fn clear(&mut self) {
-        if !self.running {
-            self.bets = [0; 5];
-        }
-    }
-    pub(super) fn refill(&mut self) {
-        if !self.running {
-            self.points = self.points.saturating_add(1000).min(999999);
-        }
-    }
-    pub(super) fn spin(&mut self) {
-        if self.running || self.total() == 0 || self.total() > self.points {
-            return;
-        }
+    fn next(&mut self) -> u64 {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 7;
         self.seed ^= self.seed << 17;
-        self.begin((self.seed % 20) as usize);
+        self.seed
     }
-    pub(super) fn begin(&mut self, target: usize) {
-        if self.running || self.total() == 0 || self.total() > self.points {
+    pub(super) fn spin(&mut self) {
+        if self.spinning || self.won || self.attempts_left == 0 {
             return;
         }
-        self.points -= self.total();
-        self.running = true;
-        self.clock = 0.;
-        self.prize = 0;
-        self.start = self.head;
-        self.target = target % 20;
-        self.played = true;
+        for i in 0..3 {
+            self.reels[i] = (self.next() % 500) as f32 / 100.;
+        }
+        self.stopped = [false; 3];
+        self.spinning = true;
+        self.feedback = "转轮启动！逐列按下停止键。".into();
+    }
+    pub(super) fn stop(&mut self, reel: usize) {
+        if !self.spinning || reel >= 3 || self.stopped[reel] {
+            return;
+        }
+        self.reels[reel] = self.reels[reel].round().rem_euclid(NAMES.len() as f32);
+        self.stopped[reel] = true;
+        if self.stopped.iter().all(|&stopped| stopped) {
+            self.spinning = false;
+            self.attempts_left = self.attempts_left.saturating_sub(1);
+            let result = self
+                .reels
+                .map(|position| position.round() as usize % NAMES.len());
+            if result == self.target {
+                self.won = true;
+                self.rounds_won += 1;
+                self.feedback = "三列全中！目标组合完成。".into();
+            } else if self.attempts_left == 0 {
+                self.feedback = "本轮机会用完了，查看结果后再开新一轮。".into();
+            } else {
+                self.feedback = format!(
+                    "本次 {} · 还剩 {} 次机会。",
+                    Self::describe(result),
+                    self.attempts_left
+                );
+            }
+        }
+    }
+    fn describe(result: [usize; 3]) -> String {
+        result
+            .into_iter()
+            .map(|symbol| NAMES[symbol])
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+    pub(super) fn new_round(&mut self) {
+        if self.spinning || (self.attempts_left > 0 && !self.won) {
+            return;
+        }
+        self.round = self.round.wrapping_add(1);
+        self.target = std::array::from_fn(|_| (self.next() % NAMES.len() as u64) as usize);
+        self.attempts_left = 3;
+        self.won = false;
+        self.stopped = [true; 3];
+        self.feedback = "新目标已准备好，找准节奏逐列停轮。".into();
+    }
+    pub(super) fn preview(&mut self) {
+        self.target = [0, 4, 2];
+        self.reels = [0., 4., 2.];
+        self.attempts_left = 2;
+        self.rounds_won = 1;
+        self.won = true;
+        self.stopped = [true; 3];
+        self.feedback = "三列全中！目标组合完成。".into();
     }
     pub(super) fn advance(&mut self, dt: f32) -> bool {
         let dt = dt.clamp(0., 0.1);
-        self.age += dt;
-        if !self.running {
-            return false;
+        if self.spinning {
+            for i in 0..3 {
+                if !self.stopped[i] {
+                    let speed = 2.4 + i as f32 * 0.32;
+                    self.reels[i] = (self.reels[i] + dt * speed).rem_euclid(NAMES.len() as f32);
+                }
+            }
+            true
+        } else {
+            false
         }
-        self.clock += dt;
-        let t = (self.clock / 4.8).min(1.);
-        let steps = 80 + (self.target + 20 - self.start) % 20;
-        self.head = (self.start + (steps as f32 * (1. - (1. - t).powi(3))).floor() as usize) % 20;
-        if t >= 1. {
-            self.head = self.target;
-            self.running = false;
-            self.prize = self.bets[self.target % 5] * RATES[self.target % 5];
-            self.points = self.points.saturating_add(self.prize).min(999999);
-            return true;
-        }
-        false
     }
 }
 fn rect(p: &mut ChildSpawnerCommands, x: f32, y: f32, w: f32, h: f32, c: Color, r: f32) {
@@ -169,23 +193,81 @@ fn fruit(p: &mut ChildSpawnerCommands, symbol: usize) {
 
 #[derive(Component)]
 pub(super) enum ArcadeMotion {
-    Lamp(usize),
+    Fruit(usize, usize, f32, f32),
 }
 pub(super) fn arcade_ui(commands: &mut Commands, s: &Session, art: &Art, width: f32, height: f32) {
     let g = &s.arcade;
-    let panel_scale = ((height - 98.) / 442.).clamp(0.7, 1.3);
-    let gold = Color::srgb(0.98, 0.72, 0.25);
-    let ink = Color::srgb(0.025, 0.055, 0.085);
-    let panel_color = Color::srgb(0.035, 0.11, 0.14);
-    let frame = Color::srgb(0.39, 0.20, 0.13);
-    let cw = (width - 340.).min(900.).max(540.);
-    let ch = (height - 96.).max(400.);
-    let sx = cw + 36.;
-    let sw = (width - sx - 20.).max(230.);
-    let tile = ((cw - 50.) / 6.).min((ch - 50.) / 6.).floor();
-    let board_w = tile * 6.;
-    let bx = (cw - board_w) * 0.5;
-    let by = (ch - board_w) * 0.5;
+    // Orientation follows the viewport ratio, not a fixed width breakpoint;
+    // portrait tablets should keep the reel as the main stage too.
+    let portrait = width < height;
+    // Budget the lower target/controls panel first so a short portrait window
+    // cannot push it below the viewport; then scale the cabinet into the rest.
+    let compact_portrait = portrait && height < 420.;
+    let cabinet_y = if compact_portrait { 56. } else { 78. };
+    let cabinet_w = if portrait {
+        (width - 24.).max(1.)
+    } else {
+        (width * 0.62).min(790.).max(520.)
+    };
+    let cabinet_h = if portrait {
+        let panel_budget = if compact_portrait {
+            (height * 0.32).clamp(90., 125.)
+        } else {
+            (height * 0.33).clamp(240., 300.)
+        };
+        (height - cabinet_y - 10. - panel_budget)
+            .clamp(140., if compact_portrait { 410. } else { 590. })
+            .min(height * if compact_portrait { 0.56 } else { 0.60 })
+    } else {
+        (height - 112.).clamp(250., 620.)
+    };
+    let cabinet_x = if portrait { 12. } else { 20. };
+    let side_x = if portrait {
+        12.
+    } else {
+        cabinet_x + cabinet_w + 28.
+    };
+    let side_y = if portrait {
+        cabinet_y + cabinet_h + 10.
+    } else {
+        82.
+    };
+    let side_w = if portrait {
+        (width - 24.).max(1.)
+    } else {
+        (width - side_x - 24.).max(220.)
+    };
+    let scale_floor = if portrait {
+        let floor = if compact_portrait { 0.30 } else { 0.42 };
+        ((height - side_y).max(0.) / 345.).clamp(floor, 0.58)
+    } else {
+        0.58
+    };
+    let scale = (cabinet_w / 790.)
+        .min(cabinet_h / 620.)
+        .clamp(scale_floor, 1.);
+    let reel_w = if portrait {
+        ((cabinet_w - 74. * scale) / 3.).max(40.)
+    } else {
+        ((cabinet_w - 74.) / 3.).max(72.)
+    };
+    let reel_min_h = if portrait && cabinet_h < 200. {
+        60.
+    } else {
+        100.
+    };
+    let reel_h = (cabinet_h * 0.43).clamp(reel_min_h, 250.);
+    let reel_top = cabinet_h * 0.25;
+    let reel_gap = 8. * scale;
+    let reel_step = reel_h / 3.;
+    // Keep each fruit inside its own visible reel cell; the former fixed minimum
+    // made neighboring symbols overlap on short portrait reels.
+    let symbol_size = (reel_step * 0.72).clamp(18., 84.);
+    let first_reel_x = (cabinet_w - reel_w * 3. - reel_gap * 2.) * 0.5;
+    let berry = Color::srgb_u8(126, 25, 36);
+    let cherry = Color::srgb_u8(209, 56, 47);
+    let cream = Color::srgb_u8(255, 246, 222);
+    let dark = Color::srgb_u8(54, 29, 30);
     commands
         .spawn((
             UiRoot,
@@ -194,14 +276,14 @@ pub(super) fn arcade_ui(commands: &mut Commands, s: &Session, art: &Art, width: 
                 height: Val::Percent(100.),
                 ..default()
             },
-            BackgroundColor(ink),
+            BackgroundColor(Color::srgb_u8(32, 25, 32)),
         ))
         .with_children(|root| {
             root.spawn(Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(22.),
-                right: Val::Px(22.),
-                top: Val::Px(12.),
+                left: Val::Px(20.),
+                right: Val::Px(20.),
+                top: Val::Px(10.),
                 justify_content: JustifyContent::SpaceBetween,
                 align_items: AlignItems::Center,
                 ..row()
@@ -213,328 +295,375 @@ pub(super) fn arcade_ui(commands: &mut Commands, s: &Session, art: &Art, width: 
                         ..default()
                     })
                     .with_children(|brand| {
-                        label(brand, art, "经典水果机", 30., gold);
+                        label(brand, art, "经典水果机", 27. * scale, GOLD);
                         label(
                             brand,
                             art,
-                            "复古跑灯 · 亮灯停下的水果决定结果",
-                            13.,
-                            Color::srgb(0.69, 0.68, 0.58),
+                            "节奏挑战 · 看目标组合逐列停轮",
+                            13. * scale,
+                            Color::srgb_u8(213, 195, 175),
                         );
                     });
-                header.spawn(row()).with_children(|nav| {
-                    button(
-                        nav,
-                        art,
-                        "怎么玩",
-                        Action::Help,
-                        82.,
-                        38.,
-                        panel_color,
-                        Color::WHITE,
-                    );
-                    button(
-                        nav,
-                        art,
-                        "游戏库",
-                        Action::Library,
-                        86.,
-                        38.,
-                        panel_color,
-                        Color::WHITE,
-                    );
-                });
+                header
+                    .spawn(Node {
+                        column_gap: Val::Px(8. * scale),
+                        flex_shrink: 0.,
+                        ..row()
+                    })
+                    .with_children(|nav| {
+                        button(
+                            nav,
+                            art,
+                            "怎么玩",
+                            Action::Help,
+                            100. * scale,
+                            38. * scale,
+                            berry,
+                            Color::WHITE,
+                        );
+                        button(
+                            nav,
+                            art,
+                            "游戏库",
+                            Action::Library,
+                            100. * scale,
+                            38. * scale,
+                            berry,
+                            Color::WHITE,
+                        );
+                    });
             });
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
-                    left: Val::Px(18.),
-                    top: Val::Px(72.),
-                    width: Val::Px(cw),
-                    height: Val::Px(ch),
-                    border: UiRect::all(Val::Px(5.)),
+                    left: Val::Px(cabinet_x),
+                    top: Val::Px(cabinet_y),
+                    width: Val::Px(cabinet_w),
+                    height: Val::Px(cabinet_h),
+                    padding: UiRect::all(Val::Px(10. * scale)),
+                    border: UiRect::all(Val::Px(5. * scale)),
                     ..default()
                 },
-                BackgroundColor(frame),
-                BorderColor(gold),
-                BorderRadius::all(Val::Px(18.)),
+                BackgroundColor(berry),
+                BorderColor(GOLD),
+                BorderRadius::all(Val::Px(24. * scale)),
             ))
             .with_children(|cab| {
                 cab.spawn((
                     Node {
                         position_type: PositionType::Absolute,
-                        left: Val::Px(bx + tile),
-                        top: Val::Px(by + tile),
-                        width: Val::Px(tile * 4.),
-                        height: Val::Px(tile * 4.),
-                        border: UiRect::all(Val::Px(3.)),
-                        flex_direction: FlexDirection::Column,
+                        left: Val::Px(16. * scale),
+                        right: Val::Px(16. * scale),
+                        top: Val::Px(12. * scale),
+                        height: Val::Px(40. * scale),
                         align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        row_gap: Val::Px(12.),
-                        ..default()
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..row()
                     },
-                    BackgroundColor(panel_color),
-                    BorderColor(gold),
-                    BorderRadius::all(Val::Px(12.)),
+                    BackgroundColor(Color::srgb_u8(43, 30, 31)),
+                    BorderColor(GOLD),
+                    BorderRadius::all(Val::Px(12. * scale)),
                 ))
-                .with_children(|center| {
+                .with_children(|marquee| {
                     label(
-                        center,
+                        marquee,
                         art,
-                        "LUCKY",
-                        if tile > 65. { 36. } else { 28. },
-                        gold,
+                        format!("第 {} 轮", g.round),
+                        18. * scale,
+                        GOLD,
                     );
                     label(
-                        center,
+                        marquee,
                         art,
-                        "7",
-                        if tile > 65. { 112. } else { 80. },
-                        Color::srgb(1., 0.42, 0.22),
-                    );
-                    label(
-                        center,
-                        art,
-                        if g.running {
-                            "灯光正在转动…".to_owned()
-                        } else if !g.played {
-                            "选择水果，开始跑灯".to_owned()
-                        } else if g.prize > 0 {
-                            format!("恭喜！奖励 +{}", g.prize)
+                        if g.won {
+                            "目标达成"
                         } else {
-                            format!("停在 {}，再试一次", NAMES[g.target % 5])
+                            "精准停下三列"
                         },
-                        17.,
-                        gold,
-                    );
-                    label(
-                        center,
-                        art,
-                        format!("本次奖励  {}", g.prize),
-                        16.,
+                        17. * scale,
                         Color::WHITE,
                     );
                 });
-                for i in 0..20 {
-                    let (col, row) = if i < 6 {
-                        (i, 0)
-                    } else if i < 10 {
-                        (5, i - 5)
-                    } else if i < 16 {
-                        (15 - i, 5)
-                    } else {
-                        (0, 20 - i)
-                    };
-                    let active = i == g.head;
+                for i in 0..3 {
+                    let x = first_reel_x + i as f32 * (reel_w + reel_gap);
                     cab.spawn((
-                        ArcadeMotion::Lamp(i),
                         Node {
                             position_type: PositionType::Absolute,
-                            left: Val::Px(bx + col as f32 * tile + 2.),
-                            top: Val::Px(by + row as f32 * tile + 2.),
-                            width: Val::Px(tile - 4.),
-                            height: Val::Px(tile - 4.),
-                            border: UiRect::all(Val::Px(if active { 4. } else { 2. })),
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
+                            left: Val::Px(x),
+                            top: Val::Px(reel_top),
+                            width: Val::Px(reel_w),
+                            height: Val::Px(reel_h),
+                            overflow: Overflow::clip(),
+                            border: UiRect::all(Val::Px(4. * scale)),
                             ..default()
                         },
-                        BackgroundColor(if active {
-                            Color::srgb(0.35, 0.22, 0.10)
-                        } else {
-                            ink
-                        }),
-                        BorderColor(if active {
-                            gold
-                        } else {
-                            Color::srgb(0.58, 0.35, 0.18)
-                        }),
-                        BorderRadius::all(Val::Px(7.)),
+                        BackgroundColor(cream),
+                        BorderColor(GOLD),
+                        BorderRadius::all(Val::Px(14. * scale)),
                     ))
-                    .with_children(|piece| {
-                        piece
-                            .spawn(Node {
-                                width: Val::Px(tile * 0.64),
-                                height: Val::Px(tile * 0.64),
-                                ..default()
-                            })
-                            .with_children(|icon| fruit(icon, i % 5));
-                        for (x, y) in [
-                            (5., 5.),
-                            (tile - 13., 5.),
-                            (5., tile - 13.),
-                            (tile - 13., tile - 13.),
-                        ] {
-                            piece.spawn((
+                    .with_children(|reel| {
+                        let center_top = (reel_h - symbol_size) * 0.5;
+                        for symbol in 0..NAMES.len() {
+                            reel.spawn((
+                                ArcadeMotion::Fruit(i, symbol, reel_step, center_top),
                                 Node {
                                     position_type: PositionType::Absolute,
-                                    left: Val::Px(x),
-                                    top: Val::Px(y),
-                                    width: Val::Px(8.),
-                                    height: Val::Px(8.),
+                                    left: Val::Px((reel_w - symbol_size) * 0.5),
+                                    top: Val::Px(center_top),
+                                    width: Val::Px(symbol_size),
+                                    height: Val::Px(symbol_size),
                                     ..default()
                                 },
-                                BackgroundColor(if active { Color::WHITE } else { gold }),
-                                BorderRadius::all(Val::Px(8.)),
+                            ))
+                            .with_children(|icon| fruit(icon, symbol));
+                        }
+                        reel.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(0.),
+                                right: Val::Px(0.),
+                                top: Val::Px((reel_h - reel_step) * 0.5),
+                                height: Val::Px(reel_step),
+                                border: UiRect::vertical(Val::Px(2.)),
+                                ..default()
+                            },
+                            BorderColor(Color::srgb_u8(235, 168, 58)),
+                            BackgroundColor(Color::srgba(1., 0.81, 0.38, 0.12)),
+                        ));
+                    });
+                    let control_y = reel_top + reel_h + 10. * scale;
+                    if g.spinning && !g.stopped[i] {
+                        cab.spawn(Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(x),
+                            top: Val::Px(control_y),
+                            width: Val::Px(reel_w),
+                            height: Val::Px(42. * scale),
+                            ..default()
+                        })
+                        .with_children(|p| {
+                            button(
+                                p,
+                                art,
+                                format!("{}  停止", "丨".repeat(i + 1)),
+                                Action::ArcadeStop(i),
+                                reel_w,
+                                42. * scale,
+                                Color::srgb_u8(239, 166, 49),
+                                dark,
+                            )
+                        });
+                    } else {
+                        let symbol = g.reels[i].round() as usize % NAMES.len();
+                        cab.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(x),
+                                top: Val::Px(control_y),
+                                width: Val::Px(reel_w),
+                                height: Val::Px(42. * scale),
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb_u8(75, 30, 38)),
+                            BorderColor(Color::srgb_u8(196, 105, 68)),
+                            BorderRadius::all(Val::Px(9. * scale)),
+                        ))
+                        .with_children(|p| {
+                            label(
+                                p,
+                                art,
+                                if g.stopped[i] {
+                                    format!("{}  {}  ✓", "丨".repeat(i + 1), NAMES[symbol])
+                                } else {
+                                    format!("第 {} 列转动中", i + 1)
+                                },
+                                14. * scale,
+                                Color::WHITE,
+                            )
+                        });
+                    }
+                }
+                cab.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(18. * scale),
+                        right: Val::Px(18. * scale),
+                        bottom: Val::Px(12. * scale),
+                        height: Val::Px(42. * scale),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..row()
+                    },
+                    BackgroundColor(Color::srgb_u8(47, 30, 32)),
+                    BorderRadius::all(Val::Px(12. * scale)),
+                ))
+                .with_children(|p| label(p, art, &g.feedback, 16. * scale, GOLD));
+            });
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(side_x),
+                    top: Val::Px(side_y),
+                    width: Val::Px(side_w),
+                    height: if portrait {
+                        Val::Px((height - side_y - 24.).max(180.))
+                    } else {
+                        Val::Auto
+                    },
+                    flex_direction: FlexDirection::Column,
+                    justify_content: if portrait {
+                        JustifyContent::SpaceBetween
+                    } else {
+                        JustifyContent::FlexStart
+                    },
+                    row_gap: Val::Px(12. * scale),
+                    padding: UiRect::all(Val::Px(16. * scale)),
+                    border: UiRect::all(Val::Px(2. * scale)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb_u8(54, 35, 37)),
+                BorderColor(GOLD),
+                BorderRadius::all(Val::Px(20. * scale)),
+            ))
+            .with_children(|panel| {
+                label(panel, art, "本轮目标", 20. * scale, GOLD);
+                panel
+                    .spawn(Node {
+                        width: Val::Percent(100.),
+                        justify_content: JustifyContent::SpaceAround,
+                        column_gap: Val::Px(4.),
+                        ..row()
+                    })
+                    .with_children(|targets| {
+                        for i in 0..3 {
+                            targets
+                                .spawn((
+                                    Node {
+                                        width: Val::Px((side_w - 70. * scale) / 3.),
+                                        height: Val::Px(78. * scale),
+                                        border: UiRect::all(Val::Px(if g.won {
+                                            3. * scale
+                                        } else {
+                                            1. * scale
+                                        })),
+                                        flex_direction: FlexDirection::Column,
+                                        align_items: AlignItems::Center,
+                                        justify_content: JustifyContent::Center,
+                                        row_gap: Val::Px(2.),
+                                        ..default()
+                                    },
+                                    BackgroundColor(Color::srgb_u8(75, 47, 47)),
+                                    BorderColor(if g.won {
+                                        Color::srgb_u8(145, 221, 174)
+                                    } else {
+                                        GOLD
+                                    }),
+                                    BorderRadius::all(Val::Px(12. * scale)),
+                                ))
+                                .with_children(|card| {
+                                    card.spawn(Node {
+                                        width: Val::Px(46. * scale),
+                                        height: Val::Px(46. * scale),
+                                        ..default()
+                                    })
+                                    .with_children(|icon| fruit(icon, g.target[i]));
+                                    label(
+                                        card,
+                                        art,
+                                        format!("第 {} 列", i + 1),
+                                        12. * scale,
+                                        Color::srgb_u8(231, 208, 179),
+                                    );
+                                });
+                        }
+                    });
+                label(
+                    panel,
+                    art,
+                    format!("机会  {}/3", g.attempts_left),
+                    22. * scale,
+                    Color::WHITE,
+                );
+                panel
+                    .spawn(Node {
+                        width: Val::Percent(100.),
+                        justify_content: JustifyContent::Center,
+                        column_gap: Val::Px(8. * scale),
+                        ..row()
+                    })
+                    .with_children(|p| {
+                        for i in 0..3 {
+                            p.spawn((
+                                Node {
+                                    width: Val::Px(34. * scale),
+                                    height: Val::Px(10. * scale),
+                                    ..default()
+                                },
+                                BackgroundColor(if g.attempts_left > i {
+                                    GOLD
+                                } else {
+                                    Color::srgb_u8(91, 72, 69)
+                                }),
+                                BorderRadius::all(Val::Px(8. * scale)),
                             ));
                         }
                     });
-                }
-            });
-            root.spawn(Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(sx),
-                top: Val::Px(74.),
-                width: Val::Px(sw),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(6. * panel_scale),
-                ..default()
-            })
-            .with_children(|panel| {
-                panel
-                    .spawn((
-                        Node {
-                            width: Val::Percent(100.),
-                            padding: UiRect::all(Val::Px(9. * panel_scale)),
-                            justify_content: JustifyContent::SpaceBetween,
-                            ..row()
-                        },
-                        BackgroundColor(panel_color),
-                        BorderRadius::all(Val::Px(8.)),
-                    ))
-                    .with_children(|score| {
-                        label(score, art, "积分", 18. * panel_scale, gold);
-                        label(score, art, g.points.to_string(), 24. * panel_scale, gold);
-                    });
-                label(panel, art, "选择水果 · 每点 +10", 19. * panel_scale, gold);
-                let bet_h = 40. * panel_scale;
-                for i in 0..5 {
-                    let selected = g.bets[i] > 0;
-                    panel
-                        .spawn((
-                            Button,
-                            Action::ArcadeBet(i),
-                            ButtonTone(panel_color),
-                            Node {
-                                width: Val::Px(sw),
-                                height: Val::Px(bet_h),
-                                min_height: Val::Px(bet_h),
-                                flex_shrink: 0.,
-                                padding: UiRect::horizontal(Val::Px(9.)),
-                                align_items: AlignItems::Center,
-                                column_gap: Val::Px(6.),
-                                border: UiRect::all(Val::Px(2.)),
-                                ..default()
-                            },
-                            BackgroundColor(panel_color),
-                            BorderColor(if selected {
-                                gold
-                            } else {
-                                Color::srgb(0.28, 0.31, 0.28)
-                            }),
-                            BorderRadius::all(Val::Px(7.)),
-                        ))
-                        .with_children(|entry| {
-                            entry
-                                .spawn(Node {
-                                    width: Val::Px(32. * panel_scale),
-                                    height: Val::Px(32. * panel_scale),
-                                    ..default()
-                                })
-                                .with_children(|icon| fruit(icon, i));
-                            label(
-                                entry,
-                                art,
-                                format!("{} ×{}  投入 {}", NAMES[i], RATES[i], g.bets[i]),
-                                14. * panel_scale,
-                                Color::WHITE,
-                            );
-                            label(entry, art, "＋", 22. * panel_scale, gold);
-                        });
-                }
-                label(
-                    panel,
-                    art,
-                    format!("本次投入  {} 点", g.total()),
-                    16. * panel_scale,
-                    gold,
-                );
-                panel.spawn(row()).with_children(|actions| {
+                if !g.spinning && !g.won && g.attempts_left > 0 {
                     button(
-                        actions,
+                        panel,
                         art,
-                        "清空",
-                        Action::ArcadeClear,
-                        (sw - 8.) * 0.35,
-                        43. * panel_scale,
-                        RED,
-                        Color::WHITE,
-                    );
-                    button(
-                        actions,
-                        art,
-                        if g.running {
-                            "跑灯中…"
-                        } else if g.total() == 0 {
-                            "先选水果"
-                        } else {
-                            "开始跑灯"
-                        },
+                        "开始转动",
                         Action::ArcadeSpin,
-                        (sw - 8.) * 0.65,
-                        43. * panel_scale,
-                        Color::srgb(0.14, 0.57, 0.34),
+                        side_w - 56. * scale,
+                        54. * scale,
+                        cherry,
                         Color::WHITE,
                     );
-                });
-                button(
+                } else if !g.spinning && (g.won || g.attempts_left == 0) {
+                    button(
+                        panel,
+                        art,
+                        "再来一轮",
+                        Action::ArcadeNewRound,
+                        side_w - 56. * scale,
+                        54. * scale,
+                        Color::srgb_u8(227, 165, 61),
+                        dark,
+                    );
+                } else {
+                    label(panel, art, "正在转动 · 逐列停止", 17. * scale, Color::WHITE);
+                }
+                label(
                     panel,
                     art,
-                    "免费补充 +1000",
-                    Action::ArcadeRefill,
-                    sw,
-                    38. * panel_scale,
-                    Color::srgb(0.14, 0.33, 0.62),
-                    Color::WHITE,
+                    format!("已完成目标 {} 次", g.rounds_won),
+                    16. * scale,
+                    Color::srgb_u8(235, 213, 180),
                 );
                 label(
                     panel,
                     art,
-                    "仅使用免费虚拟积分",
-                    12. * panel_scale,
-                    Color::srgb(0.62, 0.63, 0.59),
+                    &g.feedback,
+                    14. * scale,
+                    Color::srgb_u8(240, 221, 193),
                 );
             });
         });
 }
 
-pub(super) fn animate_arcade(
-    s: Res<Session>,
-    mut nodes: Query<(
-        &ArcadeMotion,
-        &mut BackgroundColor,
-        &mut BorderColor,
-        &mut Node,
-    )>,
-) {
+pub(super) fn animate_arcade(s: Res<Session>, mut nodes: Query<(&ArcadeMotion, &mut Node)>) {
     if s.mode != GameMode::FruitArcade || s.library_open {
         return;
     }
-    for (motion, mut bg, mut border, mut node) in &mut nodes {
-        let ArcadeMotion::Lamp(i) = *motion;
-        let active = i == s.arcade.head;
-        bg.0 = if active {
-            Color::srgb(0.35, 0.22, 0.10)
-        } else {
-            Color::srgb(0.025, 0.055, 0.085)
-        };
-        border.0 = if active {
-            Color::srgb(0.98, 0.72, 0.25)
-        } else {
-            Color::srgb(0.58, 0.35, 0.18)
-        };
-        node.border = UiRect::all(Val::Px(if active { 4. } else { 2. }));
+    for (motion, mut node) in &mut nodes {
+        let ArcadeMotion::Fruit(reel, symbol, step, center_top) = *motion;
+        let mut offset = (symbol as f32 - s.arcade.reels[reel]).rem_euclid(NAMES.len() as f32);
+        if offset > 2.5 {
+            offset -= NAMES.len() as f32;
+        }
+        node.top = Val::Px(center_top + offset * step);
     }
 }
 
@@ -542,57 +671,34 @@ pub(super) fn animate_arcade(
 mod tests {
     use super::*;
     #[test]
-    fn settles_once_and_locks_controls() {
-        let mut g = ArcadeGame::new();
-        g.add(4);
-        g.begin(9);
-        assert_eq!(g.points, 990);
-        g.spin();
-        g.add(1);
-        g.clear();
-        g.refill();
-        assert_eq!(g.total(), 10);
-        for _ in 0..60 {
-            g.advance(0.1);
-        }
-        assert_eq!(g.head, 9);
-        assert_eq!(g.points, 1090);
-        for _ in 0..60 {
-            g.advance(0.1);
-        }
-        assert_eq!(g.points, 1090);
-    }
-    #[test]
-    fn all_positions_pay_correct_symbol() {
-        for i in 0..20 {
-            let mut g = ArcadeGame::new();
-            g.bets = [10, 20, 30, 40, 50];
-            g.begin(i);
-            for _ in 0..60 {
-                g.advance(0.1);
-            }
-            assert_eq!(g.head, i);
-            assert_eq!(g.points, 850 + g.bets[i % 5] * RATES[i % 5]);
-        }
-    }
-    #[test]
-    fn cannot_overspend_or_start_empty() {
+    fn reels_stop_independently_and_consume_one_chance_after_all_three_stop() {
         let mut g = ArcadeGame::new();
         g.spin();
-        assert!(!g.running);
-        for _ in 0..110 {
-            g.add(0);
-        }
-        assert_eq!(g.total(), 1000);
-        g.begin(1);
-        for _ in 0..60 {
-            g.advance(0.1);
-        }
-        assert_eq!(g.points, 0);
+        assert!(g.spinning);
+        g.stop(0);
+        assert!(g.stopped[0]);
+        assert!(!g.stopped[1]);
+        assert_eq!(g.attempts_left, 3);
+        g.stop(1);
+        g.stop(2);
+        assert!(!g.spinning);
+        assert_eq!(g.attempts_left, 2);
+    }
+    #[test]
+    fn exact_target_match_wins_and_starts_a_fresh_round() {
+        let mut g = ArcadeGame::new();
+        g.target = [0, 1, 2];
         g.spin();
-        assert!(!g.running);
-        g.clear();
-        g.refill();
-        assert_eq!(g.points, 1000);
+        g.reels = [0., 1., 2.];
+        for reel in 0..3 {
+            g.stop(reel);
+        }
+        assert!(g.won);
+        assert_eq!(g.rounds_won, 1);
+        assert_eq!(g.attempts_left, 2);
+        g.new_round();
+        assert_eq!(g.attempts_left, 3);
+        assert_eq!(g.round, 2);
+        assert!(!g.won);
     }
 }

@@ -24,56 +24,71 @@ const fn carrot_heights() -> [f32; CARROT_COUNT] {
     }
     result
 }
-const OBSTACLES: [(f32, RabbitObstacleKind); 9] = [
-    (307., RabbitObstacleKind::Log),
-    (392., RabbitObstacleKind::Log),
-    (443., RabbitObstacleKind::Hedgehog),
+const OBSTACLES: [(f32, RabbitObstacleKind); 12] = [
+    (350., RabbitObstacleKind::Log),
+    (430., RabbitObstacleKind::Log),
+    (500., RabbitObstacleKind::Hedgehog),
     (783., RabbitObstacleKind::Log),
     (936., RabbitObstacleKind::Log),
     (984., RabbitObstacleKind::Hedgehog),
     (1245., RabbitObstacleKind::Log),
     (1341., RabbitObstacleKind::Log),
     (1545., RabbitObstacleKind::Hedgehog),
+    (1685., RabbitObstacleKind::Log),
+    (1815., RabbitObstacleKind::Hedgehog),
+    (1945., RabbitObstacleKind::Log),
 ];
-// The one river is part of the approved first panorama. All other hazards
-// are sparse obstacles; the rejected stone-ring pit is absent.
-const HAZARDS: [(f32, f32, f32); 10] = [
-    (176., 201., 1.),
-    (303.5, 310.5, 8.),
-    (388.5, 395.5, 8.),
-    (440., 446., 7.5),
+// The single creek of the first chapter sits where the new panorama paints
+// it (strip x 798-906 of 2172 -> world 257-292). Obstacles after it keep a
+// landing gap so a long jump never drops the rabbit onto a log.
+const HAZARDS: [(f32, f32, f32); 13] = [
+    (257., 292., 1.),
+    (346.5, 353.5, 8.),
+    (426.5, 433.5, 8.),
+    (497., 503., 7.5),
     (779.5, 786.5, 8.),
     (932.5, 939.5, 8.),
     (981., 987., 7.5),
     (1241.5, 1248.5, 8.),
     (1337.5, 1344.5, 8.),
     (1542., 1548., 7.5),
+    (1681.5, 1688.5, 8.),
+    (1812., 1818., 7.5),
+    (1941.5, 1948.5, 8.),
+];
+const SNOW_OBSTACLES: [(f32, RabbitObstacleKind); 12] = [
+    (240., RabbitObstacleKind::Log),
+    (330., RabbitObstacleKind::Hedgehog),
+    (455., RabbitObstacleKind::Log),
+    (590., RabbitObstacleKind::Log),
+    (740., RabbitObstacleKind::Hedgehog),
+    (895., RabbitObstacleKind::Log),
+    (1040., RabbitObstacleKind::Hedgehog),
+    (1210., RabbitObstacleKind::Log),
+    (1380., RabbitObstacleKind::Hedgehog),
+    (1560., RabbitObstacleKind::Log),
+    (1735., RabbitObstacleKind::Hedgehog),
+    (1915., RabbitObstacleKind::Log),
+];
+const SNOW_HAZARDS: [(f32, f32, f32); 12] = [
+    (236.5, 243.5, 8.),
+    (327., 333., 7.5),
+    (451.5, 458.5, 8.),
+    (586.5, 593.5, 8.),
+    (737., 743., 7.5),
+    (891.5, 898.5, 8.),
+    (1037., 1043., 7.5),
+    (1206.5, 1213.5, 8.),
+    (1377., 1383., 7.5),
+    (1556.5, 1563.5, 8.),
+    (1732., 1738., 7.5),
+    (1911.5, 1918.5, 8.),
 ];
 // Sampled path heights from each approved panorama, in world/screen units.
-const GROUND_PROFILE: &[(f32, f32)] = &[
-    (0., 79.),
-    (175., 80.),
-    (201., 80.),
-    (350., 82.),
-    (550., 81.),
-    (685., 80.),
-    (700., 70.),
-    (770., 66.),
-    (840., 76.),
-    (980., 78.),
-    (1120., 78.),
-    (1225., 65.),
-    (1320., 69.),
-    (1385., 65.),
-    (1400., 75.),
-    (1540., 81.),
-    (1630., 81.),
-    (1730., 68.),
-    (1820., 67.),
-    (1920., 58.),
-    (2010., 71.),
-    (2100., 76.),
-];
+// All three repainted strips share one flat road band whose top edge sits at
+// the same fraction of the screen as chapter 1's, so the whole long course
+// runs on level ground and the rabbit never rides invisible slopes.
+const GROUND_PROFILE: &[(f32, f32)] = &[(0., 79.), (2100., 79.)];
 const ORCHARD_OBSTACLES: [(f32, RabbitObstacleKind); 11] = [
     (160., RabbitObstacleKind::Hay),
     (548., RabbitObstacleKind::Hay),
@@ -101,36 +116,10 @@ const ORCHARD_HAZARDS: [(f32, f32, f32); 12] = [
     (1746.5, 1753.5, 7.),
     (1861., 1869., 6.5),
 ];
-const ORCHARD_GROUND: &[(f32, f32)] = &[
-    (0., 79.),
-    (170., 82.),
-    (290., 81.),
-    (320., 78.),
-    (345., 74.),
-    (380., 76.),
-    (415., 80.),
-    (550., 82.),
-    (700., 73.),
-    (780., 80.),
-    (860., 86.),
-    (878., 84.),
-    (954., 84.),
-    (1040., 85.),
-    (1170., 86.),
-    (1280., 68.),
-    (1360., 75.),
-    (1400., 77.),
-    (1450., 80.),
-    (1540., 84.),
-    (1650., 70.),
-    (1750., 66.),
-    (1815., 80.),
-    (1880., 84.),
-    (1970., 85.),
-    (2040., 76.),
-    (2100., 77.),
-];
-const MAX_HAZARDS: usize = 12;
+// The orchard strips were repainted with one flat road band as well, aligned
+// with the forest strips, so the ground profile is level across the orchard.
+const ORCHARD_GROUND: &[(f32, f32)] = &[(0., 79.), (2100., 79.)];
+const MAX_HAZARDS: usize = 13;
 fn interpolate_ground(profile: &[(f32, f32)], x: f32) -> f32 {
     for points in profile.windows(2) {
         if x <= points[1].0 {
@@ -152,6 +141,8 @@ enum RabbitObstacleKind {
 pub(super) struct RabbitHomeGame {
     level: u8,
     position: f32,
+    checkpoint: f32,
+    speed: f32,
     seconds_left: f32,
     lives: u8,
     collected: [bool; CARROT_COUNT],
@@ -165,6 +156,31 @@ pub(super) struct RabbitHomeGame {
     walk_clock: f32,
 }
 
+// Chapter seams are flat, hazard-free rest points. Reaching one saves the run;
+// a failed attempt resumes there instead of restarting the whole long course.
+const CHECKPOINTS: [f32; 2] = [700., 1400.];
+// Horizontal distance (in world units) a normal hop covers above obstacle
+// height, with the extra margin a player needs before and after the obstacle.
+const HOP_SPEED: f32 = 16.;
+// A river takeoff is boosted so every launch inside the trigger window lands
+// on the far bank; the window is wide enough to feel like a queue, not a bet.
+const RIVER_TRIGGER: f32 = 40.;
+const RIVER_MARGIN: f32 = 5.;
+const RIVER_MIN_SPEED: f32 = 20.;
+const RIVER_MAX_SPEED: f32 = 64.;
+// Water only hurts past the shallow bank strip, so an almost-in-time jump
+// still counts and a late jump can be rescued from the very edge.
+const BANK_SHOULDER: f32 = 2.5;
+// Obstacles tolerate a slightly low arc; grazing the top of a log is safe.
+const OBSTACLE_TOLERANCE: f32 = 1.5;
+// Jump arcs rise fast and settle slowly (a symmetric parabola reads as
+// floating). A river launch is a long flat leap, not a bounce: much lower
+// peak, more of the arc spent gliding toward the far bank.
+const HOP_PEAK: f32 = 14.;
+const HOP_RISE: f32 = 0.30;
+const RIVER_PEAK: f32 = 9.;
+const RIVER_RISE: f32 = 0.36;
+
 #[derive(Component)]
 pub(super) struct RabbitMovingSprite(pub usize);
 #[derive(Component)]
@@ -176,6 +192,17 @@ pub(super) struct RabbitProgressMarker;
 
 #[derive(Component)]
 pub(super) struct RabbitWorldItem(pub f32);
+// HUD counters update their text in place every frame; the whole UI tree is
+// no longer rebuilt once per second (which caused visible stutter mid-run).
+#[derive(Component)]
+pub(super) enum RabbitHudText {
+    Timer,
+    Carrots,
+    Combo,
+    Warning,
+}
+#[derive(Component)]
+pub(super) struct RabbitHeartCover(pub usize);
 fn chapter_rect(index: usize) -> Rect {
     // The atlas stores the three approved route strips without their dividers.
     let (top, bottom) = match index {
@@ -185,6 +212,16 @@ fn chapter_rect(index: usize) -> Rect {
     };
     Rect::from_corners(Vec2::new(0., top), Vec2::new(2172., bottom))
 }
+fn snow_chapter_rect(index: usize) -> Rect {
+    // Three winter panoramas in the snow level's matching 3-strip atlas.
+    let (top, bottom) = match index {
+        0 => (0., 240.),
+        1 => (244., 480.),
+        _ => (484., 724.),
+    };
+    Rect::from_corners(Vec2::new(0., top), Vec2::new(2172., bottom))
+}
+const FOREST_BRIDGE_HALF_WIDTH: f32 = 12.;
 
 const AIR_TIME: f32 = 1.2;
 const LOAD_TIME: f32 = 0.06;
@@ -239,6 +276,8 @@ impl RabbitHomeGame {
         Self {
             level: 1,
             position: 10.,
+            checkpoint: 10.,
+            speed: 18.,
             seconds_left: RUN_SECONDS,
             lives: 3,
             collected: [false; CARROT_COUNT],
@@ -246,7 +285,7 @@ impl RabbitHomeGame {
             cleared: [false; MAX_HAZARDS],
             jump_left: 0.,
             jump_buffer: 0.,
-            jump_forward_speed: 22.,
+            jump_forward_speed: HOP_SPEED,
             invulnerable: 0.,
             outcome: None,
             walk_clock: 0.,
@@ -258,11 +297,19 @@ impl RabbitHomeGame {
             return false;
         }
         let stage_bonus = ((self.level.saturating_sub(1) / 2) as f32 * 0.30).min(1.2);
-        let ground_speed = match direction {
-            -1 => 2.3,
-            1 => 17.5,
-            _ => 5.5,
+        // Calm cruising pace: obstacles stay readable while the 21-screen run
+        // still finishes in a few minutes; accelerate/brake trim around it.
+        let target_speed = match direction {
+            -1 => 10.,
+            1 => 25.,
+            _ => 18.,
         } + stage_bonus;
+        // Ease into a speed change instead of snapping: pressing accelerate
+        // no longer doubles the leg rate in a single frame.
+        let rate = if target_speed > self.speed { 15. } else { 11. };
+        let delta = (target_speed - self.speed).clamp(-rate * dt, rate * dt);
+        self.speed += delta;
+        let ground_speed = self.speed;
         // All platforms use the long course's river width and jump distance.
         // Touch users can clear it without holding a second acceleration button.
         let speed = if self.jump_left > 0. {
@@ -279,14 +326,36 @@ impl RabbitHomeGame {
                 1.
             };
         let next = (self.position + step).min(GOAL_X);
-        self.walk_clock += dt.min(0.05) * ground_speed / 6.4;
+        // Stride cadence is capped so the 8-frame cycle keeps an even number
+        // of display frames per pose (no strobing at high speed); a sprint
+        // therefore reads as longer strides, not spinning legs.
+        self.walk_clock += dt.min(0.05) * ground_speed.min(11.) / 8.0;
         let mut changed = false;
+
+        for &seam in CHECKPOINTS.iter() {
+            if self.position < seam && next >= seam {
+                self.checkpoint = seam;
+                changed = true;
+            }
+        }
 
         let jump_height = self.jump_height();
         for (index, &(left, right, clearance)) in self.hazards().iter().enumerate() {
-            if (left..=right).contains(&next) && jump_height < clearance {
+            let water = clearance <= 1.;
+            // Shallow strips at both banks are walkable; only mid-river hurts.
+            let (hit_left, hit_right) = if water {
+                (left + BANK_SHOULDER, right - BANK_SHOULDER)
+            } else {
+                (left, right)
+            };
+            let clearance = if water {
+                clearance
+            } else {
+                clearance - OBSTACLE_TOLERANCE
+            };
+            if (hit_left..=hit_right).contains(&next) && jump_height < clearance {
                 if self.invulnerable > 0. {
-                    if clearance <= 1. {
+                    if water {
                         return false;
                     }
                     continue;
@@ -294,10 +363,18 @@ impl RabbitHomeGame {
                 self.jump_left = 0.;
                 self.jump_buffer = 0.;
                 self.lives = self.lives.saturating_sub(1);
-                self.invulnerable = 1.05;
-                self.position = left - 3.;
+                self.invulnerable = 1.3;
                 self.combo = 0;
                 self.cleared[index] = true;
+                if water {
+                    // Fallen in: get fished back onto the near bank for a
+                    // fresh try instead of being stuck mid-river.
+                    self.position = (left - 2.5).max(self.checkpoint);
+                } else {
+                    // Keep running through the obstacle; the brief grace
+                    // period carries past it, so a hit never stops the run.
+                    self.position = next;
+                }
                 if self.lives == 0 {
                     self.outcome = Some(false);
                 }
@@ -316,9 +393,11 @@ impl RabbitHomeGame {
         for index in 0..CARROT_COUNT {
             let carrot_x = self.carrot_x(index);
             let feet = self.ground_y(self.position) - jump_height;
-            let within_height = self.ground_y(carrot_x) - self.carrot_height(index) >= feet - 24.
-                && self.ground_y(carrot_x) - self.carrot_height(index) <= feet + 3.;
-            if !self.collected[index] && (self.position - carrot_x).abs() < 2.4 && within_height {
+            // Carrots are a treat, not a test: every one is reachable without
+            // a pixel-perfect hop, high or low.
+            let within_height = self.ground_y(carrot_x) - self.carrot_height(index) >= feet - 31.
+                && self.ground_y(carrot_x) - self.carrot_height(index) <= feet + 9.;
+            if !self.collected[index] && (self.position - carrot_x).abs() < 5. && within_height {
                 self.collected[index] = true;
                 changed = true;
             }
@@ -335,25 +414,33 @@ impl RabbitHomeGame {
             return;
         }
         if self.jump_left <= LAND_TIME {
-            // A wide orchard creek uses its own takeoff impulse; the intact
-            // bridge is solid ground and never appears in the hazard list.
-            self.jump_forward_speed = self
-                .hazards()
-                .iter()
-                .find(|(left, right, clearance)| {
-                    self.map_index() == 1
-                        && *clearance <= 1.
-                        && *left >= self.position
-                        && *left - self.position <= 14.
-                        && *right > self.position
-                })
-                .map(|(left, right, _)| ((right - left + 16.) / 2.).max(18.))
-                .unwrap_or(18.);
+            // Rivers get a guaranteed-distance launch: any takeoff inside the
+            // trigger window lands on the far bank, no speed holding needed.
+            let river = self.hazards().iter().find(|(left, right, clearance)| {
+                *clearance <= 1.
+                    && *right > self.position
+                    && self.position <= *left + BANK_SHOULDER
+                    && *left - self.position <= RIVER_TRIGGER
+            });
+            match river {
+                Some((_left, right, _)) => {
+                    let reach = *right - self.position + RIVER_MARGIN;
+                    self.jump_forward_speed =
+                        (reach / 1.77).clamp(RIVER_MIN_SPEED, RIVER_MAX_SPEED);
+                    // A river launch leaves the bank immediately: no crouch
+                    // delay, so jumping from the very lip of the bank lands
+                    // safely on the far side instead of splashing in.
+                    self.jump_left = AIR_TIME + LAND_TIME;
+                    self.jump_buffer = 0.;
+                    return;
+                }
+                None => self.jump_forward_speed = HOP_SPEED,
+            }
             self.jump_left = LOAD_TIME + AIR_TIME + LAND_TIME;
             self.jump_buffer = 0.;
         } else {
             // Remember a press just before touching down instead of losing it.
-            self.jump_buffer = 0.25;
+            self.jump_buffer = 0.35;
         }
     }
 
@@ -378,10 +465,35 @@ impl RabbitHomeGame {
         self.seconds_left.ceil() as u32 != previous_second || self.outcome.is_some()
     }
 
+    // A river launch always leaves the bank faster than a plain hop.
+    fn is_river_jump(&self) -> bool {
+        self.jump_forward_speed > HOP_SPEED + 1.
+    }
+
+    // Ease-out rise followed by an ease-in fall, so both arcs read as a
+    // real leap. The river arc is flat and forward-biased on purpose.
+    fn arc_height(&self, u: f32, peak: f32, rise: f32) -> f32 {
+        let p = if u < rise {
+            u / rise
+        } else {
+            (u - rise) / (1. - rise)
+        };
+        let h = if u < rise {
+            1. - (1. - p) * (1. - p)
+        } else {
+            1. - p * p
+        };
+        peak * h
+    }
+
     fn jump_height(&self) -> f32 {
         if self.jump_left > LAND_TIME && self.jump_left <= AIR_TIME + LAND_TIME {
             let u = 1. - (self.jump_left - LAND_TIME) / AIR_TIME;
-            4. * u * (1. - u) * 18.
+            if self.is_river_jump() {
+                self.arc_height(u, RIVER_PEAK, RIVER_RISE)
+            } else {
+                self.arc_height(u, HOP_PEAK, HOP_RISE)
+            }
         } else {
             0.
         }
@@ -417,7 +529,8 @@ impl RabbitHomeGame {
                 self.jump_height(),
                 1. - e * 0.6,
                 1. + e,
-                -0.035 * (1. - 2. * u),
+                // A river leap stretches forward; a plain hop stays upright.
+                -0.035 * (1. - 2. * u) - if self.is_river_jump() { 0.05 } else { 0. },
             );
         }
         if t > 0. {
@@ -433,21 +546,27 @@ impl RabbitHomeGame {
                 0.012 * (u * std::f32::consts::TAU).sin(),
             );
         }
-        let phase = (self.walk_clock / 0.44).fract();
+        // Grounded, calm run: a long stride (0.52s base cycle instead of
+        // 0.44s), a gentle body rise instead of a bounce, short frame
+        // crossfades (no ghost trails) and a subtle squash pulse.
+        let phase = (self.walk_clock / 0.45).fract();
         let step = phase * 8.;
         let wave = (phase * std::f32::consts::TAU).sin();
-        let lift = 1.6
+        let lift = 0.9
             * (std::f32::consts::PI * ((phase - 0.2) / 0.6).clamp(0., 1.))
                 .sin()
                 .max(0.);
+        // A sprint leans the body forward and a brake leans it back, so speed
+        // changes read as effort instead of only faster legs.
+        let lean = -0.06 * ((self.speed - 9.) / 4.).clamp(-1., 1.);
         (
             step as usize,
             (step as usize + 1) % 8,
-            smooth((step.fract() - 0.65) / 0.35),
+            smooth((step.fract() - 0.8) / 0.2),
             lift,
-            1. + 0.018 * wave,
-            1. - 0.018 * wave,
-            0.018 * wave,
+            1. + 0.012 * wave,
+            1. - 0.012 * wave,
+            0.018 * wave + lean,
         )
     }
 
@@ -470,51 +589,81 @@ impl RabbitHomeGame {
     }
 
     pub(super) fn map_index(&self) -> usize {
-        ((self.level.saturating_sub(1)) % 2) as usize
+        ((self.level.saturating_sub(1)) % 3) as usize
     }
     pub(super) fn map_name(&self) -> &'static str {
-        if self.map_index() == 0 {
-            "森林归途"
+        match self.map_index() {
+            0 => "森林归途",
+            1 => "溪谷果园",
+            _ => "雪山归途",
+        }
+    }
+    fn warning_text(&self) -> String {
+        let Some((left, _, clearance)) = self
+            .hazards()
+            .iter()
+            .filter(|(left, _, _)| *left > self.position)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+        else {
+            return "前方路段安全，继续回家".into();
+        };
+        let distance = left - self.position;
+        let name = if *clearance <= 1. {
+            "溪沟"
         } else {
-            "溪谷果园"
+            let obstacle = self
+                .obstacles()
+                .iter()
+                .min_by(|a, b| (a.0 - left).abs().total_cmp(&(b.0 - left).abs()))
+                .map(|(_, kind)| *kind);
+            match obstacle {
+                Some(RabbitObstacleKind::Hedgehog) => "刺猬",
+                Some(RabbitObstacleKind::Hay) => "草垛",
+                Some(RabbitObstacleKind::Branch) => "低树枝",
+                Some(RabbitObstacleKind::Log) if self.map_index() == 2 => "雪木桩",
+                Some(RabbitObstacleKind::Log) => "木桩",
+                None => "障碍",
+            }
+        };
+        if distance < 48. {
+            format!("前方 {name}！准备跳跃")
+        } else {
+            format!("{name} · {:.0}", distance)
         }
     }
     fn hazards(&self) -> &'static [(f32, f32, f32)] {
-        if self.map_index() == 0 {
-            &HAZARDS
-        } else {
-            &ORCHARD_HAZARDS
+        match self.map_index() {
+            1 => &ORCHARD_HAZARDS,
+            2 => &SNOW_HAZARDS,
+            _ => &HAZARDS,
         }
     }
     fn obstacles(&self) -> &'static [(f32, RabbitObstacleKind)] {
-        if self.map_index() == 0 {
-            &OBSTACLES
-        } else {
-            &ORCHARD_OBSTACLES
+        match self.map_index() {
+            1 => &ORCHARD_OBSTACLES,
+            2 => &SNOW_OBSTACLES,
+            _ => &OBSTACLES,
         }
     }
     fn ground_y(&self, x: f32) -> f32 {
         interpolate_ground(
-            if self.map_index() == 0 {
-                GROUND_PROFILE
-            } else {
-                ORCHARD_GROUND
+            match self.map_index() {
+                1 => ORCHARD_GROUND,
+                _ => GROUND_PROFILE,
             },
             x,
         )
     }
     fn carrot_x(&self, index: usize) -> f32 {
-        if self.map_index() == 0 {
-            CARROT_X[index]
-        } else {
-            24. + index as f32 * 16. + if index % 8 == 2 { 2. } else { 0. }
+        match self.map_index() {
+            1 => 24. + index as f32 * 16. + if index % 8 == 2 { 2. } else { 0. },
+            _ => CARROT_X[index],
         }
     }
     fn carrot_height(&self, index: usize) -> f32 {
-        if self.map_index() == 0 {
-            CARROT_Y[index]
-        } else {
-            [13., 15., 21., 13., 28., 15., 13.][index % 7]
+        match self.map_index() {
+            1 => [13., 15., 21., 13., 28., 15., 13.][index % 7],
+            _ => CARROT_Y[index],
         }
     }
 
@@ -526,6 +675,30 @@ impl RabbitHomeGame {
     }
     pub(super) fn qa_camera(&self) -> f32 {
         self.camera_x()
+    }
+    // Preview/QA hook: drop the rabbit at any course position (used with
+    // MAGNET_RABBIT_POS to capture mid-course screenshots). MAGNET_RABBIT_MAP
+    // optionally selects the orchard course (level 2) for the same purpose.
+    pub(super) fn qa_teleport(&mut self, x: f32) {
+        if let Some(Ok(map)) = std::env::var("MAGNET_RABBIT_MAP")
+            .ok()
+            .map(|v| v.parse::<u8>())
+        {
+            self.level = map.max(1);
+        }
+        self.position = x.clamp(10., GOAL_X - 1.);
+        self.checkpoint = CHECKPOINTS
+            .iter()
+            .rev()
+            .find(|&&seam| seam <= self.position)
+            .copied()
+            .unwrap_or(10.);
+        self.jump_left = 0.;
+        self.jump_buffer = 0.;
+        self.invulnerable = 0.;
+        self.walk_clock = 0.;
+        self.speed = 9.;
+        self.outcome = None;
     }
     pub(super) fn qa_position(&self) -> f32 {
         self.position
@@ -566,6 +739,10 @@ impl RabbitHomeGame {
         self.combo
     }
 
+    pub(super) fn qa_hazard_count(&self) -> u8 {
+        self.hazards().len() as u8
+    }
+
     pub(super) fn seconds_left(&self) -> u32 {
         self.seconds_left.ceil() as u32
     }
@@ -584,17 +761,23 @@ impl RabbitHomeGame {
         }
         if self.outcome == Some(true) {
             self.level = self.level.saturating_add(1).min(10);
+            self.position = 10.;
+            self.checkpoint = 10.;
+            self.collected = [false; CARROT_COUNT];
+        } else {
+            // A failed attempt resumes at the last chapter seam with a full
+            // set of hearts; carrots already gathered stay gathered.
+            self.position = self.checkpoint;
         }
-        self.position = 10.;
         self.seconds_left = RUN_SECONDS;
         self.lives = 3;
-        self.collected = [false; CARROT_COUNT];
         self.combo = 0;
+        self.speed = 9.;
         self.cleared = [false; MAX_HAZARDS];
         self.jump_left = 0.;
         self.jump_buffer = 0.;
-        self.jump_forward_speed = 22.;
-        self.invulnerable = 0.;
+        self.jump_forward_speed = HOP_SPEED;
+        self.invulnerable = 1.2;
         self.outcome = None;
         self.walk_clock = 0.;
     }
@@ -636,7 +819,7 @@ mod tests {
                 assert_eq!(game.combo, game.hazards().len() as u8);
                 eprintln!("LONG_COURSE level={level} direction={direction} seconds={elapsed:.1}");
                 assert!(game.collected_count() > 90);
-                assert!((85. ..380.).contains(&elapsed), "duration={elapsed}");
+                assert!((60. ..200.).contains(&elapsed), "duration={elapsed}");
                 assert_eq!(game.camera_x(), 2000.);
                 game.next();
                 assert_eq!(game.level, (level + 1).min(10));
@@ -664,12 +847,19 @@ mod tests {
         game.outcome = Some(true);
         game.next();
         assert_eq!(game.level, 3);
+        assert_eq!(game.map_name(), "雪山归途");
+        assert_eq!(game.map_index(), 2);
+        assert_eq!(game.hazards().len(), SNOW_HAZARDS.len());
+        assert_eq!(game.obstacles().len(), SNOW_OBSTACLES.len());
+        game.outcome = Some(true);
+        game.next();
+        assert_eq!(game.level, 4);
         assert_eq!(game.map_index(), 0);
         game.level = 10;
         game.outcome = Some(true);
         game.next();
         assert_eq!(game.level, 10);
-        assert_eq!(game.map_index(), 1);
+        assert_eq!(game.map_index(), 0);
     }
     #[test]
     fn orchard_bridge_is_solid_and_creek_is_jumpable() {
@@ -719,17 +909,18 @@ mod tests {
             game.advance(1. / 60.);
         }
         assert!(game.jump_left > 1.);
-        game.position = 175.95;
+        game.position = 259.6;
         game.jump_left = 0.01;
         game.move_player(1, 1. / 60.);
         assert_eq!(game.lives, 2);
         assert_eq!(game.jump_left, 0.);
+        assert!(game.position < 259.6);
         game.jump();
         assert!(game.jump_left > 1.);
     }
     #[test]
     fn river_takeoff_is_forgiving() {
-        for launch in [168., 169., 170., 172.] {
+        for launch in [248., 250., 252., 255.] {
             let mut game = RabbitHomeGame::new();
             game.position = launch;
             game.jump();
@@ -737,11 +928,11 @@ mod tests {
                 game.move_player(1, 1. / 60.);
                 game.advance(1. / 60.);
                 assert_eq!(game.lives, 3, "launch={launch}");
-                if game.position > 202. {
+                if game.position > 293. {
                     break;
                 }
             }
-            assert!(game.position > 202.);
+            assert!(game.position > 293.);
         }
     }
     #[test]
@@ -770,8 +961,13 @@ mod tests {
         assert_eq!(game.level, 4);
         assert_eq!(game.outcome, None);
         assert_eq!(game.lives, 3);
-        assert_eq!(game.collected_count(), 0);
+        // A retry keeps what was already picked up; only a new level resets it.
+        assert_eq!(game.collected_count(), 36);
         assert_eq!(game.seconds_left(), 480);
+        game.outcome = Some(true);
+        game.next();
+        assert_eq!(game.level, 5);
+        assert_eq!(game.collected_count(), 0);
         assert!(RETRY_BUTTON.3 < RETRY_LIBRARY.1);
     }
 
@@ -793,13 +989,90 @@ mod tests {
             normal.move_player(0, 1. / 60.);
             fast.move_player(1, 1. / 60.);
         }
-        assert!((normal.position - 15.5).abs() < 0.01);
-        assert!((fast.position - 27.5).abs() < 0.01);
+        assert!((normal.position - 28.).abs() < 0.05);
+        // Accelerating eases in instead of snapping: it still ends up clearly
+        // faster, but the first frame does not jump to the fast pace.
+        assert!(
+            fast.position > 32. && fast.position < 36.,
+            "{}",
+            fast.position
+        );
+        let mut probe = RabbitHomeGame::new();
+        probe.move_player(1, 1. / 60.);
+        assert!(probe.speed < 18.5, "one frame jumped to {}", probe.speed);
+        let mut brake = RabbitHomeGame::new();
+        for _ in 0..60 {
+            brake.move_player(-1, 1. / 60.);
+        }
+        assert!(brake.speed > 9.9 && brake.speed < 10.5, "{}", brake.speed);
+        assert!(brake.position < normal.position);
     }
     #[test]
     fn animation_queries_are_disjoint() {
         let mut system = IntoSystem::into_system(rabbit_home_animation);
         system.initialize(&mut World::new());
+    }
+
+    #[test]
+    fn any_reasonable_takeoff_clears_every_hazard() {
+        // Players cannot count frames: taking off anywhere in a wide, readable
+        // window before a hazard must always work, at both cruise and fast pace.
+        for map in [1u8, 2] {
+            let mut probe = RabbitHomeGame::new();
+            probe.level = map;
+            let hazards = probe.hazards().to_vec();
+            for &(left, right, clearance) in &hazards {
+                let water = clearance <= 1.;
+                // Rivers accept a launch anywhere up to the very lip of the
+                // bank; logs must be jumped before their front face (the tap
+                // that would land on top of them is the one real mistake).
+                let (from, to) = if water {
+                    (left - 28., left)
+                } else {
+                    (left - 14., left - 4.)
+                };
+                let step = if water { 2. } else { 1. };
+                let mut takeoff = from;
+                while takeoff <= to {
+                    for direction in [0i8, 1] {
+                        let mut game = RabbitHomeGame::new();
+                        game.level = map;
+                        game.position = takeoff;
+                        game.jump();
+                        for _ in 0..400 {
+                            game.move_player(direction, 1. / 60.);
+                            game.advance(1. / 60.);
+                            assert_eq!(
+                                game.lives, 3,
+                                "map={map} hazard=({left},{right},{clearance}) takeoff={takeoff} direction={direction}"
+                            );
+                            if game.position > right + 10. {
+                                break;
+                            }
+                        }
+                    }
+                    takeoff += step;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn failure_resumes_at_last_chapter_seam() {
+        let mut game = RabbitHomeGame::new();
+        game.position = 690.;
+        while game.position < 705. {
+            game.move_player(0, 1. / 60.);
+            game.advance(1. / 60.);
+        }
+        assert_eq!(game.checkpoint, 700.);
+        game.lives = 0;
+        game.outcome = Some(false);
+        game.next();
+        assert_eq!(game.position, 700.);
+        assert_eq!(game.lives, 3);
+        assert_eq!(game.seconds_left(), 480);
+        assert_eq!(game.outcome(), None);
     }
 }
 
@@ -819,7 +1092,7 @@ pub(super) fn rabbit_home_animation(
             Without<RabbitWorldItem>,
         ),
     >,
-    mut carrots: Query<(&RabbitCollectible, &mut Visibility)>,
+    mut carrots: Query<(&RabbitCollectible, &mut Visibility), Without<RabbitHeartCover>>,
     mut progress: Query<
         &mut Node,
         (
@@ -845,11 +1118,36 @@ pub(super) fn rabbit_home_animation(
             Without<RabbitShadow>,
         ),
     >,
+    mut hud: Query<(&RabbitHudText, &mut Text)>,
+    mut covers: Query<(&RabbitHeartCover, &mut Visibility), Without<RabbitCollectible>>,
 ) {
     if s.mode != GameMode::RabbitHome {
         return;
     }
     let game = &s.rabbit_home;
+    for (kind, mut text) in &mut hud {
+        let value = match kind {
+            RabbitHudText::Timer => format!(
+                "{:02}:{:02}",
+                game.seconds_left() / 60,
+                game.seconds_left() % 60
+            ),
+            RabbitHudText::Carrots => format!("{:02}", game.collected_count()),
+            RabbitHudText::Combo => format!("x{}", game.combo()),
+            RabbitHudText::Warning => game.warning_text(),
+        };
+        if text.0 != value {
+            text.0 = value;
+        }
+    }
+    for (cover, mut visibility) in &mut covers {
+        let wanted = if cover.0 >= game.lives() as usize {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+        visibility.set_if_neq(wanted);
+    }
     for (item, mut node) in &mut world_items {
         node.left = Val::Percent(item.0 - game.camera_x());
     }
@@ -1023,23 +1321,64 @@ pub(super) fn rabbit_home_ui(
         .id();
     commands.entity(root).with_children(|root| {
         for chapter in 0..3 {
-            let mut image = ImageNode::new(if game.map_index() == 0 {
-                art.rabbit_home_scene.clone()
+            if game.map_index() == 0 {
+                // A full-screen course image is tiled three times across each
+                // long chapter so it keeps its landscape proportions instead
+                // of stretching one short atlas row over seven screens.
+                for tile in 0..3 {
+                    let x = chapter as f32 * 700. + tile as f32 * (700. / 3.);
+                    let mut image = ImageNode::new(art.rabbit_forest_backdrop.clone());
+                    image.flip_x = tile == 1;
+                    root.spawn((
+                        RabbitWorldItem(x),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Percent(x - game.camera_x()),
+                            top: Val::Percent(0.),
+                            width: Val::Percent(700. / 3. + 0.4),
+                            height: Val::Percent(100.),
+                            ..default()
+                        },
+                        image,
+                    ));
+                }
             } else {
-                art.rabbit_orchard_scene.clone()
-            });
-            image.rect = Some(chapter_rect(chapter));
+                let (scene, rect) = if game.map_index() == 1 {
+                    (art.rabbit_orchard_scene.clone(), chapter_rect(chapter))
+                } else {
+                    (art.rabbit_snow_scene.clone(), snow_chapter_rect(chapter))
+                };
+                let mut image = ImageNode::new(scene);
+                image.rect = Some(rect);
+                root.spawn((
+                    RabbitWorldItem(chapter as f32 * 700.),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Percent(chapter as f32 * 700. - game.camera_x()),
+                        top: Val::Percent(0.),
+                        // Overlap each strip slightly so the seam between two
+                        // chapter nodes never shows a one-pixel dark gap.
+                        width: Val::Percent(700.6),
+                        height: Val::Percent(100.),
+                        ..default()
+                    },
+                    image,
+                ));
+            }
+        }
+        if game.map_index() == 0 {
+            let seam_x = 700.;
             root.spawn((
-                RabbitWorldItem(chapter as f32 * 700.),
+                RabbitWorldItem(seam_x - FOREST_BRIDGE_HALF_WIDTH),
                 Node {
                     position_type: PositionType::Absolute,
-                    left: Val::Percent(chapter as f32 * 700. - game.camera_x()),
+                    left: Val::Percent(seam_x - FOREST_BRIDGE_HALF_WIDTH - game.camera_x()),
                     top: Val::Percent(0.),
-                    width: Val::Percent(700.),
+                    width: Val::Percent(FOREST_BRIDGE_HALF_WIDTH * 2.),
                     height: Val::Percent(100.),
                     ..default()
                 },
-                image,
+                ImageNode::new(art.rabbit_forest_seam_bridge.clone()),
             ));
         }
         // Interface artwork comes directly from the confirmed design. Only
@@ -1053,7 +1392,7 @@ pub(super) fn rabbit_home_ui(
             },
             ImageNode::new(art.rabbit_home_ui.clone()),
         ));
-        for (bounds, left, counter_width, text, color) in [
+        for (bounds, left, counter_width, text, color, kind) in [
             (
                 (545., 22., 760., 100.),
                 40.,
@@ -1064,6 +1403,7 @@ pub(super) fn rabbit_home_ui(
                     game.seconds_left() % 60
                 ),
                 Color::srgb(0.25, 0.13, 0.06),
+                RabbitHudText::Timer,
             ),
             (
                 (779., 22., 1021., 100.),
@@ -1071,6 +1411,7 @@ pub(super) fn rabbit_home_ui(
                 24.,
                 format!("{:02}", game.collected_count()),
                 Color::srgb(0.25, 0.13, 0.06),
+                RabbitHudText::Carrots,
             ),
             (
                 (1042., 21., 1275., 100.),
@@ -1078,6 +1419,7 @@ pub(super) fn rabbit_home_ui(
                 35.,
                 format!("x{}", game.combo()),
                 Color::srgb(0.13, 0.24, 0.57),
+                RabbitHudText::Combo,
             ),
         ] {
             root.spawn(reference_node(bounds)).with_children(|panel| {
@@ -1095,13 +1437,57 @@ pub(super) fn rabbit_home_ui(
                         },
                         reference_image(art, (850., 34., 940., 42.)),
                     ))
-                    .with_children(|value| label(value, art, text, 26. * font_scale, color));
+                    .with_children(|value| {
+                        value.spawn((
+                            Text::new(text),
+                            TextFont {
+                                font: art.font.clone(),
+                                font_size: 26. * font_scale,
+                                ..default()
+                            },
+                            TextColor(color),
+                            kind,
+                        ));
+                    });
             });
         }
+        root.spawn((
+            // Keep the live obstacle callout in the HUD lane below the route
+            // meter. Its old lower-middle placement sat directly over the
+            // running rabbit and made both the warning and character hard to
+            // read in motion.
+            reference_node((468., 165., 1133., 223.)),
+            BackgroundColor(Color::srgb(0.12, 0.20, 0.13)),
+            BorderColor(Color::srgb(0.95, 0.73, 0.32)),
+            BorderRadius::all(Val::Px(17. * font_scale)),
+        ))
+        .with_children(|banner| {
+            banner
+                .spawn(Node {
+                    width: Val::Percent(100.),
+                    height: Val::Percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                })
+                .with_children(|center| {
+                    center.spawn((
+                        RabbitHudText::Warning,
+                        Text::new(game.warning_text()),
+                        TextFont {
+                            font: art.font.clone(),
+                            font_size: 23. * font_scale,
+                            ..default()
+                        },
+                        TextColor(Color::WHITE),
+                    ));
+                });
+        });
         let hearts = (1295., 20., 1550., 101.);
         root.spawn(reference_node(hearts)).with_children(|panel| {
-            for index in game.lives()..3 {
+            for index in 0..3 {
                 panel.spawn((
+                    RabbitHeartCover(index),
                     Node {
                         position_type: PositionType::Absolute,
                         left: Val::Percent(10. + index as f32 * 25.5),
@@ -1112,6 +1498,7 @@ pub(super) fn rabbit_home_ui(
                     },
                     BackgroundColor(Color::srgba(1., 0.93, 0.76, 0.85)),
                     BorderRadius::all(Val::Px(15.)),
+                    Visibility::Visible,
                 ));
             }
         });

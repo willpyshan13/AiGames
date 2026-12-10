@@ -3,6 +3,8 @@ use super::*;
 
 const W: f32 = 1672.;
 const H: f32 = 941.;
+const PORTRAIT_W: f32 = 941.;
+const PORTRAIT_H: f32 = 1672.;
 const SPEED: f32 = 86.;
 const JUNCTIONS: [Vec2; 2] = [Vec2::new(612., 432.), Vec2::new(1126., 432.)];
 const DIRECT: &[(f32, f32)] = &[
@@ -139,6 +141,7 @@ struct Dispatch {
     wave: u8,
     phase: Phase,
     loops: u32,
+    timed_left: f32,
 }
 impl Default for Dispatch {
     fn default() -> Self {
@@ -150,6 +153,7 @@ impl Default for Dispatch {
             wave: 0,
             phase: Phase::Ready,
             loops: 0,
+            timed_left: 42.,
         }
     }
 }
@@ -245,6 +249,13 @@ impl ForestTrain {
             self.release();
         }
     }
+    fn dispatch_button(&mut self) {
+        match self.run.phase {
+            Phase::Ready => self.launch(),
+            Phase::Running | Phase::Paused => self.toggle_pause(),
+            Phase::Failed | Phase::Won => *self = Self::default(),
+        }
+    }
     fn undo(&mut self) {
         if let Some(state) = &self.snapshot {
             self.run = state.clone();
@@ -337,6 +348,7 @@ impl ForestTrain {
             .all(|t| t.status == TrainStatus::Delivered)
         {
             self.run.wave += 1;
+            self.run.timed_left = 42.;
             self.run.trains = [Train::new(false), Train::new(true)];
             self.run.held = [false; 2];
             self.run.phase = Phase::Ready;
@@ -346,6 +358,15 @@ impl ForestTrain {
     fn step(&mut self, dt: f32) {
         if self.run.phase != Phase::Running {
             return;
+        }
+        // The final wave adds the timed dispatch challenge from the approved
+        // progression: the first two waves teach routing and shared-track yield.
+        if self.run.wave >= 2 {
+            self.run.timed_left = (self.run.timed_left - dt).max(0.);
+            if self.run.timed_left <= 0. {
+                self.fail("调度时间到了！撤回本轮发车，优化岔道与等待顺序");
+                return;
+            }
         }
         for i in 0..2 {
             if self.run.trains[i].status != TrainStatus::Moving {
@@ -390,20 +411,37 @@ impl ForestTrain {
         } else {
             ""
         };
-        format!("{phase}红车→{} · 蓝车→兔子村", self.destination())
+        if self.run.wave >= 2 && self.run.phase == Phase::Running {
+            format!(
+                "{phase}限时调度 · {:.0} 秒 · 红车→{} · 蓝车→兔子村",
+                self.run.timed_left.ceil(),
+                self.destination()
+            )
+        } else {
+            format!("{phase}红车→{} · 蓝车→兔子村", self.destination())
+        }
     }
     #[cfg(debug_assertions)]
     pub(super) fn qa_state(&self) -> serde_json::Value {
-        serde_json::json!({"phase":format!("{:?}",self.run.phase), "delivered":self.run.delivered, "wave":self.run.wave,
+        serde_json::json!({"phase":format!("{:?}",self.run.phase), "delivered":self.run.delivered, "wave":self.run.wave, "timed_left":self.run.timed_left,
             "held":self.run.held,"switches":self.run.switches,"loops":self.run.loops,
             "positions":self.run.trains.iter().map(|t|[t.point().x,t.point().y]).collect::<Vec<_>>()})
+    }
+}
+
+fn dispatch_button_label(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Ready => "开始发车",
+        Phase::Running => "暂停调度",
+        Phase::Paused => "继续调度",
+        Phase::Failed | Phase::Won => "重新开始",
     }
 }
 
 #[derive(Resource)]
 pub(super) struct ForestArt {
     approved: Handle<Image>,
-    empty: Handle<Image>,
+    portrait: Handle<Image>,
     trains: Handle<Image>,
     controls: Handle<Image>,
 }
@@ -417,8 +455,8 @@ pub(super) fn setup_forest(mut commands: Commands, assets: Res<AssetServer>) {
         )
     };
     commands.insert_resource(ForestArt {
-        approved: load("forest_train/approved.png"),
-        empty: load("forest_train/empty-tracks.png"),
+        approved: load("forest_train/autumn-railway-v2.png"),
+        portrait: load("forest_train/autumn-railway-portrait-v1.png"),
         trains: load("forest_train/trains-exact.png"),
         controls: load("forest_train/controls.png"),
     });
@@ -427,12 +465,89 @@ fn fitted(size: Vec2) -> (f32, Vec2) {
     let scale = (size.x / W).min(size.y / H);
     (scale, (size - Vec2::new(W, H) * scale) * 0.5)
 }
+fn fitted_portrait(size: Vec2) -> (f32, Vec2) {
+    // Use more of a phone's height while limiting the horizontal crop to
+    // sixty logical units per edge, so the outer stations and switch tracks
+    // remain visible on narrow devices.
+    let scale = (size.y / PORTRAIT_H)
+        .min(size.x / (PORTRAIT_W - 120.))
+        .max(size.x / PORTRAIT_W);
+    (
+        scale,
+        (size - Vec2::new(PORTRAIT_W, PORTRAIT_H) * scale) * 0.5,
+    )
+}
+fn portrait_visible_canvas_x(size: Vec2) -> (f32, f32) {
+    let (scale, offset) = fitted_portrait(size);
+    (
+        ((0. - offset.x) / scale).clamp(0., PORTRAIT_W),
+        ((size.x - offset.x) / scale).clamp(0., PORTRAIT_W),
+    )
+}
+fn portrait_station_label_rects(size: Vec2) -> [Rect; 3] {
+    let (visible_left, visible_right) = portrait_visible_canvas_x(size);
+    let upper_width = 230.;
+    let side_width = 140.;
+    [
+        Rect::new(
+            visible_right - 8. - upper_width,
+            176.,
+            visible_right - 8.,
+            226.,
+        ),
+        Rect::new(
+            visible_left + 8.,
+            1067.,
+            visible_left + 8. + side_width,
+            1117.,
+        ),
+        Rect::new(
+            visible_right - 8. - side_width,
+            1067.,
+            visible_right - 8.,
+            1117.,
+        ),
+    ]
+}
+fn portrait_track_point(p: Vec2) -> Vec2 {
+    Vec2::new(470. + (p.y - 432.) * 0.85, 175. + (p.x - 190.) * 0.8)
+}
+fn portrait_footer_target(p: Vec2, size: Vec2) -> Option<Vec2> {
+    let left = 8.;
+    let gap = 4.;
+    let item_width = (size.x - left * 2. - gap * 2.) / 3.;
+    let x = p.x - left;
+    if p.y < size.y - 52. || item_width <= 0. || x < 0. {
+        return None;
+    }
+    for index in 0..3 {
+        let start = index as f32 * (item_width + gap);
+        if (start..start + item_width).contains(&x) {
+            return Some(Vec2::new([160., 460., 780.][index], 1465.));
+        }
+    }
+    None
+}
 #[cfg(debug_assertions)]
 pub(super) fn forest_screen_point(p: Vec2, size: Vec2) -> Vec2 {
+    if size.y > size.x {
+        let (k, offset) = fitted_portrait(size);
+        return offset + portrait_track_point(p) * k;
+    }
     let (k, offset) = fitted(size);
     offset + p * k
 }
 fn pointer(p: Vec2, size: Vec2) -> Option<Vec2> {
+    if size.y > size.x {
+        if let Some(target) = portrait_footer_target(p, size) {
+            return Some(target);
+        }
+        let (scale, offset) = fitted_portrait(size);
+        let p = (p - offset) / scale;
+        return Rect::new(0., 0., PORTRAIT_W, PORTRAIT_H)
+            .contains(p)
+            .then_some(p);
+    }
     let (scale, offset) = fitted(size);
     let p = (p - offset) / scale;
     Rect::new(0., 0., W, H).contains(p).then_some(p)
@@ -446,12 +561,12 @@ fn hit(g: &mut ForestTrain, s: &mut Session, p: Vec2) {
         s.world_dirty = true;
     } else if Rect::new(1571., 0., 1667., 81.).contains(p) {
         g.toggle_pause();
-    } else if Rect::new(80., 831., 382., 922.).contains(p) {
+    } else if Rect::new(22., 824., 174., 919.).contains(p) {
         *g = ForestTrain::default();
-    } else if Rect::new(1050., 830., 1294., 922.).contains(p) {
+    } else if Rect::new(1090., 824., 1262., 919.).contains(p) {
         g.undo();
-    } else if Rect::new(1304., 829., 1625., 925.).contains(p) {
-        g.launch();
+    } else if Rect::new(1275., 824., 1460., 919.).contains(p) {
+        g.dispatch_button();
     } else if p.distance(JUNCTIONS[0]) < 53. {
         g.switch(0);
     } else if p.distance(JUNCTIONS[1]) < 53. {
@@ -459,6 +574,32 @@ fn hit(g: &mut ForestTrain, s: &mut Session, p: Vec2) {
     } else if Rect::new(45., 123., 496., 321.).contains(p) {
         g.station(0);
     } else if Rect::new(1355., 112., 1628., 309.).contains(p) {
+        g.station(1);
+    }
+}
+fn hit_portrait(g: &mut ForestTrain, s: &mut Session, p: Vec2, viewport: Vec2) {
+    let (visible_left, visible_right) = portrait_visible_canvas_x(viewport);
+    if Rect::new(visible_left + 4., 10., visible_left + 96., 110.).contains(p) {
+        if g.run.phase == Phase::Running {
+            g.toggle_pause();
+        }
+        s.library_open = true;
+        s.world_dirty = true;
+    } else if Rect::new(visible_right - 112., 10., visible_right - 4., 112.).contains(p) {
+        g.toggle_pause();
+    } else if Rect::new(20., 1430., 302., 1500.).contains(p) {
+        *g = ForestTrain::default();
+    } else if Rect::new(320., 1430., 618., 1500.).contains(p) {
+        g.undo();
+    } else if Rect::new(636., 1430., 921., 1500.).contains(p) {
+        g.dispatch_button();
+    } else if p.distance(portrait_track_point(JUNCTIONS[0])) < 58. {
+        g.switch(0);
+    } else if p.distance(portrait_track_point(JUNCTIONS[1])) < 58. {
+        g.switch(1);
+    } else if Rect::new(260., 125., 681., 335.).contains(p) {
+        g.station(0);
+    } else if Rect::new(0., 1030., 440., 1308.).contains(p) {
         g.station(1);
     }
 }
@@ -511,8 +652,13 @@ pub(super) fn forest_input(
             .then(|| window.cursor_position())
             .flatten(),
     ) {
-        if let Some(point) = pointer(point, Vec2::new(window.width(), window.height())) {
-            hit(&mut g, &mut s, point);
+        let size = Vec2::new(window.width(), window.height());
+        if let Some(point) = pointer(point, size) {
+            if size.y > size.x {
+                hit_portrait(&mut g, &mut s, point, size);
+            } else {
+                hit(&mut g, &mut s, point);
+            }
         }
     }
     if !window.focused
@@ -579,6 +725,14 @@ fn text(
         TextLayout::new_with_justify(JustifyText::Center),
     ));
 }
+fn plate(p: &mut ChildSpawnerCommands, rect: Rect, k: f32, color: Color, radius: f32) {
+    p.spawn((
+        node(rect.min.x, rect.min.y, rect.width(), rect.height(), k),
+        BackgroundColor(color),
+        BorderRadius::all(Val::Px(radius * k)),
+        BorderColor(Color::srgba(0.29, 0.18, 0.09, 0.55)),
+    ));
+}
 pub(super) fn forest_ui(
     commands: &mut Commands,
     g: &ForestTrain,
@@ -587,7 +741,13 @@ pub(super) fn forest_ui(
     width: f32,
     height: f32,
 ) {
+    if height > width {
+        forest_portrait_ui(commands, g, art, a, width, height);
+        return;
+    }
     let (k, offset) = fitted(Vec2::new(width, height));
+    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
+        super::backdrop_cover_bounds(width, height, W, H);
     commands
         .spawn((
             UiRoot,
@@ -600,6 +760,19 @@ pub(super) fn forest_ui(
             BackgroundColor(Color::srgb(0.13, 0.21, 0.11)),
         ))
         .with_children(|root| {
+            // Fill ultrawide side bands with the approved forest scene while
+            // keeping the complete railway canvas and its hit targets intact.
+            root.spawn((
+                ImageNode::new(a.approved.clone()),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(backdrop_left),
+                    top: Val::Px(backdrop_top),
+                    width: Val::Px(backdrop_width),
+                    height: Val::Px(backdrop_height),
+                    ..default()
+                },
+            ));
             root.spawn(Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(offset.x),
@@ -611,24 +784,319 @@ pub(super) fn forest_ui(
             })
             .with_children(|p| {
                 p.spawn((node(0., 0., W, H, k), ImageNode::new(a.approved.clone())));
-                // Only replace the two cleared train regions. All other artwork is
-                // sampled directly from the approved image, without regeneration.
-                for rect in [
-                    Rect::new(57., 285., 309., 415.),
-                    Rect::new(1209., 127., 1452., 310.),
-                    Rect::new(922., 22., 954., 62.),
-                ] {
-                    picture(p, &a.empty, rect, rect, k, false);
-                }
+                // The new scene is background-only. Draw HUD and controls above it
+                // instead of painting old-screen patches over the new rail layout.
+                plate(
+                    p,
+                    Rect::new(16., 14., 580., 80.),
+                    k,
+                    Color::srgba(1., 0.94, 0.78, 0.94),
+                    24.,
+                );
+                plate(
+                    p,
+                    Rect::new(1140., 14., 1650., 94.),
+                    k,
+                    Color::srgba(1., 0.94, 0.78, 0.94),
+                    24.,
+                );
+                plate(
+                    p,
+                    Rect::new(0., 806., W, H),
+                    k,
+                    Color::srgba(1., 0.93, 0.75, 0.97),
+                    0.,
+                );
+                // Compact controls leave the lower rail scene visible and give
+                // the six distinct delivery items room to read as a manifest.
+                plate(
+                    p,
+                    Rect::new(22., 824., 174., 919.),
+                    k,
+                    Color::srgb(0.78, 0.48, 0.23),
+                    20.,
+                );
+                plate(
+                    p,
+                    Rect::new(1090., 824., 1262., 919.),
+                    k,
+                    Color::srgb(0.83, 0.68, 0.46),
+                    20.,
+                );
+                plate(
+                    p,
+                    Rect::new(1275., 824., 1460., 919.),
+                    k,
+                    Color::srgb(0.22, 0.66, 0.25),
+                    20.,
+                );
+                plate(
+                    p,
+                    Rect::new(25., 22., 105., 88.),
+                    k,
+                    Color::srgb(0.82, 0.56, 0.30),
+                    20.,
+                );
                 text(
                     p,
                     art,
-                    g.run.delivered.to_string(),
-                    Rect::new(923., 21., 954., 65.),
-                    33.,
+                    "‹",
+                    Rect::new(25., 18., 105., 88.),
+                    52.,
                     k,
-                    Color::srgb(0.98, 0.40, 0.02),
+                    Color::WHITE,
                 );
+                text(
+                    p,
+                    art,
+                    "森林小火车 · 秋林调度",
+                    Rect::new(138., 20., 584., 66.),
+                    31.,
+                    k,
+                    Color::srgb(0.30, 0.17, 0.08),
+                );
+                text(
+                    p,
+                    art,
+                    "送达",
+                    Rect::new(1162., 22., 1254., 78.),
+                    28.,
+                    k,
+                    Color::srgb(0.34, 0.23, 0.12),
+                );
+                text(
+                    p,
+                    art,
+                    format!("{} / 6", g.run.delivered),
+                    Rect::new(1260., 22., 1430., 78.),
+                    36.,
+                    k,
+                    Color::srgb(0.95, 0.39, 0.08),
+                );
+                text(
+                    p,
+                    art,
+                    format!("第 {} 轮", g.run.wave + 1),
+                    Rect::new(1430., 22., 1556., 78.),
+                    22.,
+                    k,
+                    Color::srgb(0.38, 0.25, 0.13),
+                );
+                plate(
+                    p,
+                    Rect::new(1571., 16., 1644., 89.),
+                    k,
+                    Color::srgb(0.82, 0.56, 0.30),
+                    18.,
+                );
+                text(
+                    p,
+                    art,
+                    if g.run.phase == Phase::Paused {
+                        "▶"
+                    } else {
+                        "Ⅱ"
+                    },
+                    Rect::new(1571., 16., 1644., 89.),
+                    34.,
+                    k,
+                    Color::WHITE,
+                );
+                text(
+                    p,
+                    art,
+                    "重新开始",
+                    Rect::new(28., 836., 168., 906.),
+                    23.,
+                    k,
+                    Color::WHITE,
+                );
+                text(
+                    p,
+                    art,
+                    "撤回发车",
+                    Rect::new(1095., 836., 1258., 906.),
+                    22.,
+                    k,
+                    Color::srgb(0.34, 0.23, 0.12),
+                );
+                text(
+                    p,
+                    art,
+                    dispatch_button_label(g.run.phase),
+                    Rect::new(1280., 836., 1455., 906.),
+                    23.,
+                    k,
+                    Color::WHITE,
+                );
+                plate(
+                    p,
+                    Rect::new(73., 178., 291., 218.),
+                    k,
+                    Color::srgba(1., 0.92, 0.70, 0.92),
+                    12.,
+                );
+                text(
+                    p,
+                    art,
+                    "兔子村车站",
+                    Rect::new(76., 180., 288., 216.),
+                    20.,
+                    k,
+                    Color::srgb(0.30, 0.19, 0.10),
+                );
+                plate(
+                    p,
+                    Rect::new(1380., 102., 1587., 142.),
+                    k,
+                    Color::srgba(1., 0.92, 0.70, 0.92),
+                    12.,
+                );
+                text(
+                    p,
+                    art,
+                    "松鼠林车站",
+                    Rect::new(1383., 104., 1584., 140.),
+                    19.,
+                    k,
+                    Color::srgb(0.30, 0.19, 0.10),
+                );
+                plate(
+                    p,
+                    Rect::new(1368., 526., 1575., 566.),
+                    k,
+                    Color::srgba(1., 0.92, 0.70, 0.92),
+                    12.,
+                );
+                text(
+                    p,
+                    art,
+                    "小熊镇车站",
+                    Rect::new(1371., 528., 1572., 564.),
+                    19.,
+                    k,
+                    Color::srgb(0.30, 0.19, 0.10),
+                );
+                let blocked = g.occupied(0) || g.occupied(1);
+                plate(
+                    p,
+                    Rect::new(688., 344., 751., 407.),
+                    k,
+                    if blocked {
+                        Color::srgb(0.82, 0.15, 0.12)
+                    } else {
+                        Color::srgb(0.18, 0.60, 0.28)
+                    },
+                    16.,
+                );
+                text(
+                    p,
+                    art,
+                    if blocked { "停" } else { "行" },
+                    Rect::new(688., 344., 751., 407.),
+                    26.,
+                    k,
+                    Color::WHITE,
+                );
+                text(
+                    p,
+                    art,
+                    "货物",
+                    Rect::new(184., 838., 293., 865.),
+                    18.,
+                    k,
+                    Color::srgb(0.34, 0.23, 0.12),
+                );
+                text(
+                    p,
+                    art,
+                    format!("{}/6 已送达", g.run.delivered),
+                    Rect::new(181., 867., 296., 900.),
+                    16.,
+                    k,
+                    Color::srgb(0.34, 0.23, 0.12),
+                );
+                // Use CJK glyph pictograms instead of emoji so every bundled
+                // font/platform has a deterministic icon and label.
+                let cargo = [
+                    ("木", "木材"),
+                    ("果", "苹果"),
+                    ("乳", "牛奶"),
+                    ("蜜", "蜂蜜"),
+                    ("草", "药草"),
+                    ("麦", "面包"),
+                ];
+                for i in 0..6 {
+                    let x = 302. + i as f32 * 127.;
+                    plate(
+                        p,
+                        Rect::new(x, 827., x + 119., 916.),
+                        k,
+                        if i < g.run.delivered as usize {
+                            Color::srgba(0.39, 0.68, 0.32, 0.70)
+                        } else {
+                            Color::srgba(0.96, 0.87, 0.68, 0.66)
+                        },
+                        15.,
+                    );
+                    let complete = i < g.run.delivered as usize;
+                    plate(
+                        p,
+                        Rect::new(x + 43., 832., x + 76., 866.),
+                        k,
+                        if complete {
+                            Color::srgba(0.35, 0.63, 0.31, 0.76)
+                        } else {
+                            Color::srgba(0.88, 0.70, 0.43, 0.72)
+                        },
+                        17.,
+                    );
+                    text(
+                        p,
+                        art,
+                        if complete { "✓" } else { cargo[i].0 },
+                        Rect::new(x + 43., 832., x + 76., 866.),
+                        19.,
+                        k,
+                        Color::WHITE,
+                    );
+                    text(
+                        p,
+                        art,
+                        cargo[i].1,
+                        Rect::new(x + 3., 866., x + 116., 893.),
+                        17.,
+                        k,
+                        Color::srgb(0.48, 0.32, 0.16),
+                    );
+                    text(
+                        p,
+                        art,
+                        if complete { "1/1" } else { "0/1" },
+                        Rect::new(x + 3., 893., x + 116., 912.),
+                        12.,
+                        k,
+                        Color::srgb(0.48, 0.32, 0.16),
+                    );
+                }
+                if g.run.wave >= 2 && g.run.phase == Phase::Running {
+                    plate(
+                        p,
+                        Rect::new(700., 20., 1018., 84.),
+                        k,
+                        Color::srgb(0.72, 0.18, 0.13),
+                        18.,
+                    );
+                    text(
+                        p,
+                        art,
+                        format!("限时调度 · {:.0} 秒", g.run.timed_left.ceil()),
+                        Rect::new(710., 23., 1008., 82.),
+                        25.,
+                        k,
+                        Color::WHITE,
+                    );
+                }
                 for i in 0..(g.run.delivered / 2) as usize {
                     let x = [1113., 1174., 1233.][i];
                     picture(
@@ -647,14 +1115,26 @@ pub(super) fn forest_ui(
                 .iter()
                 .enumerate()
                 {
-                    if g.run.switches[i] {
-                        let source = if i == 0 {
-                            Rect::new(556., 388., 666., 485.)
+                    plate(
+                        p,
+                        *rect,
+                        k,
+                        if g.run.switches[i] {
+                            Color::srgb(0.98, 0.65, 0.20)
                         } else {
-                            Rect::new(1070., 388., 1180., 485.)
-                        };
-                        picture(p, &a.controls, source, *rect, k, true);
-                    }
+                            Color::srgb(0.25, 0.65, 0.34)
+                        },
+                        46.,
+                    );
+                    text(
+                        p,
+                        art,
+                        if g.run.switches[i] { "↘" } else { "↗" },
+                        *rect,
+                        45.,
+                        k,
+                        Color::WHITE,
+                    );
                     if g.occupied(i) {
                         p.spawn((
                             node(rect.min.x, rect.min.y, rect.width(), rect.height(), k),
@@ -744,21 +1224,19 @@ pub(super) fn forest_ui(
                         );
                     }
                 }
-                // Match the approved cream instruction strip and preserve its frame.
-                picture(
+                plate(
                     p,
-                    &a.approved,
-                    Rect::new(482., 857., 521., 899.),
-                    Rect::new(516., 857., 989., 899.),
+                    Rect::new(372., 754., 1057., 802.),
                     k,
-                    false,
+                    Color::srgba(1., 0.94, 0.78, 0.91),
+                    16.,
                 );
                 text(
                     p,
                     art,
                     g.hint(),
-                    Rect::new(508., 861., 1007., 902.),
-                    20.,
+                    Rect::new(385., 758., 1044., 799.),
+                    19.,
                     k,
                     Color::srgb(0.47, 0.29, 0.17),
                 );
@@ -782,6 +1260,414 @@ pub(super) fn forest_ui(
         });
 }
 
+fn forest_portrait_ui(
+    commands: &mut Commands,
+    g: &ForestTrain,
+    art: &Art,
+    a: &ForestArt,
+    width: f32,
+    height: f32,
+) {
+    let (k, offset) = fitted_portrait(Vec2::new(width, height));
+    let (visible_left, visible_right) = portrait_visible_canvas_x(Vec2::new(width, height));
+    let header_right = visible_right - 4.;
+    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
+        super::backdrop_cover_bounds(width, height, 941., 1672.);
+    // Text geometry must follow the fitted canvas scale too. A larger text
+    // scale here also shifted every text rectangle past the screen edge.
+    let text_k = k;
+    commands
+        .spawn((
+            UiRoot,
+            WorldInputBlocker,
+            Node {
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.13, 0.21, 0.11)),
+        ))
+        .with_children(|root| {
+            // Fill aspect-ratio bands with the same approved forest scene.
+            // The fitted gameplay canvas below keeps exact geometry and hit targets.
+            root.spawn((
+                ImageNode::new(a.portrait.clone()),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(backdrop_left),
+                    top: Val::Px(backdrop_top),
+                    width: Val::Px(backdrop_width),
+                    height: Val::Px(backdrop_height),
+                    ..default()
+                },
+            ));
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(offset.x),
+                top: Val::Px(offset.y),
+                width: Val::Px(PORTRAIT_W * k),
+                height: Val::Px(PORTRAIT_H * k),
+                overflow: Overflow::clip(),
+                ..default()
+            })
+            .with_children(|p| {
+                p.spawn((
+                    node(0., 0., PORTRAIT_W, PORTRAIT_H, k),
+                    ImageNode::new(a.portrait.clone()),
+                ));
+
+                // Compact status bar: the railway stays visible as the main play area.
+                plate(
+                    p,
+                    Rect::new(visible_left + 4., 12., header_right, 118.),
+                    k,
+                    Color::srgba(1., 0.94, 0.78, 0.96),
+                    30.,
+                );
+                plate(
+                    p,
+                    Rect::new(visible_left + 8., 20., visible_left + 100., 110.),
+                    k,
+                    Color::srgb(0.82, 0.56, 0.30),
+                    28.,
+                );
+                text(
+                    p,
+                    art,
+                    "‹",
+                    Rect::new(visible_left + 8., 18., visible_left + 100., 112.),
+                    54.,
+                    text_k,
+                    Color::WHITE,
+                );
+                text(
+                    p,
+                    art,
+                    "森林小火车",
+                    Rect::new(visible_left + 112., 21., visible_left + 420., 73.),
+                    31.,
+                    text_k,
+                    Color::srgb(0.30, 0.17, 0.08),
+                );
+                text(
+                    p,
+                    art,
+                    format!("送达 {}/6", g.run.delivered),
+                    Rect::new(visible_left + 430., 26., header_right - 112., 91.),
+                    30.,
+                    text_k,
+                    Color::srgb(0.95, 0.39, 0.08),
+                );
+                plate(
+                    p,
+                    Rect::new(visible_right - 112., 16., header_right, 112.),
+                    k,
+                    Color::srgb(0.82, 0.56, 0.30),
+                    26.,
+                );
+                text(
+                    p,
+                    art,
+                    if g.run.phase == Phase::Paused {
+                        "▶"
+                    } else {
+                        "Ⅱ"
+                    },
+                    Rect::new(visible_right - 112., 14., header_right, 112.),
+                    37.,
+                    text_k,
+                    Color::WHITE,
+                );
+
+                // Station nameplates use the open side clearings instead of
+                // covering the trains parked at the three stations.
+                for (rect, title) in portrait_station_label_rects(Vec2::new(width, height))
+                    .into_iter()
+                    .zip(["兔子村车站", "松鼠林车站", "小熊镇车站"])
+                {
+                    plate(p, rect, k, Color::srgba(1., 0.92, 0.70, 0.95), 20.);
+                    text(
+                        p,
+                        art,
+                        title,
+                        rect,
+                        22.,
+                        text_k,
+                        Color::srgb(0.30, 0.19, 0.10),
+                    );
+                }
+
+                // Live junction controls use the same branch state and hit targets as landscape.
+                for i in 0..2 {
+                    let center = portrait_track_point(JUNCTIONS[i]);
+                    let rect = Rect::from_center_size(center, Vec2::splat(76.));
+                    plate(
+                        p,
+                        rect,
+                        k,
+                        if g.run.switches[i] {
+                            Color::srgb(0.98, 0.65, 0.20)
+                        } else {
+                            Color::srgb(0.25, 0.65, 0.34)
+                        },
+                        40.,
+                    );
+                    text(
+                        p,
+                        art,
+                        if g.run.switches[i] { "↙" } else { "↘" },
+                        rect,
+                        38.,
+                        text_k,
+                        Color::WHITE,
+                    );
+                    if g.occupied(i) {
+                        p.spawn((
+                            node(rect.min.x, rect.min.y, rect.width(), rect.height(), k),
+                            BackgroundColor(Color::srgba(0.24, 0.16, 0.06, 0.22)),
+                            BorderRadius::all(Val::Px(40. * k)),
+                        ));
+                    }
+                }
+
+                // Trains follow the live route state. Rotate the sprite to follow the portrait rails.
+                for (i, train) in g.run.trains.iter().enumerate() {
+                    if train.status == TrainStatus::Delivered {
+                        continue;
+                    }
+                    let source = if i == 0 {
+                        Rect::new(78., 292., 351., 451.)
+                    } else {
+                        Rect::new(1197., 175., 1460., 320.)
+                    };
+                    let point = portrait_track_point(train.point());
+                    let (_, tangent) = train.rail.at(train.distance);
+                    let portrait_tangent =
+                        Vec2::new(tangent.y * 0.85, tangent.x * 0.8) * train.direction;
+                    let angle = portrait_tangent.y.atan2(portrait_tangent.x);
+                    let flip = if i == 0 {
+                        portrait_tangent.y < 0.
+                    } else {
+                        portrait_tangent.y > 0.
+                    };
+                    let target = Rect::from_center_size(point, Vec2::new(176., 116.));
+                    picture_rotated(p, &a.trains, source, target, k, flip, angle);
+                    if i == 1 {
+                        for j in 0..3 {
+                            let age = (g.clock * 0.6 + j as f32 / 3.).fract();
+                            let diameter = 13. + age * 13.;
+                            p.spawn((
+                                node(
+                                    point.x + 8. + age * 18.,
+                                    point.y - 82. - age * 45.,
+                                    diameter,
+                                    diameter,
+                                    k,
+                                ),
+                                BackgroundColor(Color::srgba(0.94, 0.94, 0.90, (1. - age) * 0.6)),
+                                BorderRadius::all(Val::Px(30. * k)),
+                            ));
+                        }
+                    }
+                    if g.run.held[i] && train.status == TrainStatus::Station {
+                        let rect = Rect::from_center_size(
+                            point - Vec2::new(0., 86.),
+                            Vec2::new(118., 38.),
+                        );
+                        plate(p, rect, k, Color::srgba(0.99, 0.93, 0.79, 0.94), 13.);
+                        text(
+                            p,
+                            art,
+                            "Ⅱ 等待",
+                            rect,
+                            19.,
+                            text_k,
+                            Color::srgb(0.40, 0.24, 0.12),
+                        );
+                    }
+                }
+
+                if g.run.wave >= 2 && g.run.phase == Phase::Running {
+                    let rect = Rect::new(291., 132., 650., 184.);
+                    plate(p, rect, k, Color::srgb(0.72, 0.18, 0.13), 20.);
+                    text(
+                        p,
+                        art,
+                        format!("限时调度 · {:.0} 秒", g.run.timed_left.ceil()),
+                        rect,
+                        22.,
+                        text_k,
+                        Color::WHITE,
+                    );
+                }
+            });
+
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(8.),
+                right: Val::Px(8.),
+                bottom: Val::Px(8.),
+                height: Val::Px(44.),
+                column_gap: Val::Px(4.),
+                ..row()
+            })
+            .with_children(|dock| {
+                let (dispatch_icon, dispatch_title) = match g.run.phase {
+                    Phase::Ready => ("▶", "发车"),
+                    Phase::Running => ("Ⅱ", "暂停"),
+                    Phase::Paused => ("▶", "继续"),
+                    Phase::Failed | Phase::Won => ("↻", "重开"),
+                };
+                for (title, fill, ink) in [
+                    (
+                        "↻ 重来".to_owned(),
+                        Color::srgba(0.69, 0.39, 0.20, 0.90),
+                        Color::WHITE,
+                    ),
+                    (
+                        "↶ 撤回".to_owned(),
+                        Color::srgba(0.95, 0.88, 0.72, 0.88),
+                        Color::srgb(0.34, 0.23, 0.12),
+                    ),
+                    (
+                        format!("{dispatch_icon} {dispatch_title}"),
+                        Color::srgba(0.22, 0.58, 0.26, 0.90),
+                        Color::WHITE,
+                    ),
+                ] {
+                    dock.spawn((
+                        Button,
+                        ButtonTone(fill),
+                        Node {
+                            flex_grow: 1.,
+                            height: Val::Px(44.),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            border: UiRect::all(Val::Px(1.)),
+                            ..default()
+                        },
+                        BackgroundColor(fill),
+                        BorderColor(Color::srgba(0.29, 0.18, 0.09, 0.32)),
+                        BorderRadius::all(Val::Px(7.)),
+                    ))
+                    .with_children(|label_parent| {
+                        label_parent.spawn((
+                            Text::new(title),
+                            TextFont {
+                                font: art.font.clone(),
+                                font_size: 14.,
+                                ..default()
+                            },
+                            TextColor(ink),
+                            TextLayout::new_with_justify(JustifyText::Center),
+                        ));
+                    });
+                }
+            });
+
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(8.),
+                right: Val::Px(8.),
+                bottom: Val::Px(56.),
+                height: Val::Px(26.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                column_gap: Val::Px(3.),
+                ..row()
+            })
+            .insert((
+                BackgroundColor(Color::srgba(1., 0.94, 0.78, 0.88)),
+                BorderRadius::all(Val::Px(7.)),
+            ))
+            .with_children(|manifest| {
+                let cargo = ["木材", "苹果", "牛奶", "蜂蜜", "药草", "面包"];
+                for (index, title) in cargo.into_iter().enumerate() {
+                    let complete = index < g.run.delivered as usize;
+                    manifest
+                        .spawn(Node {
+                            flex_grow: 1.,
+                            height: Val::Px(25.),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        })
+                        .with_children(|item| {
+                            item.spawn((
+                                Text::new(if complete {
+                                    format!("✓ {title}")
+                                } else {
+                                    title.to_owned()
+                                }),
+                                TextFont {
+                                    font: art.font.clone(),
+                                    font_size: 11.,
+                                    ..default()
+                                },
+                                TextColor(if complete {
+                                    Color::srgb(0.18, 0.46, 0.22)
+                                } else {
+                                    Color::srgb(0.31, 0.24, 0.15)
+                                }),
+                                TextLayout::new_with_justify(JustifyText::Center),
+                            ));
+                        });
+                }
+            });
+
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(12.),
+                    right: Val::Px(12.),
+                    bottom: Val::Px(86.),
+                    height: Val::Px(20.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                Text::new(g.hint()),
+                TextFont {
+                    font: art.font.clone(),
+                    font_size: 11.,
+                    ..default()
+                },
+                TextColor(Color::srgb(0.31, 0.24, 0.15)),
+                TextLayout::new_with_justify(JustifyText::Center),
+                BackgroundColor(Color::srgba(1., 0.94, 0.78, 0.82)),
+                BorderRadius::all(Val::Px(6.)),
+            ));
+        });
+}
+
+fn picture_rotated(
+    p: &mut ChildSpawnerCommands,
+    image: &Handle<Image>,
+    source: Rect,
+    target: Rect,
+    k: f32,
+    flip: bool,
+    angle: f32,
+) {
+    p.spawn((
+        node(
+            target.min.x,
+            target.min.y,
+            target.width(),
+            target.height(),
+            k,
+        ),
+        ImageNode {
+            image: image.clone(),
+            rect: Some(source),
+            flip_x: flip,
+            ..default()
+        },
+        Transform::from_rotation(Quat::from_rotation_z(angle)),
+    ));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -793,6 +1679,35 @@ mod tests {
             g.advance(1. / 60.);
         }
         panic!("Timed out: {:?}", g.run);
+    }
+    #[test]
+    fn dispatch_button_label_and_action_follow_each_run_phase() {
+        let mut g = ForestTrain::default();
+        assert_eq!(dispatch_button_label(g.run.phase), "开始发车");
+        g.dispatch_button();
+        assert_eq!(g.run.phase, Phase::Running);
+        assert_eq!(dispatch_button_label(g.run.phase), "暂停调度");
+        g.dispatch_button();
+        assert_eq!(g.run.phase, Phase::Paused);
+        assert_eq!(dispatch_button_label(g.run.phase), "继续调度");
+        g.dispatch_button();
+        assert_eq!(g.run.phase, Phase::Running);
+        g.run.phase = Phase::Failed;
+        assert_eq!(dispatch_button_label(g.run.phase), "重新开始");
+        g.dispatch_button();
+        assert_eq!(g.run.phase, Phase::Ready);
+    }
+    #[test]
+    fn portrait_footer_maps_three_screen_targets_and_ignores_gaps() {
+        let size = Vec2::new(390., 844.);
+        for (x, expected) in [(68., 160.), (195., 460.), (322., 780.)] {
+            assert_eq!(
+                portrait_footer_target(Vec2::new(x, 820.), size),
+                Some(Vec2::new(expected, 1465.))
+            );
+        }
+        assert_eq!(portrait_footer_target(Vec2::new(130., 820.), size), None);
+        assert_eq!(portrait_footer_target(Vec2::new(195., 791.), size), None);
     }
     #[test]
     fn simultaneous_departures_collide_and_undo_restores_both_trains() {
@@ -926,6 +1841,28 @@ mod tests {
             if offset.x > 0. {
                 assert!(pointer(Vec2::ZERO, size).is_none());
             }
+        }
+    }
+    #[test]
+    fn portrait_station_labels_stay_visible_and_clear_of_starting_trains() {
+        let red = portrait_track_point(Vec2::from(DIRECT[0]));
+        let blue = portrait_track_point(Vec2::from(*UPPER.last().unwrap()));
+        for viewport in [
+            Vec2::new(390., 844.),
+            Vec2::new(320., 568.),
+            Vec2::new(540., 900.),
+            Vec2::new(240., 800.),
+        ] {
+            let (visible_left, visible_right) = portrait_visible_canvas_x(viewport);
+            let [upper, left, right] = portrait_station_label_rects(viewport);
+            for rect in [upper, left, right] {
+                assert!(rect.min.x >= visible_left);
+                assert!(rect.max.x <= visible_right);
+            }
+            assert!(upper.min.x > red.x + 88.);
+            assert!(left.max.x < blue.x - 88.);
+            assert!(right.min.x > blue.x + 88.);
+            assert!(left.max.x < right.min.x);
         }
     }
 }

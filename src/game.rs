@@ -142,7 +142,9 @@ impl World {
         (-5..=5).contains(&p[0]) && (0..=8).contains(&p[1]) && (-2..=2).contains(&p[2])
     }
     pub fn compact_builder(&mut self, level_index: usize) -> bool {
-        if self.free_build { return false; }
+        if self.free_build {
+            return false;
+        }
         let old = self.clone();
         self.blocks.retain(|b| Self::compact_bounds(b.pos));
         if !Self::compact_bounds([self.robot[0], 0, self.robot[1]]) {
@@ -152,7 +154,8 @@ impl World {
             if self.material([self.robot[0], 0, self.robot[1]]).is_none() {
                 self.put([self.robot[0], 0, self.robot[1]], Material::Grass);
             }
-            self.blocks.retain(|b| b.pos != [self.robot[0], 1, self.robot[1]]);
+            self.blocks
+                .retain(|b| b.pos != [self.robot[0], 1, self.robot[1]]);
         }
         *self != old
     }
@@ -289,7 +292,13 @@ impl World {
                 .crystals
                 .iter()
                 .all(|crystal| Self::in_bounds([crystal[0], 0, crystal[1]]))
-            && self.blocks.iter().all(|b| if self.free_build { self.accepts(b.pos) } else { Self::in_bounds(b.pos) })
+            && self.blocks.iter().all(|b| {
+                if self.free_build {
+                    self.accepts(b.pos)
+                } else {
+                    Self::in_bounds(b.pos)
+                }
+            })
             && self
                 .blocks
                 .iter()
@@ -313,6 +322,80 @@ pub fn free_build_world() -> World {
     for x in -8_i32..=8 {
         for z in -5_i32..=5 {
             world.put([x, 0, z], Material::Grass);
+        }
+    }
+    world
+}
+
+/// Three compact starting scenes for the free workshop. Loading one is undoable;
+/// it never changes the player's saved library or introduces task rules.
+pub fn free_build_demo_world(scene: usize) -> World {
+    let mut world = free_build_world();
+    match scene % 3 {
+        0 => {
+            // A small timber house with a centered doorway and a brick roof.
+            for x in -2_i32..=2 {
+                for z in -2_i32..=2 {
+                    if x.abs() == 2 || z.abs() == 2 {
+                        if !(z == 2 && x == 0) {
+                            world.put([x, 1, z], Material::Wood);
+                        }
+                        if !(z == 2 && x == 0) {
+                            world.put([x, 2, z], Material::Wood);
+                        }
+                    }
+                }
+            }
+            for x in -2..=2 {
+                for z in -2..=2 {
+                    world.put([x, 3, z], Material::Brick);
+                }
+            }
+            world.put([0, 1, 2], Material::Glass);
+        }
+        1 => {
+            // A raised stone bridge across a visible blue crystal-water strip.
+            world.blocks.retain(|block| {
+                !(block.pos[1] == 0
+                    && (-3..=3).contains(&block.pos[0])
+                    && (-1..=1).contains(&block.pos[2]))
+            });
+            for x in -3..=3 {
+                for z in -1..=1 {
+                    world.put([x, 0, z], Material::Crystal);
+                }
+                world.put([x, 1, 0], Material::Stone);
+                world.put([x, 2, -1], Material::Wood);
+                world.put([x, 2, 1], Material::Wood);
+            }
+            for x in [-3, 3] {
+                world.put([x, 1, -1], Material::Lamp);
+                world.put([x, 1, 1], Material::Lamp);
+            }
+        }
+        _ => {
+            // Three colorful storefronts around a shared plaza.
+            for (cx, cz, wall, roof) in [
+                (-4, -2, Material::Wood, Material::Brick),
+                (0, -2, Material::Glass, Material::Stone),
+                (4, -2, Material::Stone, Material::Sand),
+            ] {
+                for x in cx - 1..=cx + 1 {
+                    for z in cz - 1..=cz + 1 {
+                        if x == cx - 1 || x == cx + 1 || z == cz - 1 || z == cz + 1 {
+                            if !(z == cz + 1 && x == cx) {
+                                world.put([x, 1, z], wall);
+                            }
+                        }
+                    }
+                }
+                for x in cx - 1..=cx + 1 {
+                    for z in cz - 1..=cz + 1 {
+                        world.put([x, 2, z], roof);
+                    }
+                }
+                world.put([cx, 1, cz + 1], Material::Lamp);
+            }
         }
     }
     world
@@ -520,7 +603,12 @@ impl Default for Save {
                     w
                 }),
             ]),
-            free_builds: BTreeMap::from([(0, free_build_world()), (1, free_build_world())]),
+            // New workshops open on the house example shown in the concept;
+            // players can clear it immediately and continue from a blank board.
+            free_builds: BTreeMap::from([
+                (0, free_build_demo_world(0)),
+                (1, free_build_demo_world(0)),
+            ]),
         }
     }
 }
@@ -603,9 +691,18 @@ mod tests {
         let work = save.profiles.get_mut(&0).unwrap();
         work.completed = vec![0, 1, 2];
         work.stars = [3, 2, 3, 0, 0, 0];
-        work.world.blocks.push(Block {pos: [-6, 0, 0], material: Material::Grass});
-        work.world.blocks.push(Block {pos: [-6, 1, 1], material: Material::Crystal});
-        work.world.blocks.push(Block {pos: [-4, 2, 0], material: Material::Stone});
+        work.world.blocks.push(Block {
+            pos: [-6, 0, 0],
+            material: Material::Grass,
+        });
+        work.world.blocks.push(Block {
+            pos: [-6, 1, 1],
+            material: Material::Crystal,
+        });
+        work.world.blocks.push(Block {
+            pos: [-4, 2, 0],
+            material: Material::Stone,
+        });
         work.world.robot = [-6, 0];
         assert!(save.validate());
         let work = save.profiles.get_mut(&0).unwrap();
@@ -709,6 +806,15 @@ mod tests {
         assert!(world.validate());
     }
     #[test]
+    fn new_free_build_profiles_open_with_an_editable_house_example() {
+        let save = Save::default();
+        for world in save.free_builds.values() {
+            assert!(world.free_build);
+            assert!(world.validate());
+            assert!(world.blocks.len() > free_build_world().blocks.len());
+        }
+    }
+    #[test]
     fn legacy_saves_gain_a_free_build_board_without_becoming_invalid() {
         let mut save = Save::default();
         save.free_builds.clear();
@@ -757,13 +863,17 @@ mod tests {
     }
     #[test]
     fn sixteen_instruction_profile_survives_serialization_and_rejects_overflow() {
-        let mut save=Save::default();
-        save.profiles.get_mut(&0).unwrap().program=vec![Instruction::Wait;16];
-        let restored:Save=serde_json::from_slice(&serde_json::to_vec(&save).unwrap()).unwrap();
+        let mut save = Save::default();
+        save.profiles.get_mut(&0).unwrap().program = vec![Instruction::Wait; 16];
+        let restored: Save = serde_json::from_slice(&serde_json::to_vec(&save).unwrap()).unwrap();
         assert!(restored.validate());
-        assert_eq!(restored.profiles[&0].program.len(),16);
-        assert_eq!(Runner::new(&restored.profiles[&0]).ops.len(),81);
-        save.profiles.get_mut(&0).unwrap().program.push(Instruction::Wait);
+        assert_eq!(restored.profiles[&0].program.len(), 16);
+        assert_eq!(Runner::new(&restored.profiles[&0]).ops.len(), 81);
+        save.profiles
+            .get_mut(&0)
+            .unwrap()
+            .program
+            .push(Instruction::Wait);
         assert!(!save.validate());
     }
     #[test]

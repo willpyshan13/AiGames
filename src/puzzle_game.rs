@@ -445,13 +445,18 @@ impl Puzzle {
     pub fn repeat(&mut self) {
         let Some(i) = self
             .selected
+            .filter(|&i| i < self.plan.cards.len())
             .or_else(|| self.plan.cards.len().checked_sub(1))
         else {
+            self.selected = None;
             self.message = "先添加或点选一张行动卡。".into();
             return;
         };
         self.reset_run();
-        let card = &mut self.plan.cards[i];
+        let Some(card) = self.plan.cards.get_mut(i) else {
+            self.selected = None;
+            return;
+        };
         card.repeats = card.repeats % 4 + 1;
         self.message = format!(
             "第{}张：{} ×{}；再次点重复可切换1–4次。",

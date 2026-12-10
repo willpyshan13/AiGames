@@ -10,6 +10,8 @@ pub struct Question {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct MathGame {
     pub placed: i32,
+    #[serde(default)]
+    pub counted_mask: u8,
     pub choosing_level: bool,
     pub level: usize,
     pub index: usize,
@@ -25,6 +27,7 @@ impl Default for MathGame {
     fn default() -> Self {
         Self {
             placed: 0,
+            counted_mask: 0,
             choosing_level: false,
             level: 0,
             index: 0,
@@ -42,6 +45,7 @@ impl MathGame {
     }
     pub fn choose_level(&mut self, level: usize) {
         self.placed = 0;
+        self.counted_mask = 0;
         self.choosing_level = false;
         self.level = level;
         self.index = self.stars[level].min(7);
@@ -53,6 +57,9 @@ impl MathGame {
         if self.solved {
             return;
         }
+        // A submitted answer should replace the previous hint with feedback
+        // for this attempt, including when the answer is wrong.
+        self.hinted = false;
         if value == self.question().answer {
             self.solved = true;
             self.correct_total = self.correct_total.saturating_add(1);
@@ -67,6 +74,7 @@ impl MathGame {
             return;
         }
         self.placed = 0;
+        self.counted_mask = 0;
         if self.index < 7 {
             self.index += 1;
         } else {
@@ -85,6 +93,15 @@ impl MathGame {
     pub fn place(&mut self, delta: i32) {
         if !self.solved {
             self.placed = (self.placed + delta).clamp(0, 99);
+            self.counted_mask = 0;
+            self.wrong = None;
+        }
+    }
+
+    pub fn count_object(&mut self, index: usize) {
+        if !self.solved && index < 5 {
+            self.counted_mask ^= 1 << index;
+            self.placed = self.counted_mask.count_ones() as i32;
             self.wrong = None;
         }
     }
@@ -343,11 +360,13 @@ mod tests {
     #[test]
     fn physical_answer_retries_and_resets_between_questions() {
         let mut game = MathGame::default();
+        game.hinted = true;
         game.place(-1);
         assert_eq!(game.placed, 0);
         game.place(4);
         game.answer(game.placed);
         assert!(!game.solved);
+        assert!(!game.hinted);
         game.place(1);
         game.answer(game.placed);
         assert!(game.solved);
@@ -356,6 +375,20 @@ mod tests {
         game.next();
         assert_eq!(game.placed, 0);
         assert_eq!(game.index, 1);
+    }
+    #[test]
+    fn counting_same_object_twice_does_not_create_an_extra_carrot() {
+        let mut game = MathGame::default();
+        game.count_object(0);
+        game.count_object(0);
+        assert_eq!(game.placed, 0);
+        game.count_object(0);
+        game.count_object(4);
+        assert_eq!(game.placed, 2);
+        game.next();
+        assert_eq!(game.placed, 2, "an unsolved question cannot advance");
+        game.choose_level(0);
+        assert_eq!(game.counted_mask, 0);
     }
     #[test]
     fn all_questions_have_unique_choices_and_one_correct_answer() {

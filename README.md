@@ -8,7 +8,7 @@ Rust + Bevy 制作的小游戏合集，以立体磁力方块编程世界为主�
 
 此接入不包含本地 NES 模拟器或 ROM，也不重新绘制游戏画面。原生坦克逻辑暂保留用于既有开发场景。安卓脚本会先编译 `android/java` 下的小型 WebView 容器为 DEX，再与原生库一起打包；使用 Android SDK 35、JDK 和构建工具中的 D8，不需要新增 Gradle 项目。
 
-当前安卓安装包版本为 **0.1.14**。游戏库新增长按拖动排序，并保存自定义顺序。数独在填满棋盘后检查整盘，仅显示整盘结果。安装包仅包含 ARM64 架构，采用 Release 构建并剥离原生调试符号。
+当前安卓安装包版本为 **0.1.15**。本版修复了全量 P0 玩法逻辑、崩溃与竖屏软锁问题；扫雷、数独乐园、经典 2048、华容道、推箱子统一升级为暖色绘本立体玩具风（扫雷默认 9×9 初级场并支持 3×3 首击安全区与点数字展开，华容道新增撤销一步，推箱子支持进度持久化）；游戏库将“幻方”与“数独乐园”置顶；数独在填满棋盘后检查整盘，仅显示整盘结果。安装包仅包含 ARM64 架构，采用 Release 构建并剥离原生调试符号。
 
 ## 游戏库排序
 
@@ -27,9 +27,9 @@ Rust + Bevy 制作的小游戏合集，以立体磁力方块编程世界为主�
 | **彩虹钢琴派对**<br><a href="docs/screenshots/piano.jpg"><img src="docs/screenshots/piano.jpg" width="360" alt="彩虹钢琴派对游戏画面"></a><br>看着彩色音符落到琴键，跟着节奏弹奏。 | **迷你坦克大战**<br><a href="docs/screenshots/tank.jpg"><img src="docs/screenshots/tank.jpg" width="360" alt="迷你坦克大战游戏画面"></a><br>在砖墙迷宫中移动、躲避炮弹并守住基地。 |
 | **彩虹泡泡岛**<br><a href="docs/screenshots/bubble.jpg"><img src="docs/screenshots/bubble.jpg" width="360" alt="彩虹泡泡岛游戏画面"></a><br>沿着瞄准线发射泡泡，连接同色泡泡将它们消除。 | **泡泡爆破王**<br><a href="docs/screenshots/bomber.jpg"><img src="docs/screenshots/bomber.jpg" width="360" alt="泡泡爆破王游戏画面"></a><br>在方格迷宫中放下水泡，避开水柱并追击怪物。 |
 | **水果忍者派对**<br><a href="docs/screenshots/fruit.jpg"><img src="docs/screenshots/fruit.jpg" width="360" alt="水果忍者派对游戏画面"></a><br>划开飞起的水果获取分数，小心混在其中的炸弹。 | **口袋大富翁**<br><a href="docs/screenshots/fortune.jpg"><img src="docs/screenshots/fortune.jpg" width="360" alt="口袋大富翁游戏画面"></a><br>沿着彩色小镇棋盘掷骰前进，购买地块并建起房屋。 |
-| **水果转转乐**<br><a href="docs/screenshots/slots.jpg"><img src="docs/screenshots/slots.jpg" width="360" alt="水果转转乐游戏画面"></a><br>转动三列水果图案，按中间一行结算免费虚拟积分。 | **经典水果机**<br><a href="docs/screenshots/arcade.jpg"><img src="docs/screenshots/arcade.jpg" width="360" alt="经典水果机游戏画面"></a><br>在复古机柜上选择水果，看环形跑灯停在哪一格。 |
+| **水果转转乐**<br><a href="docs/screenshots/slots.jpg"><img src="docs/screenshots/slots.jpg" width="360" alt="水果转转乐游戏画面"></a><br>每局五次免费转动，可锁一列收集水果。 | **经典水果机**<br><a href="docs/screenshots/arcade.jpg"><img src="docs/screenshots/arcade.jpg" width="360" alt="经典水果机游戏画面"></a><br>记住目标组合，逐列停轮，三次机会内完成挑战。 |
 | **捕鱼达人**<br><a href="docs/screenshots/fishing.jpg"><img src="docs/screenshots/fishing.jpg" width="360" alt="捕鱼达人游戏画面"></a><br>向游动的鱼群撒网，捕获不同鱼种获得金币。 | **小熊寻蜜**<br><a href="docs/screenshots/honey.jpg"><img src="docs/screenshots/honey.jpg" width="360" alt="小熊寻蜜游戏画面"></a><br>等摇摆抓钩对准蜂蜜罐，再放下抓钩把蜂蜜带回小熊身边。 |
-| **星球快递员**<br><a href="docs/screenshots/space-courier-live.png"><img src="docs/screenshots/space-courier-live.png" width="360" alt="星球快递员实机画面"></a><br>规划航线、管理燃料和工具，在三颗星球完成九个送货点并挑战终点包裹。 |  |
+| **星球快递员**<br><a href="docs/screenshots/space-courier-live.png"><img src="docs/screenshots/space-courier-live.png" width="360" alt="星球快递员实机画面"></a><br>规划航线、管理燃料和工具，在三颗星球各送达两件包裹，并挑战终点包裹。 |  |
 
 桌面源码中的小小建造师提供6关指令解谜：有限桥块、2–8张行动卡、单卡重复、必取星晶与踩机关开门。详见[建造师关卡与验证记录](docs/building-puzzle-extra-levels-2026-10-29.md)。自由搭建工坊继续用于无任务创作。
 
@@ -107,7 +107,7 @@ Rust + Bevy 制作的小游戏合集，以立体磁力方块编程世界为主�
 - 彩虹泡泡岛：方形棋盘统一显示和碰撞比例，按住看真实轨迹、松手发射；消除有散开碎粒。首关两种颜色且不会下压，后续连续八次未消除才下压，普通弹药选自场上颜色。
 - 泡泡爆破王：按住方向可连续走，角色平滑移动；水泡约两秒（2.2 秒）后爆开、危险格闪烁、水花扩散；初始三条命和复活护盾，准备好移动后敌人才开始行动。 怪物会绕墙追踪且不会挤在同一格，前几关追击节奏更宽松；持续水柱也能击中后来进入的怪物。花盆必掉强化道具，受伤时优先掉爱心；每关均等待有效移动或放泡泡后再计时，键盘转向优先响应新按下的方向。
 
-动画截图预览可使用 `MAGNET_START_GAME=math|literacy|fire|detective|farm|piano|bubble|bomber` 配合下方的截图命令。`MAGNET_CAPTURE_MOTION=1` 会额外保存第 30 帧，`MAGNET_PREVIEW_SUCCESS=1` 可检查学习游戏的完成场景，`MAGNET_PREVIEW_HELP=1` 可检查暂停帮助页；预览时请指定独立的 `MAGNET_SAVE_DIR`。
+历史动画截图使用 `MAGNET_CAPTURE*` 环境变量。桌面窗口 QA 仍关闭；当前运行时采图仅通过 `designs/game-overhaul-v2/capture-runtime.sh` 的离屏路径进行，设置 `MAGNET_OFFSCREEN_CAPTURE=1` 后会禁用 Winit、将相机输出到内存图像，并在运行前断言未加载 Winit。单独组合 `MAGNET_CAPTURE` 启动会被拒绝。正常 `MAGNET_START_GAME=...` 会打开可见游戏窗口。
 
 自由搭建工坊可从游戏库的“自由搭建工坊”进入；开发预览也可使用 `MAGNET_START_GAME=freebuild`。
 
@@ -121,7 +121,7 @@ Mac 版可用鼠标拖动，或按 A / D、左右方向键移动；点击棋盘�
 
 横屏五路花园防守小游戏，使用绘制的草地场景、植物和怪物素材。选择植物卡片后点草地种植，点击落下的阳光补充能量。向日葵生产阳光，豌豆射手攻击同路怪物，坚果拖住敌人，冰花减速，辣椒一次清理一条战线。先布置花园，再点“开始守卫”；共有八关，清空本关所有波次后可继续下一关，第八关后可重新开始。每条战线还有一次救场推车。第一关适合入门，后续逐步增加波次、铁桶和巨兽，需要添置第二排射手或冰霜花。
 
-Mac 版支持鼠标；数字 1–5 选择植物，空格开始或暂停，P 暂停，R 重来，S 切换铲子，Esc 退出铲子。手机可直接点卡片、草地和阳光。返回游戏库后重新进入会开新局，当前对局不保存到磁盘。可用 `MAGNET_START_GAME=garden` 直接进入；仅在截图预览中设置 `MAGNET_CAPTURE_GARDEN_DEMO=1` 才会填入中途战斗场景。
+Mac 版支持鼠标；数字 1–5 选择植物，空格开始或暂停，P 暂停，R 重来，S 切换铲子，Esc 退出铲子。手机可直接点卡片、草地和阳光。返回游戏库后重新进入会开新局，当前对局不保存到磁盘。可用 `MAGNET_START_GAME=garden` 直接进入。旧版截图预置场景已随运行时截图入口关闭。
 
 美术与提示词保存在 `assets/garden/ART_NOTES.md`：背景、四帧植物、四帧怪物和阳光/推车/子弹使用内置图像生成工具绘制。运行时按真实角色边界裁切、脚底对齐，结合呼吸后坐、行走啃咬、冰冻、命中碎粒、整行火焰和阳光飞入计数器的动画。不是静态效果图。
 
@@ -135,7 +135,7 @@ Mac 版支持鼠标；数字 1–5 选择植物，空格开始或暂停，P 暂�
 
 横屏仓库主题，包含六张不同的 8×8 地图，每关两个箱子。方向按钮或方向键/WASD 移动，只能推箱子，不能拉动或连续推两个箱子；撞墙不计步。撤销恢复上一步的人物、箱子和步数，重来重置当前关。全部箱子到位后启用“下一关”，第六关完成后返回选关；右侧选关面板可直接选择任意一关，已完成标记在本次运行期间保留。切换关卡会重新开始所选关卡。
 
-确认稿位于 `designs/sokoban-approved-v1.png`。运行时从确认稿图集采样绘制独立的地板、墙、箱子、角色和目标格，动态更新位置、计数及操作区域。可用 `MAGNET_START_GAME=sokoban` 进入；调试截图支持 `MAGNET_CAPTURE_SOKOBAN_STATE=playing|selection|win|last`（仅在设置 `MAGNET_CAPTURE` 时生效）。
+确认稿位于 `designs/sokoban-approved-v1.png`。运行时从确认稿图集采样绘制独立的地板、墙、箱子、角色和目标格，动态更新位置、计数及操作区域。可用 `MAGNET_START_GAME=sokoban` 进入。旧版调试截图状态参数已随运行时截图入口关闭。
 
 ## 数独乐园
 
@@ -145,7 +145,7 @@ Mac 版支持鼠标；数字 1–5 选择植物，空格开始或暂停，P 暂�
 
 按 [已确认的森林探险设计稿](designs/minesweeper-approved-v1.png) 还原，手机和桌面均使用横屏，整幅场景等比显示。顶部显示 10 颗地雷、旗帜数量和安全格进度；木框内为 8×8 叶片棋盘，右侧提供规则、探索/标记切换和重开。格子、旗帜、木牌、纸张及开关纹理从确认稿资源采样，数字与状态随实际对局更新。保留首开安全、自动展开空白区域和翻开全部安全格获胜的规则。
 
-预览：`MAGNET_START_GAME=mines MAGNET_PHONE_PREVIEW=1`。截图验收可配合 `MAGNET_CAPTURE_MINES_STATE=playing|flag|win|lost` 与 `MAGNET_CAPTURE`，并使用独立的 `MAGNET_SAVE_DIR`。
+预览：`MAGNET_START_GAME=mines MAGNET_PHONE_PREVIEW=1`。旧版运行时截图状态参数已关闭；逻辑验证不启动游戏窗口。
 
 ## 光路小侦探
 
@@ -153,7 +153,7 @@ Mac 版支持鼠标；数字 1–5 选择植物，空格开始或暂停，P 暂�
 
 界面沿用 [光学实验台设计稿](designs/lightpath-approved-v1.png)，进度和通关按钮按 [多关卡确认稿](designs/lightpath-levels-approved-v1.png) 实现。上方显示当前关卡；通关后可“再玩一次”或进入“下一关”，最后一关右侧改为“返回游戏库”。当前关卡、镜片方向和通关进度自动保存到 `lightpath-v1.json`，返回游戏库或重启后继续；重玩只重置当前谜题。
 
-可用 `MAGNET_START_GAME=lightpath MAGNET_PHONE_PREVIEW=1` 打开竖屏预览。`MAGNET_CAPTURE_LIGHTPATH_DEMO=1` 配合 `MAGNET_CAPTURE` 可自动演示解法，在光束实际到达水晶后保存 `.solved.png` 截图；`MAGNET_CAPTURE_LIGHTPATH_LEVEL=1..12` 可选择验收关卡。截图演示应指定独立的 `MAGNET_SAVE_DIR`，避免影响正常进度。
+可用 `MAGNET_START_GAME=lightpath MAGNET_PHONE_PREVIEW=1` 打开竖屏预览。旧版自动演示和截图关卡环境参数已随运行时截图入口关闭。
 
 ## 坦克大战开火规则
 
@@ -177,7 +177,7 @@ Mac 版第四关界面按 [坦克大战设计稿](designs/tank-battle-concept.pn
 
 四位玩家各有 1200 金币，可买地、升级两次并收租。经过起点获得 200 金币，幸运卡、奖金站和公园产生奖励或费用。每人行动 12 次后按“金币 + 房产购置与升级价值”比较总资产；金币耗尽则提前结束。三位电脑玩家自动行动，玩家只需掷骰以及选择购买或跳过。“怎么玩”打开时暂停。当前对局不保存到磁盘，重新进入游戏会开新局。
 
-预览：`MAGNET_START_GAME=fortune`。仅在设置 `MAGNET_CAPTURE` 时，`MAGNET_FORTUNE_SCENE=choice|roll|build|finished|demo` 才启用样例房产与相应动画；`demo` 会自动演示双方操作。可用 `MAGNET_CAPTURE_SEQUENCE` 指定已存在的目录导出连续画面。
+预览：`MAGNET_START_GAME=fortune`。旧版样例房产和自动演示环境参数已随运行时截图入口关闭。
 
 ## 水果转转乐（游戏库第 18 款）
 
@@ -185,7 +185,7 @@ Mac 版第四关界面按 [坦克大战设计稿](designs/tank-battle-concept.pn
 
 转动中不能重复启动、改变投入或补分；停完后只结算一次。中奖有灯光和积分粒子动画，打开说明会暂停。重新进入游戏从 1000 分开始，没有充值、提现或兑换功能。
 
-预览使用 `MAGNET_START_GAME=slots`；仅设置 `MAGNET_CAPTURE` 时，`MAGNET_SLOTS_SCENE=spin|pair|win` 才会使用固定结果演示动画，普通游戏使用随机结果。
+预览使用 `MAGNET_START_GAME=slots`。旧版固定结果演示环境参数已随运行时截图入口关闭，正常游戏仍使用随机结果。
 
 ## 本机启动
 
@@ -209,12 +209,12 @@ cargo install cargo-apk --locked
 sh scripts/android.sh
 ```
 
-优化后的 Release APK 位于 `output/magnet-island-0.1.14.apk`。0.1.14 版安卓内部版本号为 `16777486`，包体为 **57.38 MiB（60,169,996 字节）**。已验证 v2/v3 签名、ZIP 完整性、16 KiB 对齐和原生库符号剥离。脚本在每次构建前清理 `target/android` 构建缓存，因此首次及后续打包都需重新编译；保留工具链、下载的依赖、游戏存档和上一版安装包。打包时会剥离原生库调试符号、排除代码未引用的资源，并将 Android 运行图片按 WebP 质量 90 编码；仓库保留原始 PNG，桌面版仍使用 PNG。此图片方案经确认后用于减少离线资源包体积。脚本按版本命名 APK，并在新包验证成功后清理旧版 APK 和打包中间产物；APK 不纳入 Git，可用下方命令从当前源码重新生成。
+优化后的 Release APK 位于 `output/magnet-island-0.1.15.apk`。0.1.15 版安卓内部版本号为 `16777487`，包体为 **60.05 MiB（62,965,777 字节）**。已验证 v2/v3 签名、ZIP 完整性、16 KiB 对齐和原生库符号剥离。脚本在每次构建前清理 `target/android` 构建缓存，因此首次及后续打包都需重新编译；保留工具链、下载的依赖、游戏存档和上一版安装包。打包时会剥离原生库调试符号、排除代码未引用的资源，并将 Android 运行图片按 WebP 质量 90 编码；仓库保留原始 PNG，桌面版仍使用 PNG。此图片方案经确认后用于减少离线资源包体积。脚本按版本命名 APK，并在新包验证成功后清理旧版 APK 和打包中间产物；APK 不纳入 Git，可用下方命令从当前源码重新生成。
 
 当前脚本使用本机 Android 调试密钥签名，便于个人安装测试；正式发布需配置独立的发布密钥并妥善保管。
 
 ```sh
-adb install -r output/magnet-island-0.1.14.apk
+adb install -r output/magnet-island-0.1.15.apk
 ```
 
 `scripts/env.sh` 的 SDK/NDK/JDK 默认路径对应当前 Mac；其他机器可通过环境变量覆盖。iOS 尚未配置和验证，不应把安卓构建成功视为 iOS 已经适配完成。
@@ -265,14 +265,9 @@ cargo check --locked
 
 规则测试覆盖搭桥循环到达目标、失败时状态不变、前三关解法、独立档案与存档校验、放置保护、执行上限和射线选块。
 
-可生成实际引擎画面（需要可用的图形桌面）：
+运行时截图通过离屏渲染器输出，不创建桌面窗口；桌面交互 QA 仍关闭。使用 `MAGNET_CAPTURE_OUTPUT=/path/to/output MAGNET_CAPTURE_SIZE=960x540 designs/game-overhaul-v2/capture-runtime.sh snake` 采集指定游戏，竖屏将尺寸设为 `540x960`。若机器无可用 GPU，采图会失败且不能以旧截图代替当前验收图。
 
-```sh
-mkdir -p output
-MAGNET_CAPTURE=output/preview.png MAGNET_SAVE_DIR=/tmp/magnet-preview cargo run --locked --bin magnet-island
-```
-
-渲染 90 帧后保存截图，150 帧后退出。此变量仅用于开发验收，不用于正常游戏。
+macOS 离屏机若没有可用 Metal 适配器、但安装了 Vulkan 软件驱动，可设置 `MAGNET_CAPTURE_VULKAN=1` 让采图脚本启用可选的 Vulkan 后端；同时需按该驱动要求设置 `VK_ICD_FILENAMES` 与动态库搜索路径。此开关只影响离屏采图构建，不改变默认桌面/Android 后端。软件渲染过慢或驱动不兼容时，采图仍可能失败。
 
 ## 代码结构
 
@@ -284,11 +279,11 @@ MAGNET_CAPTURE=output/preview.png MAGNET_SAVE_DIR=/tmp/magnet-preview cargo run 
 
 当前是验证玩法和技术路径的原型。画面使用简单模型和实时光照，尚未达到概念图中的美术精细度。
 
-## 经典水果机（游戏库第 19 款）
+## 经典水果机
 
-参考老式水果街机的红色机柜、数码计分牌和 20 格环形跑灯。点击水果每次增加 10 点，可同时选择多种；启动后扣除本次总投入，亮灯绕圈并逐渐减速，停稳后按所中水果投入 × 倍率结算。樱桃、柠檬、葡萄、橙子、幸运 7 的倍率依次为 3、4、5、6、10；每种图案各占 4 格，20 格等概率。奖励含投入，未选中的图案不返还积分。保留选择方便再次启动，也可清空重新分配。转动中不能更改投入或重复启动。
+复古红色机柜中有三列独立转轮。每轮先看目标水果组合，再启动转轮并分别按下三列的停止键；三列全中即完成目标，一轮最多有三次机会。机会用完或完成目标后可开启新一轮，累计完成次数会保留到退出游戏为止。游戏没有下注、积分购买或现金兑换。
 
-仅使用可免费补充的虚拟积分，无充值、提现或兑换。退出后重新进入会重置。开发预览可使用 `MAGNET_START_GAME=arcade`；`MAGNET_ARCADE_DEMO=1` 仅在截图模式下触发固定演示结果。
+开发预览可使用 `MAGNET_START_GAME=arcade`；`MAGNET_ARCADE_DEMO=1` 仅在截图模式下显示目标已完成的示例状态。
 
 屏幕方向按当前游戏切换：飞机大战（SkyRaid）、2048 球球、方块消消乐、数独和光路小侦探竖屏，游戏库和其他游戏使用横屏。返回游戏库立即请求恢复横屏。安卓通过 Activity 的方向请求切换，旋转配置变化由现有 Activity 处理，保留游戏状态。
 
@@ -328,7 +323,7 @@ MAGNET_CAPTURE=output/preview.png MAGNET_SAVE_DIR=/tmp/magnet-preview cargo run 
 
 从游戏库第一张卡片进入，或双击 `run-descent-mac.command`。键盘 A/D、左右方向键移动，空格/Enter 开始或暂停，P/Esc 暂停，R 重开；鼠标和触屏按住底部左右按钮移动。暂停页可返回游戏库，返回后保留本局暂停状态。最高纪录在结算时保存在 `saves/descent-best.txt`（使用 `MAGNET_SAVE_DIR` 时写入指定目录）。
 
-开发启动：`source scripts/env.sh` 后运行 `MAGNET_START_GAME=descent cargo run --offline`。验证：`cargo test --offline descent`；真实窗口操作验收：指定独立 `MAGNET_SAVE_DIR`，设置 `MAGNET_START_GAME=descent MAGNET_QA=1 MAGNET_CAPTURE=/绝对路径/capture.png MAGNET_QA_SIZE=600x900`。仅调试截图时，附加 `MAGNET_DESCENT_PREVIEW=1` 可固定确认稿的27层构图，用于视觉对照，不会修改正常游戏进度。美术来源及完整提示词位于 `assets/descent/ART_NOTES.md`。
+开发启动：`source scripts/env.sh` 后运行 `MAGNET_START_GAME=descent cargo run --offline`。桌面窗口交互 QA 仍关闭；运行时截图只使用前述 Winit-disabled 离屏采集脚本，不要设置 `MAGNET_QA*` 环境变量。`MAGNET_DESCENT_PREVIEW=1` 仅在正常可见启动时固定确认稿的27层构图，不会修改正常游戏进度。美术来源及完整提示词位于 `assets/descent/ART_NOTES.md`。
 
 ## 遗迹淘金者
 
@@ -338,7 +333,7 @@ MAGNET_CAPTURE=output/preview.png MAGNET_SAVE_DIR=/tmp/magnet-preview cargo run 
 
 从游戏库第一张卡片进入，或双击 `run-gold-runner-mac.command`。开发启动：`source scripts/env.sh` 后运行 `MAGNET_START_GAME=gold cargo run --offline`。通关进度保存在 `saves/gold-runner-progress.txt`；重启从已解锁的最新关开始，指定 `MAGNET_SAVE_DIR` 可隔离存档。
 
-验证：`cargo test --offline gold_runner`。六张地图均通过实际移动控制的完整收金、出口与下一关测试；真实窗口验收可指定独立 `MAGNET_SAVE_DIR`，设置 `MAGNET_START_GAME=gold MAGNET_QA=1 MAGNET_CAPTURE=/绝对路径/capture.png MAGNET_QA_SIZE=1280x800`。美术来源和完整生成提示词见 `assets/gold_runner/ART_NOTES.md`。
+逻辑验证：`cargo test --offline gold_runner`。六张地图的控制、收金、出口与下一关有既有单测覆盖。桌面窗口交互 QA 仍关闭；运行时截图只使用前述 Winit-disabled 离屏采集脚本，不要设置 `MAGNET_QA*` 环境变量。美术来源和完整生成提示词见 `assets/gold_runner/ART_NOTES.md`。
 
 
 ## 五款游戏视觉修订（2026-10-28）
@@ -361,4 +356,4 @@ MAGNET_CAPTURE=output/preview.png MAGNET_SAVE_DIR=/tmp/magnet-preview cargo run 
 
 方向键/WASD现可长按连续移动，Space/J可长按连发；键盘和触屏共享移动节奏，转向立即调整炮口。摇杆增加斜向切换和中心死区缓冲，双指移动/开火分别捕获，开火手指轻微滑出按钮仍能连发；松手、暂停或切出窗口会停止操作。画面布局和逐格规则沿用原版。
 
-双击 `run-tank-mac.command` 可直接试玩自制版，启动前会构建最新本机代码；游戏库里的坦克卡片仍为Yikm网页入口。196项测试通过，两种手机横屏比例的真实窗口各8项操作检查通过。详情见 [验收记录](docs/tank-controls-verification-2026-10-28.md)。本次未打包APK。
+双击 `run-tank-mac.command` 可直接试玩自制版，启动前会构建最新本机代码；游戏库里的坦克卡片仍为Yikm网页入口。历史验收（2026-10-28）记录了196项逻辑检查及两种手机横屏比例的真实窗口各8项操作检查；它们早于当前视觉改版，不代表当前版本通过窗口验收。详情见 [验收记录](docs/tank-controls-verification-2026-10-28.md)。本次未打包APK。

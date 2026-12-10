@@ -1,10 +1,9 @@
 mod app;
-pub mod game;
-pub mod puzzle_game;
 pub mod cloud_walk_game;
+pub mod game;
 mod literacy;
 mod math;
-mod web_game;
+pub mod puzzle_game;
 
 pub fn run() {
     app::run();

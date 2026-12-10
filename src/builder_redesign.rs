@@ -317,7 +317,14 @@ fn control(
     });
 }
 
-pub(super) fn stroke(p: &mut ChildSpawnerCommands, a: Vec2, b: Vec2, width: f32, color: Color, k: f32) {
+pub(super) fn stroke(
+    p: &mut ChildSpawnerCommands,
+    a: Vec2,
+    b: Vec2,
+    width: f32,
+    color: Color,
+    k: f32,
+) {
     let delta = b - a;
     let center = (a + b) * 0.5;
     p.spawn((
@@ -820,7 +827,7 @@ fn command_info(op: Instruction) -> (&'static str, &'static str, Color, Color) {
             Color::srgb(0.04, 0.52, 0.98),
         ),
         Instruction::Left => (
-            "↶",
+            "撤",
             "左转",
             Color::srgb(0.79, 0.96, 0.87),
             Color::srgb(0.03, 0.65, 0.34),
@@ -853,7 +860,7 @@ fn command_info(op: Instruction) -> (&'static str, &'static str, Color, Color) {
 }
 
 pub(super) fn builder_ui(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
-    super::builder_puzzle_ui::puzzle_ui(commands,s,art,w,h);
+    super::builder_puzzle_ui::puzzle_ui(commands, s, art, w, h);
 }
 #[allow(dead_code)]
 fn legacy_builder_ui(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {

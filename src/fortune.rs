@@ -80,6 +80,7 @@ pub(super) enum Phase {
 
 pub(super) struct FortuneGame {
     pan: Vec2,
+    board_scale: f32,
     follow: bool,
     preview_autoplay: bool,
     pub(super) phase: Phase,
@@ -109,14 +110,37 @@ pub(super) fn point(i: usize) -> Vec2 {
         _ => Vec2::new(0., (N - i % N) as f32),
     }
 }
-fn board_px(point: Vec2) -> Vec2 {
+fn board_px(point: Vec2, scale: f32) -> Vec2 {
     Vec2::new(
-        BOARD_ORIGIN_X + point.x * BOARD_STEP_X,
-        BOARD_ORIGIN_Y + (ROWS as f32 - 1. - point.y) * BOARD_STEP_Y,
+        (BOARD_ORIGIN_X + point.x * BOARD_STEP_X) * scale,
+        (BOARD_ORIGIN_Y + (ROWS as f32 - 1. - point.y) * BOARD_STEP_Y) * scale,
     )
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TileKind {
+    Start,
+    Property,
+    Lucky,
+    Bonus,
+    Park,
+    Rest,
+    Harbor,
+}
+
+fn tile_kind(i: usize) -> TileKind {
+    match i % N {
+        0 => TileKind::Start,
+        4 | 17 | 27 | 36 => TileKind::Lucky,
+        10 | 22 | 34 => TileKind::Bonus,
+        14 | 26 => TileKind::Park,
+        8 | 24 | 30 | 32 | 38 => TileKind::Rest,
+        20 => TileKind::Harbor,
+        _ => TileKind::Property,
+    }
+}
+
 fn property(i: usize) -> bool {
-    ![0, 4, 8, 10, 12, 14, 16, 20, 22, 24, 26, 28, 32, 34, 36, 38].contains(&i)
+    tile_kind(i) == TileKind::Property
 }
 fn price(i: usize) -> i32 {
     120 + (i % 4) as i32 * 40
@@ -139,6 +163,7 @@ impl FortuneGame {
             | 1;
         Self {
             pan: Vec2::ZERO,
+            board_scale: 1.,
             follow: true,
             preview_autoplay: false,
             phase: Phase::Ready,
@@ -181,6 +206,21 @@ impl FortuneGame {
                 self.roll();
             }
             "roll" => self.roll(),
+            "rent" => {
+                self.positions[0] = 5;
+                self.owners[5] = Some(1);
+                self.levels[5] = 1;
+                self.cash = [940, 1320, 1200, 1200];
+                self.land();
+            }
+            "upgrade" => {
+                self.positions[0] = 3;
+                self.owners[3] = Some(0);
+                self.levels[3] = 0;
+                self.cash[0] = 960;
+                self.land();
+                self.choose(true);
+            }
             "build" => {
                 self.positions[0] = 3;
                 self.land();
@@ -191,6 +231,21 @@ impl FortuneGame {
                 self.land();
             }
             "finished" => {
+                // A representative endgame economy makes the winner and the
+                // player asset rail legible in a screenshot of the result.
+                self.owners[3] = Some(0);
+                self.levels[3] = 2;
+                self.owners[7] = Some(1);
+                self.levels[7] = 1;
+                self.owners[9] = Some(0);
+                self.levels[9] = 1;
+                self.owners[13] = Some(2);
+                self.levels[13] = 1;
+                self.owners[17] = Some(3);
+                self.owners[19] = Some(1);
+                self.owners[21] = Some(2);
+                self.cash = [1580, 760, 1210, 980];
+                self.positions = [11, 19, 28, 35];
                 self.turns = ROUNDS * PLAYER_COUNT - 1;
                 self.end_turn();
             }
@@ -238,8 +293,8 @@ impl FortuneGame {
     }
     fn land(&mut self) {
         let tile = self.positions[self.active];
-        if property(tile) {
-            match self.owners[tile] {
+        match tile_kind(tile) {
+            TileKind::Property => match self.owners[tile] {
                 None => {
                     if self.cash[self.active] >= price(tile) {
                         self.phase = Phase::Choice;
@@ -264,33 +319,37 @@ impl FortuneGame {
                     self.cash[owner] += amount;
                     self.effect(format!("拜访对方的小店，支付租金 {}", amount), -amount);
                 }
+            },
+            TileKind::Lucky => {
+                let event = self.random() % 3;
+                let (amount, message) = match event {
+                    0 => (150, "幸运卡：参加市集，赚到 150 金币！"),
+                    1 => (100, "幸运卡：帮邻居送货，奖励 100 金币！"),
+                    _ => (-60, "幸运卡：修理小推车，花费 60 金币。"),
+                };
+                let amount = amount.max(-self.cash[self.active]);
+                self.gain(amount);
+                self.effect(message.into(), amount);
             }
-        } else if [4, 16, 28, 36].contains(&tile) {
-            let event = self.random() % 3;
-            let (amount, message) = match event {
-                0 => (150, "幸运卡：参加市集，赚到 150 金币！"),
-                1 => (100, "幸运卡：帮邻居送货，奖励 100 金币！"),
-                _ => (-60, "幸运卡：修理小推车，花费 60 金币。"),
-            };
-            let amount = amount.max(-self.cash[self.active]);
-            self.gain(amount);
-            self.effect(message.into(), amount);
-        } else if [10, 22, 34].contains(&tile) {
-            self.gain(120);
-            self.effect("奖金站！领取 120 金币。".into(), 120);
-        } else if [14, 26].contains(&tile) {
-            self.gain(50);
-            self.effect("公园野餐！奖励 50 金币。".into(), 50);
-        } else if [8, 24, 30, 32, 38].contains(&tile) {
-            self.effect("在小镇歇一会儿，保存体力。".into(), 0);
-        } else if [12, 20].contains(&tile) {
-            let amount = 40.min(self.cash[self.active]);
-            self.gain(-amount);
-            self.effect("支付码头维护费。".into(), -amount);
-        } else if tile == 0 {
-            self.effect("回到起点，继续探索小镇！".into(), 0);
-        } else {
-            self.effect("绕城一圈，领取 200 金币！".into(), 200);
+            TileKind::Bonus => {
+                self.gain(120);
+                self.effect("奖金站！领取 120 金币。".into(), 120);
+            }
+            TileKind::Park => {
+                self.gain(50);
+                self.effect("公园野餐！奖励 50 金币。".into(), 50);
+            }
+            TileKind::Rest => {
+                self.effect("在小镇歇一会儿，保存体力。".into(), 0);
+            }
+            TileKind::Harbor => {
+                let amount = 40.min(self.cash[self.active]);
+                self.gain(-amount);
+                self.effect("支付码头维护费。".into(), -amount);
+            }
+            TileKind::Start => {
+                self.effect("回到起点，继续探索小镇！".into(), 0);
+            }
         }
     }
     pub(super) fn choose(&mut self, buy: bool) {
@@ -421,6 +480,7 @@ impl FortuneGame {
 #[derive(Component)]
 pub(super) struct FortuneViewport {
     board_size: Vec2,
+    scale: f32,
 }
 
 #[derive(Component)]
@@ -450,36 +510,79 @@ fn shape(p: &mut ChildSpawnerCommands, x: f32, y: f32, w: f32, h: f32, color: Co
         BorderRadius::all(Val::Px(radius)),
     ));
 }
-fn text_at(
+fn tile_name(index: usize) -> &'static str {
+    match NAMES[index] {
+        "起点" => "起点",
+        "面包屋" => "面包",
+        "花花店" => "花店",
+        "果汁铺" => "果汁",
+        "幸运卡" => "幸运",
+        "云朵街" => "云街",
+        "海风街" => "海街",
+        "糖果屋" => "糖果",
+        "休息站" => "休息",
+        "书香里" => "书香",
+        "奖金站" => "奖金",
+        "月亮湾" => "月湾",
+        "奶茶铺" => "奶茶",
+        "彩虹路" => "彩虹",
+        "小公园" | "海边公园" => "公园",
+        "玩具屋" => "玩具",
+        "森林街" => "森林",
+        "冰淇淋" => "冰品",
+        "向日葵" => "葵花",
+        "海港站" => "海港",
+        "贝壳街" => "贝壳",
+        "棉花糖" => "棉花",
+        "星星屋" => "星星",
+        "风车街" => "风车",
+        "灯塔路" => "灯塔",
+        "集市站" => "集市",
+        "猫咪咖啡" => "猫咖",
+        "椰子岛" => "椰岛",
+        "糖果街" => "糖街",
+        "游乐园" => "游乐",
+        "月光码头" => "码头",
+        _ => "小镇",
+    }
+}
+fn tile_text_at(
     p: &mut ChildSpawnerCommands,
     art: &Art,
     text: impl Into<String>,
-    x: f32,
+    center_x: f32,
     y: f32,
+    width: f32,
     size: f32,
     color: Color,
 ) {
     p.spawn(Node {
         position_type: PositionType::Absolute,
-        left: Val::Px(x),
+        left: Val::Px(center_x - width * 0.5),
         top: Val::Px(y),
+        width: Val::Px(width),
+        justify_content: JustifyContent::Center,
         ..default()
     })
     .with_children(|p| label(p, art, text, size, color));
 }
-fn fortune_roll_button(parent: &mut ChildSpawnerCommands, art: &Art) {
+fn fortune_roll_button(parent: &mut ChildSpawnerCommands, art: &Art, compact: bool) {
     let bg = Color::srgb(0.91, 0.35, 0.20);
+    let button_width = if compact { 138. } else { 190. };
+    let button_height = if compact { 52. } else { 70. };
+    let die_size = if compact { 34. } else { 42. };
+    let pip_size = if compact { 5. } else { 7. };
     parent
         .spawn((
             Button,
             ButtonTone(bg),
             Action::FortuneRoll,
             Node {
-                width: Val::Px(190.),
-                height: Val::Px(70.),
-                min_height: Val::Px(70.),
-                padding: UiRect::horizontal(Val::Px(12.)),
-                column_gap: Val::Px(12.),
+                width: Val::Px(button_width),
+                height: Val::Px(button_height),
+                min_height: Val::Px(button_height),
+                padding: UiRect::horizontal(Val::Px(if compact { 8. } else { 12. })),
+                column_gap: Val::Px(if compact { 8. } else { 12. }),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 ..default()
@@ -492,8 +595,8 @@ fn fortune_roll_button(parent: &mut ChildSpawnerCommands, art: &Art) {
             button
                 .spawn((
                     Node {
-                        width: Val::Px(42.),
-                        height: Val::Px(42.),
+                        width: Val::Px(die_size),
+                        height: Val::Px(die_size),
                         ..default()
                     },
                     BackgroundColor(Color::WHITE),
@@ -501,14 +604,20 @@ fn fortune_roll_button(parent: &mut ChildSpawnerCommands, art: &Art) {
                     BorderRadius::all(Val::Px(9.)),
                 ))
                 .with_children(|die| {
-                    for (x, y) in [(8., 8.), (24., 8.), (16., 16.), (8., 24.), (24., 24.)] {
+                    for (x, y) in [
+                        (die_size * 0.19, die_size * 0.19),
+                        (die_size * 0.57, die_size * 0.19),
+                        (die_size * 0.38, die_size * 0.38),
+                        (die_size * 0.19, die_size * 0.57),
+                        (die_size * 0.57, die_size * 0.57),
+                    ] {
                         die.spawn((
                             Node {
                                 position_type: PositionType::Absolute,
                                 left: Val::Px(x),
                                 top: Val::Px(y),
-                                width: Val::Px(7.),
-                                height: Val::Px(7.),
+                                width: Val::Px(pip_size),
+                                height: Val::Px(pip_size),
                                 ..default()
                             },
                             BackgroundColor(NAVY),
@@ -516,36 +625,67 @@ fn fortune_roll_button(parent: &mut ChildSpawnerCommands, art: &Art) {
                         ));
                     }
                 });
-            label(button, art, "掷骰子", 21., Color::WHITE);
+            label(
+                button,
+                art,
+                "掷骰子",
+                if compact { 16. } else { 21. },
+                Color::WHITE,
+            );
         });
 }
-fn pawn(p: &mut ChildSpawnerCommands, who: usize) {
+fn pawn(p: &mut ChildSpawnerCommands, who: usize, scale: f32) {
     let c = PLAYER_COLORS[who % PLAYER_COUNT];
     // Wooden stand, narrow collar, and colored pawn body; matching physical
     // board-game figurines rather than the old floating animal badges.
     shape(
         p,
-        4.,
-        36.,
-        34.,
-        8.,
+        4. * scale,
+        36. * scale,
+        34. * scale,
+        8. * scale,
         Color::srgba(0.10, 0.16, 0.18, 0.38),
         4.,
     );
     shape(p, 7., 31., 28., 9., Color::srgb(0.75, 0.57, 0.35), 5.);
-    shape(p, 14., 21., 14., 13., c.mix(&Color::BLACK, 0.12), 5.);
-    shape(p, 10., 12., 22., 17., c, 10.);
-    shape(p, 13., 5., 16., 13., c.mix(&Color::WHITE, 0.20), 8.);
-    shape(p, 16., 10., 3., 4., NAVY, 2.);
-    shape(p, 23., 10., 3., 4., NAVY, 2.);
+    shape(
+        p,
+        14.,
+        21.,
+        14.,
+        13.,
+        c.mix(&Color::BLACK, 0.12),
+        5. * scale,
+    );
+    shape(p, 10., 12., 22., 17., c, 10. * scale);
+    shape(p, 13., 5., 16., 13., c.mix(&Color::WHITE, 0.20), 8. * scale);
+    shape(p, 16., 10., 3., 4., NAVY, 2. * scale);
+    shape(p, 23., 10., 3., 4., NAVY, 2. * scale);
     shape(p, 18., 16., 6., 2., Color::srgb(0.71, 0.30, 0.25), 1.);
 }
 pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width: f32, height: f32) {
     let g = &s.fortune;
-    let view_width = (width - 32.).max(300.);
-    let view_height = (height - 220.).max(300.);
-    let board_x = 16.;
-    let board_y = 92.;
+    let compact_landscape = width > height && height < 600.;
+    let compact_card_width = (width * 0.26).clamp(136., 200.);
+    let compact_card_height = ((height - 198.) / 4.).clamp(30., 46.);
+    let compact_card_step = compact_card_height + 3.;
+    let board_diameter = if compact_landscape {
+        (height - 132.)
+            .min(width - compact_card_width - 36.)
+            .max(1.)
+    } else {
+        (height - 150.).min(width - 460.).clamp(300., BOARD_WIDTH)
+    };
+    let board_scale = board_diameter / BOARD_WIDTH;
+    let view_width = board_diameter;
+    let view_height = board_diameter;
+    // Reserve a proper player rail on the left and center the board in the remaining play area.
+    let board_x = if compact_landscape {
+        18. + compact_card_width + (width - compact_card_width - board_diameter - 36.).max(0.) * 0.5
+    } else {
+        (width - board_diameter) * 0.5 + 90.
+    };
+    let board_y = if compact_landscape { 18. } else { 24. };
     let tile = g.positions[0];
     let tile_price = price(tile);
     let tile_rent = rent(g.levels[tile]);
@@ -558,13 +698,14 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                 height: Val::Percent(100.),
                 ..default()
             },
-            BackgroundColor(Color::srgb(0.28, 0.20, 0.14)),
+            BackgroundColor(Color::srgb(0.15, 0.30, 0.20)),
         ))
         .with_children(|root| {
             // The full 3D town board is a dedicated art layer, not an enlarged park crop.
             root.spawn((
                 FortuneViewport {
-                    board_size: Vec2::new(BOARD_WIDTH, BOARD_HEIGHT),
+                    board_size: Vec2::splat(board_diameter),
+                    scale: board_scale,
                 },
                 Node {
                     position_type: PositionType::Absolute,
@@ -588,8 +729,8 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                             position_type: PositionType::Absolute,
                             left: Val::Px(-g.pan.x),
                             top: Val::Px(-g.pan.y),
-                            width: Val::Px(BOARD_WIDTH),
-                            height: Val::Px(BOARD_HEIGHT),
+                            width: Val::Px(BOARD_WIDTH * board_scale),
+                            height: Val::Px(BOARD_HEIGHT * board_scale),
                             ..default()
                         },
                         ImageNode::new(art.fortune_board.clone()),
@@ -597,26 +738,18 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                     .with_children(|board| {
                         // Live labels sit on the blank property tiles in the 3D board art.
                         for i in 0..N {
-                            let center = board_px(point(i));
+                            let center = board_px(point(i), board_scale);
                             let owned = g.owners[i];
                             if property(i) {
-                                text_at(
+                                tile_text_at(
                                     board,
                                     art,
-                                    NAMES[i],
-                                    center.x - 32.,
-                                    center.y - 8.,
-                                    11.,
+                                    tile_name(i),
+                                    center.x,
+                                    center.y - 8. * board_scale,
+                                    86. * board_scale,
+                                    (15. * board_scale).max(8.),
                                     Color::srgb(0.31, 0.23, 0.17),
-                                );
-                                text_at(
-                                    board,
-                                    art,
-                                    format!("{} / {}", price(i), rent(g.levels[i])),
-                                    center.x - 25.,
-                                    center.y + 10.,
-                                    8.,
-                                    Color::srgb(0.45, 0.34, 0.24),
                                 );
                                 // Ownership is indicated by a small colored flag planted at
                                 // the lot edge. The miniature buildings stay part of the art.
@@ -626,10 +759,10 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                                         ZIndex(4),
                                         Node {
                                             position_type: PositionType::Absolute,
-                                            left: Val::Px(center.x - 4.),
-                                            top: Val::Px(center.y + 22.),
-                                            width: Val::Px(8.),
-                                            height: Val::Px(18.),
+                                            left: Val::Px(center.x - 4. * board_scale),
+                                            top: Val::Px(center.y + 22. * board_scale),
+                                            width: Val::Px(8. * board_scale),
+                                            height: Val::Px(18. * board_scale),
                                             ..default()
                                         },
                                         BackgroundColor(PLAYER_COLORS[owner]),
@@ -637,22 +770,23 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                                     ));
                                     shape(
                                         board,
-                                        center.x + 2.,
-                                        center.y + 22.,
-                                        14.,
-                                        7.,
+                                        center.x + 2. * board_scale,
+                                        center.y + 22. * board_scale,
+                                        14. * board_scale,
+                                        7. * board_scale,
                                         PLAYER_COLORS[owner],
-                                        2.,
+                                        2. * board_scale,
                                     );
                                 }
                             } else {
-                                text_at(
+                                tile_text_at(
                                     board,
                                     art,
-                                    NAMES[i],
-                                    center.x - 29.,
-                                    center.y - 5.,
-                                    10.,
+                                    tile_name(i),
+                                    center.x,
+                                    center.y - 5. * board_scale,
+                                    86. * board_scale,
+                                    (13. * board_scale).max(7.5),
                                     Color::srgb(0.45, 0.26, 0.16),
                                 );
                             }
@@ -668,38 +802,41 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                                     ZIndex(8),
                                     Node {
                                         position_type: PositionType::Absolute,
-                                        width: Val::Px(34.),
-                                        height: Val::Px(42.),
+                                        width: Val::Px(34. * board_scale),
+                                        height: Val::Px(42. * board_scale),
                                         ..default()
                                     },
                                 ))
-                                .with_children(|piece| pawn(piece, p));
+                                .with_children(|piece| pawn(piece, p, board_scale));
                         }
 
                         board.spawn((
-                            FortuneMotion::Landing(TILE_W),
+                            FortuneMotion::Landing(TILE_W * board_scale),
                             ZIndex(3),
                             Node {
                                 position_type: PositionType::Absolute,
-                                width: Val::Px(TILE_W),
-                                height: Val::Px(TILE_H),
+                                width: Val::Px(TILE_W * board_scale),
+                                height: Val::Px(TILE_H * board_scale),
                                 border: UiRect::all(Val::Px(3.)),
                                 ..default()
                             },
                             BorderColor(PLAYER_COLORS[g.active]),
                             BorderRadius::all(Val::Px(16.)),
                         ));
-                        let die = Vec2::new(BOARD_WIDTH * 0.5 - 34., BOARD_HEIGHT * 0.5 - 34.);
+                        let die = Vec2::new(
+                            BOARD_WIDTH * board_scale * 0.5 - 34. * board_scale,
+                            BOARD_HEIGHT * board_scale * 0.5 - 34. * board_scale,
+                        );
                         board.spawn((
                             FortuneMotion::DieShadow(die.x, die.y),
                             Node {
                                 position_type: PositionType::Absolute,
-                                width: Val::Px(72.),
-                                height: Val::Px(16.),
+                                width: Val::Px(72. * board_scale),
+                                height: Val::Px(16. * board_scale),
                                 ..default()
                             },
                             BackgroundColor(Color::srgba(0.08, 0.22, 0.21, 0.28)),
-                            BorderRadius::all(Val::Px(40.)),
+                            BorderRadius::all(Val::Px(40. * board_scale)),
                         ));
                         board
                             .spawn((
@@ -708,9 +845,9 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                                     position_type: PositionType::Absolute,
                                     left: Val::Px(die.x),
                                     top: Val::Px(die.y),
-                                    width: Val::Px(68.),
-                                    height: Val::Px(68.),
-                                    border: UiRect::bottom(Val::Px(6.)),
+                                    width: Val::Px(68. * board_scale),
+                                    height: Val::Px(68. * board_scale),
+                                    border: UiRect::bottom(Val::Px(6. * board_scale)),
                                     ..default()
                                 },
                                 BackgroundColor(Color::WHITE),
@@ -723,20 +860,24 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                                         FortuneMotion::Pip(n),
                                         Node {
                                             position_type: PositionType::Absolute,
-                                            left: Val::Px(13. + (n % 3) as f32 * 16.),
-                                            top: Val::Px(10. + (n / 3) as f32 * 16.),
-                                            width: Val::Px(10.),
-                                            height: Val::Px(10.),
+                                            left: Val::Px(
+                                                (13. + (n % 3) as f32 * 16.) * board_scale,
+                                            ),
+                                            top: Val::Px(
+                                                (10. + (n / 3) as f32 * 16.) * board_scale,
+                                            ),
+                                            width: Val::Px(10. * board_scale),
+                                            height: Val::Px(10. * board_scale),
                                             ..default()
                                         },
                                         BackgroundColor(NAVY),
-                                        BorderRadius::all(Val::Px(8.)),
+                                        BorderRadius::all(Val::Px(8. * board_scale)),
                                     ));
                                 }
                             });
                         board
                             .spawn((
-                                FortuneMotion::Amount(1.),
+                                FortuneMotion::Amount(board_scale),
                                 ZIndex(12),
                                 Node {
                                     position_type: PositionType::Absolute,
@@ -757,30 +898,30 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                             });
                         for i in 0..10 {
                             board.spawn((
-                                FortuneMotion::Coin(i, 1.),
+                                FortuneMotion::Coin(i, board_scale),
                                 ZIndex(10),
                                 Node {
                                     position_type: PositionType::Absolute,
-                                    width: Val::Px(12.),
-                                    height: Val::Px(12.),
+                                    width: Val::Px(12. * board_scale),
+                                    height: Val::Px(12. * board_scale),
                                     ..default()
                                 },
                                 BackgroundColor(GOLD),
-                                BorderRadius::all(Val::Px(10.)),
+                                BorderRadius::all(Val::Px(10. * board_scale)),
                             ));
                         }
                         for i in 0..18 {
                             board.spawn((
-                                FortuneMotion::Spark(i, 1.),
+                                FortuneMotion::Spark(i, board_scale),
                                 ZIndex(11),
                                 Node {
                                     position_type: PositionType::Absolute,
-                                    width: Val::Px(5.),
-                                    height: Val::Px(8.),
+                                    width: Val::Px(5. * board_scale),
+                                    height: Val::Px(8. * board_scale),
                                     ..default()
                                 },
                                 BackgroundColor([CORAL, GOLD, BLUE, MINT][i % 4]),
-                                BorderRadius::all(Val::Px(2.)),
+                                BorderRadius::all(Val::Px(2. * board_scale)),
                             ));
                         }
                     });
@@ -814,18 +955,36 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                 );
             });
 
-            // Four live player cards, with the active player highlighted.
-            let card_w = ((width - 540.) / 4.).clamp(142., 184.);
+            // Four live player cards form the left rail, matching the tabletop reference.
+            let card_w = if compact_landscape {
+                compact_card_width
+            } else {
+                224.
+            };
+            let card_h = if compact_landscape {
+                compact_card_height
+            } else {
+                54.
+            };
+            let card_step = if compact_landscape {
+                compact_card_step
+            } else {
+                59.
+            };
             for player in 0..PLAYER_COUNT {
                 root.spawn((
                     Node {
                         position_type: PositionType::Absolute,
-                        right: Val::Px(190. + (PLAYER_COUNT - 1 - player) as f32 * (card_w + 8.)),
-                        top: Val::Px(12.),
+                        left: Val::Px(18.),
+                        top: Val::Px(88. + player as f32 * card_step),
                         width: Val::Px(card_w),
-                        height: Val::Px(68.),
-                        padding: UiRect::horizontal(Val::Px(8.)),
-                        column_gap: Val::Px(7.),
+                        height: Val::Px(card_h),
+                        padding: UiRect::horizontal(Val::Px(if compact_landscape {
+                            5.
+                        } else {
+                            8.
+                        })),
+                        column_gap: Val::Px(if compact_landscape { 4. } else { 7. }),
                         align_items: AlignItems::Center,
                         border: UiRect::all(Val::Px(if player == g.active { 2. } else { 1. })),
                         ..row()
@@ -840,11 +999,11 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                 ))
                 .with_children(|card| {
                     card.spawn(Node {
-                        width: Val::Px(34.),
-                        height: Val::Px(40.),
+                        width: Val::Px(if compact_landscape { 24. } else { 34. }),
+                        height: Val::Px(if compact_landscape { 30. } else { 40. }),
                         ..default()
                     })
-                    .with_children(|p| pawn(p, player));
+                    .with_children(|p| pawn(p, player, 1.));
                     card.spawn(Node {
                         flex_direction: FlexDirection::Column,
                         ..default()
@@ -854,14 +1013,14 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                             p,
                             art,
                             format!("{}P  {}", player + 1, PLAYER_NAMES[player]),
-                            13.,
+                            if compact_landscape { 10. } else { 13. },
                             Color::WHITE,
                         );
                         label(
                             p,
                             art,
                             format!("金币 {}", g.cash[player]),
-                            11.,
+                            if compact_landscape { 9. } else { 11. },
                             Color::srgb(1., 0.79, 0.32),
                         );
                         label(
@@ -874,7 +1033,7 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                                     .filter(|&&owner| owner == Some(player))
                                     .count()
                             ),
-                            9.,
+                            if compact_landscape { 8. } else { 9. },
                             Color::srgb(0.75, 0.84, 0.82),
                         );
                     });
@@ -916,12 +1075,25 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                 Node {
                     position_type: PositionType::Absolute,
                     left: Val::Px(18.),
-                    bottom: Val::Px(14.),
-                    width: Val::Px(252.),
-                    height: Val::Px(154.),
-                    padding: UiRect::all(Val::Px(12.)),
+                    top: Val::Px(if compact_landscape {
+                        height - 88.
+                    } else {
+                        330.
+                    }),
+                    width: Val::Px(if compact_landscape {
+                        compact_card_width
+                    } else {
+                        224.
+                    }),
+                    height: Val::Px(if compact_landscape { 70. } else { 150. }),
+                    display: if compact_landscape && width < 560. {
+                        Display::None
+                    } else {
+                        Display::Flex
+                    },
+                    padding: UiRect::all(Val::Px(if compact_landscape { 6. } else { 12. })),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.),
+                    row_gap: Val::Px(if compact_landscape { 1. } else { 4. }),
                     ..default()
                 },
                 BackgroundColor(Color::srgba(0.98, 0.91, 0.73, 0.97)),
@@ -932,16 +1104,19 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                 label(
                     p,
                     art,
-                    format!("{:02}  {}", tile + 1, NAMES[tile]),
-                    17.,
+                    if compact_landscape {
+                        format!("{:02} {}", tile + 1, NAMES[tile])
+                    } else {
+                        format!("{:02}  {}", tile + 1, NAMES[tile])
+                    },
+                    if compact_landscape { 12. } else { 17. },
                     Color::srgb(0.32, 0.20, 0.13),
                 );
                 if property(tile) {
                     label(
                         p,
                         art,
-                        format!(
-                            "{}",
+                        if compact_landscape {
                             if g.owners[tile] == Some(0) {
                                 "我的地产"
                             } else if g.owners[tile].is_some() {
@@ -949,32 +1124,73 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                             } else {
                                 "可购买地产"
                             }
-                        ),
-                        11.,
+                            .to_owned()
+                        } else {
+                            if g.owners[tile] == Some(0) {
+                                "我的地产"
+                            } else if g.owners[tile].is_some() {
+                                "对手地产"
+                            } else {
+                                "可购买地产"
+                            }
+                            .to_owned()
+                        },
+                        if compact_landscape { 9. } else { 11. },
                         if g.owners[tile] == Some(0) {
                             BLUE
                         } else {
                             TEAL
                         },
                     );
-                    label(
-                        p,
-                        art,
-                        format!("购买价格       {} 金币", tile_price),
-                        12.,
-                        NAVY,
-                    );
-                    label(
-                        p,
-                        art,
-                        format!("当前租金       {} 金币", tile_rent),
-                        12.,
-                        NAVY,
-                    );
-                    label(p, art, "升级房屋       100 金币", 12., NAVY);
+                    if compact_landscape {
+                        label(
+                            p,
+                            art,
+                            format!("购{}  租{}  升100", tile_price, tile_rent),
+                            9.,
+                            NAVY,
+                        );
+                    } else {
+                        label(
+                            p,
+                            art,
+                            format!("购买价格       {} 金币", tile_price),
+                            12.,
+                            NAVY,
+                        );
+                        label(
+                            p,
+                            art,
+                            format!("当前租金       {} 金币", tile_rent),
+                            12.,
+                            NAVY,
+                        );
+                        label(p, art, "升级房屋       100 金币", 12., NAVY);
+                    }
                 } else {
-                    label(p, art, "小镇特别地点", 12., TEAL);
-                    label(p, art, &g.message, 11., NAVY);
+                    label(
+                        p,
+                        art,
+                        if compact_landscape {
+                            "特别地点"
+                        } else {
+                            "小镇特别地点"
+                        },
+                        if compact_landscape { 9. } else { 12. },
+                        TEAL,
+                    );
+                    let message = if compact_landscape {
+                        g.message.chars().take(16).collect::<String>()
+                    } else {
+                        g.message.clone()
+                    };
+                    label(
+                        p,
+                        art,
+                        message,
+                        if compact_landscape { 9. } else { 11. },
+                        NAVY,
+                    );
                 }
             });
 
@@ -982,15 +1198,18 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
-                    left: Val::Percent(50.),
+                    right: Val::Px(18.),
                     bottom: Val::Px(18.),
-                    width: Val::Px(508.),
-                    height: Val::Px(102.),
-                    margin: UiRect::left(Val::Px(-254.)),
-                    padding: UiRect::all(Val::Px(12.)),
+                    width: Val::Px(if compact_landscape {
+                        (width - 36.).min(360.).max(1.)
+                    } else {
+                        508.
+                    }),
+                    height: Val::Px(if compact_landscape { 82. } else { 102. }),
+                    padding: UiRect::all(Val::Px(if compact_landscape { 8. } else { 12. })),
                     justify_content: JustifyContent::SpaceBetween,
                     align_items: AlignItems::Center,
-                    column_gap: Val::Px(14.),
+                    column_gap: Val::Px(if compact_landscape { 8. } else { 14. }),
                     ..row()
                 },
                 BackgroundColor(Color::srgba(0.28, 0.17, 0.11, 0.96)),
@@ -1000,11 +1219,11 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
             .with_children(|panel| {
                 panel.spawn(row()).with_children(|p| {
                     p.spawn(Node {
-                        width: Val::Px(48.),
-                        height: Val::Px(50.),
+                        width: Val::Px(if compact_landscape { 34. } else { 48. }),
+                        height: Val::Px(if compact_landscape { 40. } else { 50. }),
                         ..default()
                     })
-                    .with_children(|p| pawn(p, g.active));
+                    .with_children(|p| pawn(p, g.active, 1.));
                     p.spawn(Node {
                         flex_direction: FlexDirection::Column,
                         ..default()
@@ -1014,14 +1233,25 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                             p,
                             art,
                             format!("{}的回合", PLAYER_NAMES[g.active]),
-                            15.,
+                            if compact_landscape { 11. } else { 15. },
                             Color::WHITE,
                         );
-                        label(p, art, &g.message, 10., Color::srgb(1., 0.84, 0.55));
+                        let message = if compact_landscape {
+                            g.message.chars().take(12).collect::<String>()
+                        } else {
+                            g.message.clone()
+                        };
+                        label(
+                            p,
+                            art,
+                            message,
+                            if compact_landscape { 9. } else { 10. },
+                            Color::srgb(1., 0.84, 0.55),
+                        );
                     });
                 });
                 match g.phase {
-                    Phase::Ready => fortune_roll_button(panel, art),
+                    Phase::Ready => fortune_roll_button(panel, art, compact_landscape),
                     Phase::Choice if g.active == 0 => {
                         let tile = g.positions[0];
                         button(
@@ -1033,8 +1263,8 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                                 "买下地产"
                             },
                             Action::FortuneBuy,
-                            150.,
-                            58.,
+                            if compact_landscape { 100. } else { 150. },
+                            if compact_landscape { 44. } else { 58. },
                             Color::srgb(0.91, 0.35, 0.20),
                             Color::WHITE,
                         );
@@ -1043,8 +1273,8 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                             art,
                             "暂不购买",
                             Action::FortuneSkip,
-                            102.,
-                            48.,
+                            if compact_landscape { 80. } else { 102. },
+                            if compact_landscape { 42. } else { 48. },
                             Color::WHITE,
                             MUTED,
                         );
@@ -1054,8 +1284,8 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                         art,
                         "再玩一局",
                         Action::FortuneReset,
-                        150.,
-                        58.,
+                        if compact_landscape { 120. } else { 150. },
+                        if compact_landscape { 44. } else { 58. },
                         TEAL,
                         Color::WHITE,
                     ),
@@ -1072,7 +1302,7 @@ pub(super) fn fortune_ui(commands: &mut Commands, s: &Session, art: &Art, width:
             root.spawn(Node {
                 position_type: PositionType::Absolute,
                 right: Val::Px(18.),
-                bottom: Val::Px(18.),
+                top: Val::Px(104.),
                 ..default()
             })
             .with_children(|p| {
@@ -1163,7 +1393,7 @@ pub(super) fn fortune_camera(
     }
     let g = &mut s.fortune;
     if g.follow && last.is_none() {
-        let target = (board_px(g.pawn_position(g.active)) - view * 0.5)
+        let target = (board_px(g.pawn_position(g.active), board.scale) - view * 0.5)
             .clamp(Vec2::ZERO, pan_limit(view, board_size));
         g.pan = g.pan.lerp(target, 1. - (-time.delta_secs() * 10.).exp());
     }
@@ -1172,14 +1402,15 @@ pub(super) fn fortune_camera(
 
 fn dice_width(g: &FortuneGame) -> f32 {
     if g.phase != Phase::Rolling || g.timer >= 1.05 {
-        return 68.;
+        return 68. * g.board_scale;
     }
     let t = (g.timer / 1.05).clamp(0., 1.);
-    68. * (0.26
-        + 0.74
-            * ((1. - (1. - t).powi(2)) * std::f32::consts::PI * 4.)
-                .cos()
-                .abs())
+    68. * g.board_scale
+        * (0.26
+            + 0.74
+                * ((1. - (1. - t).powi(2)) * std::f32::consts::PI * 4.)
+                    .cos()
+                    .abs())
 }
 fn bounce_out(t: f32) -> f32 {
     let n = 7.5625;
@@ -1199,14 +1430,19 @@ fn bounce_out(t: f32) -> f32 {
 }
 
 pub(super) fn animate_fortune(
-    s: Res<Session>,
+    mut s: ResMut<Session>,
+    viewports: Query<&FortuneViewport>,
     mut nodes: Query<(&FortuneMotion, &mut Node, Option<&mut BackgroundColor>)>,
 ) {
     // Pausing freezes game age in tick; still lay out freshly rebuilt UI nodes.
     if s.mode != GameMode::Fortune || s.library_open {
         return;
     }
+    if let Ok(viewport) = viewports.single() {
+        s.fortune.board_scale = viewport.scale;
+    }
     let g = &s.fortune;
+    let scale = g.board_scale;
     for (motion, mut node, color) in &mut nodes {
         match *motion {
             FortuneMotion::Map => {
@@ -1214,28 +1450,31 @@ pub(super) fn animate_fortune(
                 node.top = Val::Px(-g.pan.y);
             }
             FortuneMotion::Pawn(p, size) => {
-                let pos = board_px(g.pawn_position(p));
+                let pos = board_px(g.pawn_position(p), scale);
                 let offset = match p {
                     0 => Vec2::new(-16., -13.),
                     1 => Vec2::new(16., -13.),
                     2 => Vec2::new(-16., 13.),
                     _ => Vec2::new(16., 13.),
-                };
+                } * scale;
                 let hop = if p == g.active && g.phase == Phase::Moving {
-                    (g.timer / 0.30 * std::f32::consts::PI).sin().abs() * 15.
+                    (g.timer / 0.30 * std::f32::consts::PI).sin().abs() * 15. * scale
                 } else {
                     (g.age * 2. + p as f32).sin() * 1.5
                 };
-                node.left = Val::Px(pos.x + offset.x - size * 0.5);
-                node.top = Val::Px(pos.y + offset.y - size * 0.70 - hop);
+                node.left = Val::Px(pos.x + offset.x - size * scale * 0.5);
+                node.top = Val::Px(pos.y + offset.y - size * scale * 0.70 - hop);
             }
             FortuneMotion::Die(x, y) => {
                 let t = (g.timer / 1.05).clamp(0., 1.);
                 let rolling = g.phase == Phase::Rolling;
                 let damp = if rolling { 1. - t } else { 0. };
                 node.width = Val::Px(dice_width(g));
-                node.left = Val::Px(x + (68. - dice_width(g)) * 0.5 + (t * 22.).sin() * 20. * damp);
-                node.top = Val::Px(y - (t * std::f32::consts::PI * 3.).sin().abs() * 34. * damp);
+                node.left = Val::Px(
+                    x + (68. * scale - dice_width(g)) * 0.5 + (t * 22.).sin() * 20. * scale * damp,
+                );
+                node.top =
+                    Val::Px(y - (t * std::f32::consts::PI * 3.).sin().abs() * 34. * scale * damp);
             }
             FortuneMotion::DieShadow(x, y) => {
                 let t = (g.timer / 1.05).clamp(0., 1.);
@@ -1245,31 +1484,31 @@ pub(super) fn animate_fortune(
                     0.
                 };
                 node.left = Val::Px(x + lift * 10.);
-                node.top = Val::Px(y + 65.);
-                node.width = Val::Px(68. - lift * 20.);
+                node.top = Val::Px(y + 65. * scale);
+                node.width = Val::Px((68. - lift * 20.) * scale);
             }
             FortuneMotion::Landing(cell) => {
-                let pos = board_px(point(g.positions[g.active]));
+                let pos = board_px(point(g.positions[g.active]), scale);
                 let t = (g.timer / 0.6).clamp(0., 1.);
                 let spread = if g.phase == Phase::Moving {
                     0.
                 } else {
                     (1. - t) * 7.
                 };
-                node.left = Val::Px(pos.x - TILE_W * 0.5 - spread);
-                node.top = Val::Px(pos.y - TILE_H * 0.5 - spread);
-                node.width = Val::Px(cell + spread * 2.);
-                node.height = Val::Px(TILE_H + spread * 2.);
+                node.left = Val::Px(pos.x - TILE_W * scale * 0.5 - spread * scale);
+                node.top = Val::Px(pos.y - TILE_H * scale * 0.5 - spread * scale);
+                node.width = Val::Px(cell + spread * 2. * scale);
+                node.height = Val::Px(TILE_H * scale + spread * 2. * scale);
             }
             FortuneMotion::Amount(_cell) => {
-                let pos = board_px(point(g.positions[g.active]));
+                let pos = board_px(point(g.positions[g.active]), scale);
                 node.display = if g.coin_delta != 0 && g.coin_age < 1.35 {
                     Display::Flex
                 } else {
                     Display::None
                 };
-                node.left = Val::Px(pos.x - 18.);
-                node.top = Val::Px(pos.y - 28. - g.coin_age * 24.);
+                node.left = Val::Px(pos.x - 18. * scale);
+                node.top = Val::Px(pos.y - 28. * scale - g.coin_age * 24. * scale);
             }
             FortuneMotion::Pip(n) => {
                 let face = if g.phase == Phase::Rolling && g.timer < 1.05 {
@@ -1278,7 +1517,7 @@ pub(super) fn animate_fortune(
                     g.die
                 };
                 let w = dice_width(g);
-                let scale = w / 68.;
+                let scale = w / (68. * g.board_scale);
                 node.left = Val::Px((13. + (n % 3) as f32 * 16.) * scale);
                 node.width = Val::Px(10. * scale);
                 let on = match face {
@@ -1298,8 +1537,8 @@ pub(super) fn animate_fortune(
                 } else {
                     Display::None
                 };
-                let center = Vec2::new(BOARD_WIDTH * 0.5, BOARD_HEIGHT * 0.5);
-                let target = board_px(point(g.positions[g.active]));
+                let center = Vec2::new(BOARD_WIDTH * 0.5, BOARD_HEIGHT * 0.5) * scale;
+                let target = board_px(point(g.positions[g.active]), scale);
                 let (a, b) = if g.coin_delta > 0 {
                     (center, target)
                 } else {
@@ -1307,10 +1546,10 @@ pub(super) fn animate_fortune(
                 };
                 let pos = a.lerp(b, t)
                     + Vec2::new(
-                        (i as f32 - 4.) * 3.,
-                        -(t * std::f32::consts::PI).sin() * 55.,
+                        (i as f32 - 4.) * 3. * scale,
+                        -(t * std::f32::consts::PI).sin() * 55. * scale,
                     );
-                node.width = Val::Px(3. + 9. * (g.coin_age * 19. + i as f32).cos().abs());
+                node.width = Val::Px((3. + 9. * (g.coin_age * 19. + i as f32).cos().abs()) * scale);
                 if let Some(mut color) = color {
                     color.0 = GOLD.with_alpha((1. - t).min(0.25) * 4.);
                 }
@@ -1320,7 +1559,7 @@ pub(super) fn animate_fortune(
             FortuneMotion::Building(i, y) => {
                 node.top = Val::Px(
                     y + if g.build_tile == Some(i) {
-                        (1. - bounce_out((g.build_age / 0.85).clamp(0., 1.))) * -38.
+                        (1. - bounce_out((g.build_age / 0.85).clamp(0., 1.))) * -38. * scale
                     } else {
                         0.
                     },
@@ -1341,12 +1580,12 @@ pub(super) fn animate_fortune(
                 let center = if g.phase == Phase::Finished {
                     Vec2::new(BOARD_WIDTH * 0.5, BOARD_HEIGHT * 0.5)
                 } else {
-                    board_px(point(g.build_tile.unwrap_or(0)))
+                    board_px(point(g.build_tile.unwrap_or(0)), scale)
                 };
                 let angle = i as f32 * 2.399;
-                let r = age * 65.;
+                let r = age * 65. * scale;
                 node.left = Val::Px(center.x + angle.cos() * r);
-                node.top = Val::Px(center.y + angle.sin() * r + age * age * 30.);
+                node.top = Val::Px(center.y + angle.sin() * r + age * age * 30. * scale);
             }
         }
     }
@@ -1360,7 +1599,7 @@ mod tests {
         let view = Vec2::new(648., 460.);
         let limit = pan_limit(view, Vec2::new(BOARD_WIDTH, BOARD_HEIGHT));
         assert!(limit.x > 0. && limit.y > 0.);
-        let far = board_px(point(34));
+        let far = board_px(point(34), 1.);
         assert!(far.x - limit.x < view.x && far.y - limit.y < view.y);
         assert_eq!(
             pan_limit(Vec2::splat(2000.), Vec2::new(BOARD_WIDTH, BOARD_HEIGHT)),
@@ -1398,6 +1637,10 @@ mod tests {
         for i in 0..N {
             assert_eq!(point(i).distance(point((i + 1) % N)), 1.);
         }
+    }
+    #[test]
+    fn board_names_fit_inside_a_compact_property_tile() {
+        assert!((0..N).all(|tile| tile_name(tile).chars().count() <= 2));
     }
     #[test]
     fn buy_upgrade_and_rent_transfer_real_money() {

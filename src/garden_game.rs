@@ -232,6 +232,11 @@ impl GardenGame {
         let total_waves = stage + 3;
         let mut spawn_plan = Vec::new();
         let rows = [2, 1, 3, 0, 4, 2, 4, 0, 3, 1];
+        let active_rows: &[usize] = if stage == 1 {
+            &[1, 3]
+        } else {
+            &[0, 1, 2, 3, 4]
+        };
         for wave in 0..total_waves {
             let count = if stage <= 3 {
                 2 + usize::from(stage) + usize::from(wave / 2)
@@ -275,8 +280,12 @@ impl GardenGame {
                 spawn_plan.push(GardenSpawn {
                     at: 7. + f32::from(wave) * wave_spacing + i as f32 * enemy_spacing,
                     wave: wave + 1,
-                    row: rows[(usize::from(wave) * 3 + i + usize::from(stage.saturating_sub(3)))
-                        % rows.len()],
+                    row: if stage == 1 {
+                        active_rows[(usize::from(wave) + i) % active_rows.len()]
+                    } else {
+                        rows[(usize::from(wave) * 3 + i + usize::from(stage.saturating_sub(3)))
+                            % rows.len()]
+                    },
                     kind,
                 });
             }
@@ -309,7 +318,11 @@ impl GardenGame {
             won: false,
             guards: [true; GARDEN_ROWS],
             guard_x: [None; GARDEN_ROWS],
-            hint: "先种向日葵和射手，再点开始；第一只怪物会走中间那条草地".into(),
+            hint: if stage == 1 {
+                "双路教学：先种向日葵和射手；敌人只走第 2、4 路，之后开放五路防守".into()
+            } else {
+                "先种向日葵和射手，再点开始；观察五路敌人后分配阳光".into()
+            },
             stage_start_score: score,
             accumulator: 0.,
             redraw_clock: 0.,
@@ -321,8 +334,71 @@ impl GardenGame {
         }
     }
 
+    pub(super) fn lane_active(&self, row: usize) -> bool {
+        row < GARDEN_ROWS && (self.stage > 1 || row == 1 || row == 3)
+    }
+
     pub(super) fn reset(&mut self) {
         *self = Self::for_stage(self.stage, self.stage_start_score);
+    }
+
+    #[cfg(debug_assertions)]
+    pub(super) fn qa_force_defeat(&mut self) {
+        self.ready = false;
+        self.paused = false;
+        self.over = false;
+        self.won = false;
+        self.guards[1] = false;
+        self.guard_x[1] = None;
+        self.enemies.clear();
+        self.spawn_enemy(1, 0.01, GardenEnemyKind::Sprout);
+        self.guard_actions(1. / 30.);
+    }
+
+    #[cfg(debug_assertions)]
+    pub(super) fn qa_force_late_wave_showcase(&mut self) {
+        *self = Self::for_stage(4, 0);
+        self.start();
+        self.wave = 4;
+        self.progress = 0.58;
+        self.elapsed = 33.;
+        self.sunlight = 850;
+        self.hint = "五路战线：射手同路输出，坚果拦截，及时收集阳光".into();
+
+        for (row, col, kind) in [
+            (0, 0, GardenPlantKind::Sunflower),
+            (0, 2, GardenPlantKind::Pea),
+            (1, 0, GardenPlantKind::Sunflower),
+            (1, 2, GardenPlantKind::Frost),
+            (1, 4, GardenPlantKind::Nut),
+            (2, 1, GardenPlantKind::Pea),
+            (2, 3, GardenPlantKind::Pea),
+            (3, 0, GardenPlantKind::Sunflower),
+            (3, 2, GardenPlantKind::Pea),
+            (3, 5, GardenPlantKind::Nut),
+            (4, 1, GardenPlantKind::Frost),
+            (4, 3, GardenPlantKind::Pea),
+        ] {
+            self.select(kind.index());
+            self.plant(row, col);
+        }
+        self.cooldowns = [0.; 5];
+        self.selected = GardenPlantKind::Pea;
+
+        self.spawn_enemy(0, 7.8, GardenEnemyKind::Sprout);
+        self.spawn_enemy(2, 7.0, GardenEnemyKind::Runner);
+        self.spawn_enemy(4, 7.5, GardenEnemyKind::Bucket);
+        self.shots.push(GardenShot {
+            row: 2,
+            x: 4.7,
+            frost: false,
+        });
+        self.shots.push(GardenShot {
+            row: 4,
+            x: 5.8,
+            frost: true,
+        });
+        self.make_sun(Vec2::new(4.4, 2.5), 2.5);
     }
 
     pub(super) fn next_stage(&mut self) {
@@ -363,7 +439,11 @@ impl GardenGame {
         if self.ready && !self.over {
             self.ready = false;
             self.wave = 1;
-            self.hint = "点金色阳光收集能量；怪物从右边来，射手要种在同一条草地".into();
+            self.hint = if self.stage == 1 {
+                "怪物从右边进入第 2、4 路；射手要和怪物种在同一条草地，点金色阳光补充能量".into()
+            } else {
+                "五路怪物从右边进入；射手要和怪物种在同一条草地，点金色阳光补充能量".into()
+            };
         }
     }
 
@@ -388,6 +468,10 @@ impl GardenGame {
             );
             self.hint = "腾出一格啦，返还了一半阳光".into();
             return true;
+        }
+        if !self.lane_active(row) {
+            self.hint = "这两路教学关暂未开放这一行，下一关会开放五路防守".into();
+            return false;
         }
         if occupied.is_some() {
             self.hint = "这一格已经有植物啦，可以用铲子移走".into();
@@ -806,7 +890,12 @@ impl GardenGame {
     // Used only by the screenshot harness: normal play always starts with an
     // empty lawn and a preparation phase.
     pub(super) fn demo(&mut self) {
-        *self = Self::for_stage(1, 0);
+        let stage = std::env::var("MAGNET_CAPTURE_GARDEN_STAGE")
+            .ok()
+            .and_then(|value| value.parse::<u8>().ok())
+            .unwrap_or(1)
+            .clamp(1, 8);
+        *self = Self::for_stage(stage, 0);
         self.sunlight = 2000;
         let layout = [
             (0, 0, GardenPlantKind::Sunflower),
@@ -853,6 +942,12 @@ impl GardenGame {
         self.selected = GardenPlantKind::Pea;
         self.hover = Some((2, 4));
         self.hint = "点击植物，再点草地种下；点金色阳光收集能量".into();
+        if std::env::var_os("MAGNET_CAPTURE_GARDEN_SHOVEL").is_some() {
+            self.toggle_shovel();
+        }
+        if std::env::var_os("MAGNET_CAPTURE_GARDEN_OVER").is_some() {
+            self.over = true;
+        }
     }
 }
 
@@ -878,24 +973,24 @@ mod garden_tests {
     #[test]
     fn planting_validates_price_occupancy_bounds_and_cooldown() {
         let mut game = running();
-        assert!(game.plant(2, 1));
+        assert!(game.plant(1, 1));
         assert_eq!(game.sunlight, 200);
-        assert!(!game.plant(2, 1));
         assert!(!game.plant(1, 1));
+        assert!(!game.plant(3, 1));
         assert!(!game.plant(5, 0));
         game.advance(1.);
-        assert!(game.plant(1, 1));
+        assert!(game.plant(3, 1));
         game.sunlight = 99;
         game.advance(1.);
-        assert!(!game.plant(0, 1));
+        assert!(!game.plant(1, 2));
         assert_eq!(game.sunlight, 99);
     }
 
     #[test]
     fn preparation_allows_unhurried_repeated_planting() {
         let mut game = GardenGame::new();
-        assert!(game.plant(0, 0));
         assert!(game.plant(1, 0));
+        assert!(game.plant(3, 0));
         game.advance(1.);
         assert_eq!(game.elapsed, 0.);
         assert!(game.enemies.is_empty());
@@ -940,7 +1035,7 @@ mod garden_tests {
 
     #[test]
     fn enemy_stops_at_nut_and_bites_it_instead_of_passing_through() {
-        let mut game = GardenGame::new();
+        let mut game = GardenGame::for_stage(2, 0);
         game.select(GardenPlantKind::Nut.index());
         assert!(game.plant(2, 4));
         game.start();
@@ -1042,6 +1137,7 @@ mod garden_tests {
     #[test]
     fn destroyed_front_plant_releases_enemy_to_walk_toward_next_plant() {
         let mut game = running();
+        game.stage = 2;
         game.select(GardenPlantKind::Nut.index());
         assert!(game.plant(2, 4));
         game.plants[0].hp = 1.;
@@ -1054,7 +1150,7 @@ mod garden_tests {
 
     #[test]
     fn enemy_bites_front_wall_without_damaging_wall_behind_it() {
-        let mut game = GardenGame::new();
+        let mut game = GardenGame::for_stage(2, 0);
         game.select(GardenPlantKind::Nut.index());
         assert!(game.plant(2, 2));
         assert!(game.plant(2, 4));
@@ -1071,8 +1167,8 @@ mod garden_tests {
         let mut single = running();
         let mut frames = running();
         for game in [&mut single, &mut frames] {
-            assert!(game.plant(2, 1));
-            game.spawn_enemy(2, 3., GardenEnemyKind::Bucket);
+            assert!(game.plant(1, 1));
+            game.spawn_enemy(1, 3., GardenEnemyKind::Bucket);
         }
         single.advance(1.);
         for _ in 0..60 {
@@ -1093,11 +1189,11 @@ mod garden_tests {
             // No resource injection: two generators and two initial defenders
             // fit the actual starting budget, even in the first garden.
             game.select(GardenPlantKind::Sunflower.index());
-            assert!(game.plant(0, 0));
-            assert!(game.plant(4, 0));
+            assert!(game.plant(1, 0));
+            assert!(game.plant(3, 0));
             game.select(GardenPlantKind::Pea.index());
-            assert!(game.plant(2, 1));
             assert!(game.plant(1, 1));
+            assert!(game.plant(3, 1));
             game.start();
             for _ in 0..60 * 180 {
                 game.advance(1. / 60.);

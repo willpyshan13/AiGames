@@ -4,27 +4,44 @@ use super::*;
 pub(super) struct StorybookArt {
     platform: Handle<Image>,
     assault: Handle<Image>,
-    breakout: Handle<Image>,
     pub(super) breakout_atlas: Handle<Image>,
+    pub(super) breakout_neon: Handle<Image>,
     actors: Handle<Image>,
     elements: Handle<Image>,
     restaurant: Handle<Image>,
+    restaurant_island: Handle<Image>,
+    restaurant_cafe: Handle<Image>,
+    restaurant_path: Handle<Image>,
+    restaurant_table: Handle<Image>,
+    restaurant_guests: Handle<Image>,
     sudoku_nine: Handle<Image>,
     sudoku_six: Handle<Image>,
     sudoku_controls: Handle<Image>,
     classic: Handle<Image>,
     literacy_map: Handle<Image>,
+    literacy_map_portrait: Handle<Image>,
     literacy_lesson: Handle<Image>,
+    literacy_sea: Handle<Image>,
     literacy_words: Handle<Image>,
+    pub(super) moon_dice: Handle<Image>,
     math: Handle<Image>,
     math_map: Handle<Image>,
     math_atlas: Handle<Image>,
     piano: Handle<Image>,
-    moon: Handle<Image>,
-    moon_atlas: Handle<Image>,
     klotski: Handle<Image>,
-    pieces: Handle<Image>,
+    pub(super) klotski_animals: Handle<Image>,
     sudoku: Handle<Image>,
+}
+pub(super) fn klotski_animal_source(index: usize) -> Rect {
+    const CELL: f32 = 443.5;
+    let col = (index % 4) as f32;
+    let row = (index / 4).min(1) as f32;
+    Rect::new(
+        col * CELL + 6.,
+        row * CELL + 6.,
+        (col + 1.) * CELL - 6.,
+        (row + 1.) * CELL - 6.,
+    )
 }
 pub(super) fn load_storybook(assets: &AssetServer) -> StorybookArt {
     let load = |name: &str| {
@@ -38,26 +55,32 @@ pub(super) fn load_storybook(assets: &AssetServer) -> StorybookArt {
     StorybookArt {
         platform: load("storybook/platform-plate.png"),
         assault: load("storybook/assault-plate.png"),
-        breakout: load("storybook/breakout-plate.png"),
         breakout_atlas: load("storybook/breakout-atlas.png"),
+        breakout_neon: load("storybook/breakout-neon-bg-v2.png"),
         actors: load("storybook/actor-atlas.png"),
         elements: load("storybook/elements-plate.png"),
         restaurant: load("storybook/restaurant-frame.png"),
+        restaurant_island: load("storybook/restaurant-island-iso-v1.png"),
+        restaurant_cafe: load("storybook/restaurant-cafe-building-v1.png"),
+        restaurant_path: load("storybook/restaurant-stone-path-v1.png"),
+        restaurant_table: load("storybook/restaurant-table-setting-v1.png"),
+        restaurant_guests: load("storybook/restaurant-guests-v1.png"),
         sudoku_nine: load("storybook/sudoku-nine.png"),
         sudoku_six: load("storybook/sudoku-six.png"),
         sudoku_controls: load("storybook/sudoku-controls.png"),
         literacy_map: load("storybook/literacy-map.png"),
+        literacy_map_portrait: load("storybook/literacy-map-portrait-approved-v1.png"),
         literacy_lesson: load("storybook/literacy-lesson.png"),
+        literacy_sea: load("builders/island-sea-v3.png"),
         literacy_words: load("storybook/literacy-words.png"),
+        moon_dice: load("storybook/moon-atlas.png"),
         math: load("storybook/math-plate.png"),
         math_map: load("storybook/math-map.png"),
         math_atlas: load("storybook/math-atlas.png"),
         piano: load("storybook/piano-plate.png"),
-        moon: load("storybook/moon-plate.png"),
-        moon_atlas: load("storybook/moon-atlas.png"),
         classic: load("storybook/classic2048-plate.png"),
         klotski: load("storybook/klotski-plate.png"),
-        pieces: load("storybook/klotski-atlas.png"),
+        klotski_animals: load("storybook/klotski-animals-atlas-v2.png"),
         sudoku: load("storybook/sudoku-plate.png"),
     }
 }
@@ -117,7 +140,59 @@ pub(super) fn words(
     });
 }
 pub(super) fn hit(p: &mut ChildSpawnerCommands, r: [f32; 4], action: Action, k: f32) {
-    p.spawn((Button, WorldInputBlocker, action, area(r, k), ZIndex(8)));
+    p.spawn((
+        Button,
+        WorldInputBlocker,
+        InvisibleHotspot,
+        action,
+        area(r, k),
+        ZIndex(8),
+    ));
+}
+fn klotski_tab(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    r: [f32; 4],
+    title: &str,
+    selected: bool,
+    k: f32,
+) {
+    p.spawn((
+        Node {
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border: UiRect::all(Val::Px(2. * k)),
+            ..area(r, k)
+        },
+        BackgroundColor(if selected {
+            Color::srgb(0.72, 0.40, 0.22)
+        } else {
+            Color::srgb(0.91, 0.83, 0.68)
+        }),
+        BorderColor(if selected {
+            Color::srgb(0.98, 0.75, 0.39)
+        } else {
+            Color::srgb(0.51, 0.35, 0.21)
+        }),
+        BorderRadius::all(Val::Px(12. * k)),
+        ZIndex(3),
+    ))
+    .with_children(|button| {
+        button.spawn((
+            Text::new(title),
+            TextFont {
+                font: art.font.clone(),
+                font_size: 21. * k,
+                ..default()
+            },
+            TextColor(if selected {
+                Color::srgb(1., 0.96, 0.84)
+            } else {
+                Color::srgb(0.34, 0.25, 0.16)
+            }),
+            TextLayout::new_with_justify(JustifyText::Center),
+        ));
+    });
 }
 pub(super) fn outline(p: &mut ChildSpawnerCommands, r: [f32; 4], k: f32) {
     p.spawn((
@@ -169,6 +244,48 @@ pub(super) fn canvas(
             });
         });
 }
+
+fn cover_canvas(
+    commands: &mut Commands,
+    h: &Handle<Image>,
+    w: f32,
+    hh: f32,
+    design: Vec2,
+    f: impl FnOnce(&mut ChildSpawnerCommands, f32),
+) {
+    let k = (w / design.x).max(hh / design.y);
+    let left = (w - design.x * k) * 0.5;
+    let top = (hh - design.y * k) * 0.5;
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.03, 0.55, 0.75)),
+        ))
+        .with_children(|root| {
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(left),
+                top: Val::Px(top),
+                width: Val::Px(design.x * k),
+                height: Val::Px(design.y * k),
+                flex_shrink: 0.,
+                ..default()
+            })
+            .with_children(|p| {
+                p.spawn((
+                    ImageNode::new(h.clone()),
+                    area([0., 0., design.x, design.y], k),
+                ));
+                f(p, k);
+            });
+        });
+}
 pub(super) fn storybook_ui(
     commands: &mut Commands,
     s: &Session,
@@ -176,17 +293,23 @@ pub(super) fn storybook_ui(
     w: f32,
     h: f32,
 ) -> bool {
+    // These three boards now use the confirmed full-screen gameplay layouts
+    // in both orientations. Routing portrait through the tall storybook plate
+    // had kept the actual playfield small and left the landscape layouts
+    // unreachable on rotated devices.
+    if matches!(
+        s.mode,
+        GameMode::Classic2048 | GameMode::Klotski | GameMode::Sudoku
+    ) || (h > w && matches!(s.mode, GameMode::Math | GameMode::MushroomRun))
+    {
+        return false;
+    }
     let b = &art.storybook;
     match s.mode {
         GameMode::MushroomRun => platform_book(commands, s, art, w, h),
-        GameMode::PixelAssault => assault_book(commands, s, art, w, h),
-        GameMode::Breakout => breakout_book(commands, s, art, w, h),
-        GameMode::ElementLab => elements_book(commands, s, art, w, h),
         GameMode::CrystalGarden => restaurant_book(commands, s, art, w, h),
         GameMode::Literacy => literacy_book(commands, s, art, w, h),
         GameMode::Math => math_book(commands, s, art, w, h),
-        GameMode::MusicFactory => piano_book(commands, s, art, w, h),
-        GameMode::MoonFestival => moon_book(commands, s, art, w, h),
         GameMode::Classic2048 => canvas(
             commands,
             &b.classic,
@@ -288,16 +411,12 @@ pub(super) fn storybook_ui(
             h,
             Vec2::new(941., 1672.),
             |p, k| {
-                let src = [
-                    [318., 382., 620., 651.],
-                    [145., 375., 300., 657.],
-                    [639., 375., 796., 657.],
-                    [312., 665., 628., 827.],
-                    [145., 665., 300., 987.],
-                    [639., 665., 796., 987.],
-                    [312., 835., 465., 987.],
-                    [476., 835., 628., 987.],
-                ];
+                for (i, title) in ["三块练习", "经典布局", "60步挑战"].into_iter().enumerate()
+                {
+                    let r = [220. + i as f32 * 168., 282., 160., 48.];
+                    klotski_tab(p, art, r, title, s.klotski.variant as usize == i, k);
+                    hit(p, r, Action::KlotskiVariant(i as u8), k);
+                }
                 for (i, piece) in s.klotski.pieces.iter().enumerate() {
                     let r = [
                         145. + piece.x as f32 * 163.,
@@ -305,22 +424,55 @@ pub(super) fn storybook_ui(
                         piece.w as f32 * 163. - 7.,
                         piece.h as f32 * 155. - 7.,
                     ];
-                    sample(p, &b.pieces, r, src[i], k);
+                    let src = klotski_animal_source(i);
+                    let sprite_side = r[2].min(r[3]) * 0.94;
+                    let sprite = [
+                        r[0] + (r[2] - sprite_side) * 0.5,
+                        r[1] + (r[3] - sprite_side) * 0.5,
+                        sprite_side,
+                        sprite_side,
+                    ];
+                    sample(
+                        p,
+                        &b.klotski_animals,
+                        sprite,
+                        [src.min.x, src.min.y, src.max.x, src.max.y],
+                        k,
+                    );
+                    let label_box = if piece.w == 2 && piece.h == 1 {
+                        [
+                            r[0] + sprite_side + 5.,
+                            r[1],
+                            r[2] - sprite_side - 10.,
+                            r[3],
+                        ]
+                    } else {
+                        [r[0], r[1] + r[3] - 34., r[2], 30.]
+                    };
+                    words(p, art, label_box, piece.label, 24., INK, k);
                     hit(p, r, Action::KlotskiSelect(i), k);
                     if i == s.klotski.selected {
                         outline(p, r, k);
                     }
                 }
+                let best = s
+                    .klotski
+                    .best_move(s.klotski.variant)
+                    .map(|moves| format!("最佳 {moves} 步"))
+                    .unwrap_or_else(|| "尚无通关记录".to_owned());
                 words(
                     p,
                     art,
                     [203., 1220., 535., 65.],
-                    if s.klotski.won {
-                        "成功出阵！"
-                    } else {
-                        "先选棋子，再按方向移动"
-                    },
-                    30.,
+                    format!(
+                        "{} · {best}",
+                        if s.klotski.won {
+                            "成功出阵！"
+                        } else {
+                            "先选棋子，再按方向移动"
+                        }
+                    ),
+                    25.,
                     INK,
                     k,
                 );
@@ -378,13 +530,34 @@ pub(super) fn storybook_ui(
                                 r,
                                 v.to_string(),
                                 if n == 4 { 78. } else { 43. },
-                                if g.is_given(i) {
-                                    INK
-                                } else {
-                                    TEAL
-                                },
+                                if g.is_given(i) { INK } else { TEAL },
                                 k,
                             );
+                        } else if g.notes[i] != 0 {
+                            let mini = if n == 4 { 2 } else { 3 };
+                            for candidate in 1..=n {
+                                if g.notes[i] & (1 << (candidate - 1)) == 0 {
+                                    continue;
+                                }
+                                let mini_col = (candidate - 1) % mini;
+                                let mini_row = (candidate - 1) / mini;
+                                let mini_w = r[2] / mini as f32;
+                                let mini_h = r[3] / mini as f32;
+                                words(
+                                    p,
+                                    art,
+                                    [
+                                        r[0] + mini_col as f32 * mini_w,
+                                        r[1] + mini_row as f32 * mini_h,
+                                        mini_w,
+                                        mini_h,
+                                    ],
+                                    candidate.to_string(),
+                                    if n == 4 { 23. } else { 18. },
+                                    Color::srgb_u8(91, 116, 124),
+                                    k,
+                                );
+                            }
                         }
                         hit(p, r, Action::SudokuSelect(i), k);
                     }
@@ -439,9 +612,31 @@ pub(super) fn storybook_ui(
                         hit(p, r, Action::SudokuDigit((i + 1) as u8), k);
                     }
                 }
-                hit(p, [78., 1415., 240., 110.], Action::SudokuClear, k);
-                hit(p, [339., 1415., 261., 110.], Action::SudokuHint, k);
-                hit(p, [617., 1415., 248., 110.], Action::SudokuNew, k);
+                hit(p, [42., 1415., 185., 110.], Action::SudokuClear, k);
+                p.spawn((
+                    Node {
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        border: UiRect::all(Val::Px(2. * k)),
+                        ..area([150., 1545., 190., 70.], k)
+                    },
+                    BackgroundColor(Color::srgb(0.91, 0.83, 0.68)),
+                    BorderColor(Color::srgb(0.51, 0.35, 0.21)),
+                    BorderRadius::all(Val::Px(14. * k)),
+                    ZIndex(3),
+                ));
+                words(
+                    p,
+                    art,
+                    [150., 1545., 190., 70.],
+                    if g.note_mode { "笔记✓" } else { "笔记" },
+                    26.,
+                    TEAL,
+                    k,
+                );
+                hit(p, [150., 1545., 190., 70.], Action::SudokuToggleNotes, k);
+                hit(p, [470., 1415., 170., 110.], Action::SudokuHint, k);
+                hit(p, [685., 1415., 185., 110.], Action::SudokuNew, k);
                 hit(p, [375., 1545., 190., 70.], Action::SudokuReset, k);
             },
         ),
@@ -468,88 +663,164 @@ fn sudoku_six_ui(commands: &mut Commands, game: &SudokuGame, art: &Art, w: f32, 
     const X: [f32; 7] = [114., 196., 279., 362., 444., 526., 609.];
     const Y: [f32; 7] = [323., 408., 493., 578., 662., 747., 832.];
     let b = &art.storybook;
-    canvas(commands, &b.sudoku_six, w, h, Vec2::new(720., 1280.), |p, k| {
-        if game.difficulty == SudokuDifficulty::Advanced {
-            sample(
+    canvas(
+        commands,
+        &b.sudoku_six,
+        w,
+        h,
+        Vec2::new(720., 1280.),
+        |p, k| {
+            if game.difficulty == SudokuDifficulty::Advanced {
+                sample(
+                    p,
+                    &b.sudoku_controls,
+                    [139., 882., 207., 52.],
+                    [0., 176., 207., 228.],
+                    k,
+                );
+            }
+            let (box_rows, box_cols) = SudokuGame::box_dimensions(6);
+            for row in 0..6 {
+                for col in 0..6 {
+                    let i = row * 6 + col;
+                    let rect = [X[col], Y[row], X[col + 1] - X[col], Y[row + 1] - Y[row]];
+                    let selected = game.selected == Some(i);
+                    let related = game.selected.is_some_and(|index| {
+                        let (r, c) = (index / 6, index % 6);
+                        row == r
+                            || col == c
+                            || (row / box_rows == r / box_rows && col / box_cols == c / box_cols)
+                    });
+                    let fill = if selected {
+                        Some(Color::srgb_u8(170, 203, 135))
+                    } else if related {
+                        Some(Color::srgb_u8(229, 234, 208))
+                    } else {
+                        None
+                    };
+                    if let Some(fill) = fill {
+                        // Inset the highlight by half the neighboring line width.
+                        let left = if col % box_cols == 0 { 3. } else { 1. };
+                        let right = if (col + 1) % box_cols == 0 { 2. } else { 0. };
+                        let top = if row % box_rows == 0 { 3. } else { 1. };
+                        let bottom = if (row + 1) % box_rows == 0 { 2. } else { 0. };
+                        p.spawn((
+                            area(
+                                [
+                                    rect[0] + left,
+                                    rect[1] + top,
+                                    rect[2] - left - right,
+                                    rect[3] - top - bottom,
+                                ],
+                                k,
+                            ),
+                            BackgroundColor(fill),
+                        ));
+                    }
+                    let value = game.cells[i];
+                    if value != 0 {
+                        let ink = if game.is_given(i) {
+                            Color::srgb_u8(38, 59, 64)
+                        } else {
+                            TEAL
+                        };
+                        words(p, art, rect, value.to_string(), 42., ink, k);
+                    } else if game.notes[i] != 0 {
+                        let mut candidates = Vec::new();
+                        for candidate in 1..=6u8 {
+                            if game.notes[i] & (1 << (candidate - 1)) != 0 {
+                                candidates.push(candidate.to_string());
+                            }
+                        }
+                        words(
+                            p,
+                            art,
+                            rect,
+                            candidates.join(" "),
+                            15.,
+                            Color::srgb_u8(91, 116, 124),
+                            k,
+                        );
+                    }
+                    hit(p, rect, Action::SudokuSelect(i), k);
+                }
+            }
+            p.spawn(Node {
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..area([355., 884., 226., 51.], k)
+            })
+            .with_children(|p| {
+                p.spawn((
+                    SudokuClockText,
+                    Text::new(game.clock_label()),
+                    TextFont {
+                        font: art.font.clone(),
+                        font_size: 25. * k,
+                        ..default()
+                    },
+                    TextColor(Color::srgb_u8(83, 51, 21)),
+                ));
+            });
+            words(
                 p,
-                &b.sudoku_controls,
-                [139., 882., 207., 52.],
-                [0., 176., 207., 228.],
+                art,
+                [139., 938., 442., 44.],
+                game.progress_label(),
+                22.,
+                Color::srgb_u8(255, 240, 204),
                 k,
             );
-        }
-        let (box_rows, box_cols) = SudokuGame::box_dimensions(6);
-        for row in 0..6 {
-            for col in 0..6 {
-                let i = row * 6 + col;
-                let rect = [X[col], Y[row], X[col + 1] - X[col], Y[row + 1] - Y[row]];
-                let selected = game.selected == Some(i);
-                let related = game.selected.is_some_and(|index| {
-                    let (r, c) = (index / 6, index % 6);
-                    row == r || col == c || (row / box_rows == r / box_rows && col / box_cols == c / box_cols)
-                });
-                let fill = if selected {
-                    Some(Color::srgb_u8(170, 203, 135))
-                } else if related {
-                    Some(Color::srgb_u8(229, 234, 208))
-                } else {
-                    None
-                };
-                if let Some(fill) = fill {
-                    // Inset the highlight by half the neighboring line width.
-                    let left = if col % box_cols == 0 { 3. } else { 1. };
-                    let right = if (col + 1) % box_cols == 0 { 2. } else { 0. };
-                    let top = if row % box_rows == 0 { 3. } else { 1. };
-                    let bottom = if (row + 1) % box_rows == 0 { 2. } else { 0. };
-                    p.spawn((
-                        area([rect[0] + left, rect[1] + top, rect[2] - left - right, rect[3] - top - bottom], k),
-                        BackgroundColor(fill),
-                    ));
-                }
-                let value = game.cells[i];
-                if value != 0 {
-                    let ink = if game.is_given(i) {
-                        Color::srgb_u8(38, 59, 64)
-                    } else {
-                        TEAL
-                    };
-                    words(p, art, rect, value.to_string(), 42., ink, k);
-                }
-                hit(p, rect, Action::SudokuSelect(i), k);
+            sudoku_mode_hits(p, k);
+            hit(p, [31., 60., 82., 85.], Action::Library, k);
+            hit(
+                p,
+                [141., 884., 97., 51.],
+                Action::SudokuDifficulty(SudokuDifficulty::Medium),
+                k,
+            );
+            hit(
+                p,
+                [246., 884., 97., 51.],
+                Action::SudokuDifficulty(SudokuDifficulty::Advanced),
+                k,
+            );
+            for digit in 1..=6 {
+                let x = 141. + f32::from(digit - 1) * 74.;
+                hit(p, [x, 984., 69., 72.], Action::SudokuDigit(digit), k);
             }
-        }
-        p.spawn(Node {
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..area([355., 884., 226., 51.], k)
-        })
-        .with_children(|p| {
+            hit(p, [40., 1081., 145., 81.], Action::SudokuClear, k);
+            hit(p, [370., 1081., 145., 81.], Action::SudokuHint, k);
+            hit(p, [535., 1081., 145., 81.], Action::SudokuNew, k);
             p.spawn((
-                SudokuClockText,
-                Text::new(game.clock_label()),
-                TextFont {
-                    font: art.font.clone(),
-                    font_size: 25. * k,
-                    ..default()
+                Node {
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border: UiRect::all(Val::Px(2. * k)),
+                    ..area([80., 1183., 175., 52.], k)
                 },
-                TextColor(Color::srgb_u8(83, 51, 21)),
+                BackgroundColor(Color::srgb(0.91, 0.83, 0.68)),
+                BorderColor(Color::srgb(0.51, 0.35, 0.21)),
+                BorderRadius::all(Val::Px(12. * k)),
+                ZIndex(3),
             ));
-        });
-        words(p, art, [139., 938., 442., 44.], game.progress_label(), 22., Color::srgb_u8(255, 240, 204), k);
-
-        sudoku_mode_hits(p, k);
-        hit(p, [31., 60., 82., 85.], Action::Library, k);
-        hit(p, [141., 884., 97., 51.], Action::SudokuDifficulty(SudokuDifficulty::Medium), k);
-        hit(p, [246., 884., 97., 51.], Action::SudokuDifficulty(SudokuDifficulty::Advanced), k);
-        for digit in 1..=6 {
-            let x = 141. + f32::from(digit - 1) * 74.;
-            hit(p, [x, 984., 69., 72.], Action::SudokuDigit(digit), k);
-        }
-        hit(p, [57., 1081., 190., 81.], Action::SudokuClear, k);
-        hit(p, [261., 1081., 199., 81.], Action::SudokuHint, k);
-        hit(p, [471., 1081., 191., 81.], Action::SudokuNew, k);
-        hit(p, [289., 1183., 143., 52.], Action::SudokuReset, k);
-    });
+            words(
+                p,
+                art,
+                [80., 1183., 175., 52.],
+                if game.note_mode {
+                    "笔记✓"
+                } else {
+                    "笔记"
+                },
+                21.,
+                TEAL,
+                k,
+            );
+            hit(p, [80., 1183., 175., 52.], Action::SudokuToggleNotes, k);
+            hit(p, [289., 1183., 143., 52.], Action::SudokuReset, k);
+        },
+    );
 }
 
 fn paper(p: &mut ChildSpawnerCommands, art: &Art, r: [f32; 4], k: f32) {
@@ -583,6 +854,75 @@ fn literacy_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32
     let b = &art.storybook;
     let g = &s.literacy;
     if g.map {
+        if h > w {
+            cover_canvas(
+                commands,
+                &b.literacy_map_portrait,
+                w,
+                h,
+                Vec2::new(941., 1672.),
+                |p, k| {
+                    for (i, r) in [
+                        [247., 342., 447., 174.],
+                        [250., 753., 442., 174.],
+                        [250., 1090., 442., 178.],
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        hit(p, r, Action::LiteracyStart(i), k);
+                        if g.progress.completed[i] {
+                            words(
+                                p,
+                                art,
+                                [r[0] + 125., r[1] + 115., 205., 48.],
+                                "✓ 已完成",
+                                26.,
+                                TEAL,
+                                k,
+                            );
+                        }
+                    }
+                    hit(p, [485., 59., 203., 92.], Action::Help, k);
+                    hit(p, [701., 59., 204., 92.], Action::Library, k);
+
+                    // Replace the proposal's sample progress markers with the real save state.
+                    for (i, x) in [237., 306., 375.].into_iter().enumerate() {
+                        p.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px((x - 22.) * k),
+                                top: Val::Px(1574. * k),
+                                width: Val::Px(44. * k),
+                                height: Val::Px(44. * k),
+                                border: UiRect::all(Val::Px(4. * k)),
+                                ..default()
+                            },
+                            BackgroundColor(if g.progress.completed[i] {
+                                Color::srgb(0.28, 0.67, 0.22)
+                            } else {
+                                Color::srgb(0.98, 0.88, 0.68)
+                            }),
+                            BorderColor(Color::srgb(0.73, 0.48, 0.22)),
+                            BorderRadius::all(Val::Percent(50.)),
+                            ZIndex(4),
+                        ));
+                        if g.progress.completed[i] {
+                            words(
+                                p,
+                                art,
+                                [x - 20., 1573., 40., 42.],
+                                "✓",
+                                27.,
+                                Color::WHITE,
+                                k,
+                            );
+                        }
+                    }
+                },
+            );
+            return;
+        }
         canvas(
             commands,
             &b.literacy_map,
@@ -629,6 +969,258 @@ fn literacy_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32
         );
         return;
     }
+    if g.stage == 2 && w <= 1300. && h <= 1300. {
+        let portrait = h > w;
+        let (grid, clue, controls) = if portrait {
+            (
+                [40., 290., w - 80., h - 590.],
+                [22., 92., w - 44., 132.],
+                [18., h - 80., w - 36., 56.],
+            )
+        } else {
+            (
+                [w * 0.38, 94., w * 0.57, h - 150.],
+                [28., 94., w * 0.30, h - 150.],
+                [w * 0.38, h - 50., w * 0.57, 42.],
+            )
+        };
+        commands
+            .spawn((
+                UiRoot,
+                Node {
+                    width: Val::Percent(100.),
+                    height: Val::Percent(100.),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(0.10, 0.48, 0.65)),
+            ))
+            .with_children(|root| {
+                root.spawn((
+                    ImageNode::new(b.literacy_sea.clone()),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.),
+                        right: Val::Px(0.),
+                        top: Val::Px(0.),
+                        bottom: Val::Px(0.),
+                        ..default()
+                    },
+                    ZIndex(-1),
+                ));
+                root.spawn(Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(if portrait { 14. } else { 18. }),
+                    right: Val::Px(if portrait { 14. } else { 18. }),
+                    top: Val::Px(64.),
+                    bottom: Val::Px(if portrait { 14. } else { 12. }),
+                    border: UiRect::all(Val::Px(2.)),
+                    ..default()
+                })
+                .insert((
+                    BackgroundColor(Color::srgb(0.98, 0.95, 0.86)),
+                    BorderColor(Color::srgb(0.55, 0.72, 0.63)),
+                    BorderRadius::all(Val::Px(22.)),
+                ));
+                root.spawn(Node {
+                    width: Val::Percent(100.),
+                    height: Val::Percent(100.),
+                    ..default()
+                })
+                .with_children(|p| {
+                    let title = if portrait {
+                        [126., 10., w - 246., 48.]
+                    } else {
+                        [142., 8., w - 284., 52.]
+                    };
+                    words(
+                        p,
+                        art,
+                        title,
+                        format!(
+                            "{} · 第 {}/4 个字",
+                            crate::literacy::UNITS[g.unit],
+                            g.card + 1
+                        ),
+                        if portrait { 22. } else { 26. },
+                        INK,
+                        1.,
+                    );
+                    let map = [12., 12., 102., 42.];
+                    p.spawn((
+                        Node {
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..area(map, 1.)
+                        },
+                        BackgroundColor(Color::srgb(0.93, 0.84, 0.66)),
+                        BorderRadius::all(Val::Px(14.)),
+                    ));
+                    words(p, art, map, "学习地图", 18., INK, 1.);
+                    hit(p, map, Action::LiteracyMap, 1.);
+                    let library = [w - 108., 12., 96., 42.];
+                    p.spawn((
+                        Node {
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..area(library, 1.)
+                        },
+                        BackgroundColor(Color::srgb(0.25, 0.54, 0.39)),
+                        BorderRadius::all(Val::Px(14.)),
+                    ));
+                    words(p, art, library, "游戏库", 18., Color::WHITE, 1.);
+                    hit(p, library, Action::Library, 1.);
+                    p.spawn((
+                        Node {
+                            border: UiRect::all(Val::Px(2.)),
+                            ..area(clue, 1.)
+                        },
+                        BackgroundColor(Color::srgba(1., 0.98, 0.89, 0.96)),
+                        BorderColor(Color::srgb(0.75, 0.61, 0.39)),
+                        BorderRadius::all(Val::Px(14.)),
+                    ));
+                    let picture = if portrait {
+                        [clue[0] + 10., clue[1] + 10., 108., 108.]
+                    } else {
+                        [clue[0] + 10., clue[1] + 10., 210., 210.]
+                    };
+                    sample(
+                        p,
+                        &b.literacy_words,
+                        picture,
+                        [
+                            ((g.word_index() % 4) as f32) * 362.,
+                            ((g.word_index() / 4) as f32) * 362.,
+                            ((g.word_index() % 4) as f32) * 362. + 362.,
+                            ((g.word_index() / 4) as f32) * 362. + 362.,
+                        ],
+                        1.,
+                    );
+                    words(
+                        p,
+                        art,
+                        if portrait {
+                            [clue[0] + 130., clue[1] + 16., clue[2] - 146., 96.]
+                        } else {
+                            [clue[0] + 12., clue[1] + 228., clue[2] - 24., 70.]
+                        },
+                        format!("{}  {}", g.word().character, g.word().pinyin),
+                        if portrait { 24. } else { 30. },
+                        INK,
+                        1.,
+                    );
+                    p.spawn((
+                        Node {
+                            border: UiRect::all(Val::Px(3.)),
+                            ..area(grid, 1.)
+                        },
+                        BackgroundColor(Color::srgb(0.97, 0.92, 0.79)),
+                        BorderColor(Color::srgb(0.73, 0.59, 0.38)),
+                        BorderRadius::all(Val::Px(18.)),
+                    ));
+                    for fraction in [0.25, 0.50, 0.75] {
+                        p.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(grid[0] + grid[2] * fraction),
+                                top: Val::Px(grid[1]),
+                                width: Val::Px(if fraction == 0.50 { 2. } else { 1. }),
+                                height: Val::Px(grid[3]),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(
+                                0.77,
+                                0.59,
+                                0.36,
+                                if fraction == 0.50 { 0.58 } else { 0.30 },
+                            )),
+                        ));
+                        p.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(grid[0]),
+                                top: Val::Px(grid[1] + grid[3] * fraction),
+                                width: Val::Px(grid[2]),
+                                height: Val::Px(if fraction == 0.50 { 2. } else { 1. }),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(
+                                0.77,
+                                0.59,
+                                0.36,
+                                if fraction == 0.50 { 0.58 } else { 0.30 },
+                            )),
+                        ));
+                    }
+                    words(
+                        p,
+                        art,
+                        grid,
+                        g.word().character,
+                        (grid[3] * 0.70).min(260.),
+                        Color::srgb_u8(207, 197, 174),
+                        1.,
+                    );
+                    let mut previous: Option<Vec2> = None;
+                    for point in &g.trace_points {
+                        let current =
+                            Vec2::new(grid[0] + point.x * grid[2], grid[1] + point.y * grid[3]);
+                        if let Some(start) = previous {
+                            let delta = current - start;
+                            let length = delta.length();
+                            if length > 0.1 {
+                                let mid = (start + current) * 0.5;
+                                p.spawn((
+                                    area([mid.x - length * 0.5, mid.y - 5., length, 10.], 1.),
+                                    BackgroundColor(TEAL),
+                                    BorderRadius::all(Val::Percent(50.)),
+                                    Transform::from_rotation(Quat::from_rotation_z(
+                                        delta.y.atan2(delta.x),
+                                    )),
+                                ));
+                            }
+                        } else {
+                            p.spawn((
+                                area([current.x - 5., current.y - 5., 10., 10.], 1.),
+                                BackgroundColor(TEAL),
+                                BorderRadius::all(Val::Percent(50.)),
+                            ));
+                        }
+                        previous = Some(current);
+                    }
+                    let clear = [controls[0], controls[1], controls[2] * 0.45, controls[3]];
+                    let next = [
+                        controls[0] + controls[2] * 0.52,
+                        controls[1],
+                        controls[2] * 0.48,
+                        controls[3],
+                    ];
+                    p.spawn((
+                        Node {
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..area(clear, 1.)
+                        },
+                        BackgroundColor(Color::srgb(0.96, 0.88, 0.68)),
+                        BorderRadius::all(Val::Px(12.)),
+                    ));
+                    hit(p, clear, Action::LiteracyTraceClear, 1.);
+                    p.spawn((
+                        Node {
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..area(next, 1.)
+                        },
+                        BackgroundColor(Color::srgb(0.27, 0.56, 0.38)),
+                        BorderRadius::all(Val::Px(12.)),
+                    ));
+                    hit(p, next, Action::LiteracyNext, 1.);
+                    words(p, art, clear, "重写", 22., INK, 1.);
+                    words(p, art, next, "下一步 →", 22., Color::WHITE, 1.);
+                });
+            });
+        return;
+    }
     canvas(
         commands,
         &b.literacy_lesson,
@@ -668,7 +1260,7 @@ fn literacy_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32
             for (i, (x, name)) in [
                 (356., "认识汉字"),
                 (610., "看图选字"),
-                (888., "拼音配对"),
+                (888., "描摹写字"),
                 (1150., "组词填空"),
             ]
             .into_iter()
@@ -764,67 +1356,122 @@ fn literacy_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32
             } else {
                 let prompt = match g.stage {
                     1 => "看看图片，选出对应的汉字".to_owned(),
-                    2 => format!("“{}” 对应哪个汉字？", word.pinyin),
+                    2 => "沿着浅色字形描一遍".to_owned(),
                     _ => word.blank.to_owned(),
                 };
                 words(p, art, [896., 239., 540., 64.], prompt, 40., INK, k);
-                for (i, index) in g.options().into_iter().enumerate() {
-                    let r = [
-                        900. + (i % 2) as f32 * 275.,
-                        313. + (i / 2) as f32 * 193.,
-                        254.,
-                        177.,
-                    ];
-                    if g.selected == Some(index) {
-                        let color = if g.correct {
-                            TEAL
-                        } else {
-                            Color::srgb(0.72, 0.3, 0.22)
-                        };
-                        p.spawn((
-                            Node {
-                                border: UiRect::all(Val::Px(3. * k)),
-                                ..area(r, k)
-                            },
-                            BackgroundColor(if g.correct {
-                                Color::srgba(0.55, 0.78, 0.30, 0.2)
-                            } else {
-                                Color::srgba(0.9, 0.5, 0.35, 0.15)
-                            }),
-                            BorderColor(color),
-                            BorderRadius::all(Val::Px(25. * k)),
-                        ));
-                        if g.correct {
-                            p.spawn((
-                                area([r[0] + r[2] - 52., r[1] + 13., 38., 38.], k),
-                                BackgroundColor(TEAL),
-                                BorderRadius::all(Val::Percent(50.)),
-                            ));
-                            words(
-                                p,
-                                art,
-                                [r[0] + r[2] - 52., r[1] + 13., 38., 38.],
-                                "✓",
-                                27.,
-                                Color::WHITE,
-                                k,
-                            );
-                        }
-                    }
+                if g.stage == 2 {
+                    p.spawn((
+                        Node {
+                            border: UiRect::all(Val::Px(3. * k)),
+                            ..area([936., 307., 460., 358.], k)
+                        },
+                        BackgroundColor(Color::srgb(0.97, 0.92, 0.79)),
+                        BorderColor(Color::srgb(0.73, 0.59, 0.38)),
+                        BorderRadius::all(Val::Px(20. * k)),
+                        ZIndex(1),
+                    ));
                     words(
                         p,
                         art,
-                        r,
-                        crate::literacy::WORDS[index].character,
-                        120.,
-                        if g.selected == Some(index) && g.correct {
-                            TEAL
-                        } else {
-                            INK
-                        },
+                        [936., 307., 460., 358.],
+                        word.character,
+                        252.,
+                        Color::srgb_u8(207, 197, 174),
                         k,
                     );
-                    hit(p, r, Action::LiteracySelect(index), k);
+                    let mut previous: Option<Vec2> = None;
+                    for point in &g.trace_points {
+                        let current = Vec2::new(936. + point.x * 460., 307. + point.y * 358.);
+                        if let Some(start) = previous {
+                            let delta: Vec2 = current - start;
+                            let length = delta.length();
+                            if length > 0.1 {
+                                let midpoint = (start + current) * 0.5;
+                                p.spawn((
+                                    area(
+                                        [midpoint.x - length * 0.5, midpoint.y - 6., length, 12.],
+                                        k,
+                                    ),
+                                    BackgroundColor(Color::srgb(0.06, 0.39, 0.36)),
+                                    BorderRadius::all(Val::Percent(50.)),
+                                    Transform::from_rotation(Quat::from_rotation_z(
+                                        delta.y.atan2(delta.x),
+                                    )),
+                                    ZIndex(6),
+                                ));
+                            }
+                        } else {
+                            p.spawn((
+                                area([current.x - 6., current.y - 6., 12., 12.], k),
+                                BackgroundColor(Color::srgb(0.06, 0.39, 0.36)),
+                                BorderRadius::all(Val::Percent(50.)),
+                                ZIndex(6),
+                            ));
+                        }
+                        previous = Some(current);
+                    }
+                    words(p, art, [930., 686., 145., 52.], "重写", 25., INK, k);
+                    hit(p, [930., 686., 145., 52.], Action::LiteracyTraceClear, k);
+                } else {
+                    for (i, index) in g.options().into_iter().enumerate() {
+                        let r = [
+                            900. + (i % 2) as f32 * 275.,
+                            313. + (i / 2) as f32 * 193.,
+                            254.,
+                            177.,
+                        ];
+                        if g.selected == Some(index) {
+                            let color = if g.correct {
+                                TEAL
+                            } else {
+                                Color::srgb(0.72, 0.3, 0.22)
+                            };
+                            p.spawn((
+                                Node {
+                                    border: UiRect::all(Val::Px(3. * k)),
+                                    ..area(r, k)
+                                },
+                                BackgroundColor(if g.correct {
+                                    Color::srgba(0.55, 0.78, 0.30, 0.2)
+                                } else {
+                                    Color::srgba(0.9, 0.5, 0.35, 0.15)
+                                }),
+                                BorderColor(color),
+                                BorderRadius::all(Val::Px(25. * k)),
+                            ));
+                            if g.correct {
+                                p.spawn((
+                                    area([r[0] + r[2] - 52., r[1] + 13., 38., 38.], k),
+                                    BackgroundColor(TEAL),
+                                    BorderRadius::all(Val::Percent(50.)),
+                                ));
+                                words(
+                                    p,
+                                    art,
+                                    [r[0] + r[2] - 52., r[1] + 13., 38., 38.],
+                                    "✓",
+                                    27.,
+                                    Color::WHITE,
+                                    k,
+                                );
+                            }
+                        }
+                        words(
+                            p,
+                            art,
+                            r,
+                            crate::literacy::WORDS[index].character,
+                            120.,
+                            if g.selected == Some(index) && g.correct {
+                                TEAL
+                            } else {
+                                INK
+                            },
+                            k,
+                        );
+                        hit(p, r, Action::LiteracySelect(index), k);
+                    }
                 }
             }
             let feedback = if g.checked {
@@ -838,26 +1485,43 @@ fn literacy_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32
             } else {
                 "不计时，慢慢想也没关系".into()
             };
-            words(
-                p,
-                art,
-                [966., 699., 458., 68.],
-                feedback,
-                28.,
-                if g.checked && !g.correct {
-                    Color::srgb(0.65, 0.3, 0.2)
-                } else {
-                    TEAL
-                },
-                k,
-            );
-            if g.stage == 0 || g.checked {
+            if g.stage == 2 {
+                words(
+                    p,
+                    art,
+                    [1080., 686., 320., 52.],
+                    if g.trace_complete() {
+                        "描摹完成！可以下一步"
+                    } else {
+                        "按住并沿字形拖动"
+                    },
+                    26.,
+                    TEAL,
+                    k,
+                );
+            } else {
+                words(
+                    p,
+                    art,
+                    [966., 699., 458., 68.],
+                    feedback,
+                    28.,
+                    if g.checked && !g.correct {
+                        Color::srgb(0.65, 0.3, 0.2)
+                    } else {
+                        TEAL
+                    },
+                    k,
+                );
+            }
+            if g.stage == 0 || g.checked || (g.stage == 2 && g.trace_complete()) {
                 hit(p, [1215., 779., 280., 90.], Action::LiteracyNext, k);
             } else {
                 p.spawn((
                     area([1215., 779., 280., 90.], k),
                     BackgroundColor(Color::srgba(1., 1., 1., 0.3)),
                 ));
+                hit(p, [1215., 779., 280., 90.], Action::LiteracyNext, k);
             }
         },
     );
@@ -1046,17 +1710,23 @@ fn math_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
             words(
                 p,
                 art,
-                [355., 732., 235., 111.],
+                if g.hinted {
+                    // Keep the long hint inside the speech bubble's leaf-free
+                    // text area instead of running under its right decoration.
+                    [392.5, 732., 160., 111.]
+                } else {
+                    [355., 732., 235., 111.]
+                },
                 if g.solved {
                     "答对啦！\n继续出发吧"
+                } else if g.hinted {
+                    q.hint
                 } else if g.wrong.is_some() {
                     "再想一想，\n你可以的"
-                } else if g.hinted {
-                    "提示在书里，\n慢慢来"
                 } else {
                     "开动脑筋，\n一起数一数"
                 },
-                29.,
+                if g.hinted { 20. } else { 29. },
                 INK,
                 k,
             );
@@ -1068,10 +1738,6 @@ fn math_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
                     area([1250., 786., 340., 106.], k),
                     BackgroundColor(Color::srgba(1., 1., 1., 0.3)),
                 ));
-            }
-            if g.hinted && !g.solved {
-                paper(p, art, [355., 240., 450., 170.], k);
-                words(p, art, [355., 240., 450., 170.], q.hint, 34., TEAL, k);
             }
         },
     );
@@ -1156,99 +1822,6 @@ fn piano_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
         );
     });
 }
-fn moon_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
-    let b = &art.storybook;
-    let g = &s.moon;
-    canvas(commands, &b.moon, w, h, Vec2::new(941., 1672.), |p, k| {
-        words(
-            p,
-            art,
-            [203., 380., 205., 70.],
-            g.score.to_string(),
-            66.,
-            INK,
-            k,
-        );
-        words(
-            p,
-            art,
-            [540., 380., 205., 70.],
-            g.rolls_left.to_string(),
-            66.,
-            INK,
-            k,
-        );
-        hit(p, [20., 20., 110., 100.], Action::Library, k);
-        for (i, value) in g.dice.iter().enumerate() {
-            let r = [
-                282. + (i % 3) as f32 * 142.,
-                678. + (i / 3) as f32 * 142.,
-                110.,
-                116.,
-            ];
-            sample(p, &b.moon_atlas, r, [282., 678., 392., 794.], k);
-            let dots: &[(f32, f32)] = match value {
-                1 => &[(0.5, 0.5)],
-                2 => &[(0.25, 0.25), (0.75, 0.75)],
-                3 => &[(0.25, 0.25), (0.5, 0.5), (0.75, 0.75)],
-                4 => &[(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)],
-                5 => &[
-                    (0.25, 0.25),
-                    (0.75, 0.25),
-                    (0.5, 0.5),
-                    (0.25, 0.75),
-                    (0.75, 0.75),
-                ],
-                _ => &[
-                    (0.25, 0.2),
-                    (0.75, 0.2),
-                    (0.25, 0.5),
-                    (0.75, 0.5),
-                    (0.25, 0.8),
-                    (0.75, 0.8),
-                ],
-            };
-            for (x, y) in dots {
-                p.spawn((
-                    area(
-                        [
-                            r[0] + 13. + x * 78. - 10.,
-                            r[1] + 10. + y * 76. - 10.,
-                            20.,
-                            20.,
-                        ],
-                        k,
-                    ),
-                    BackgroundColor(Color::srgb(0.65, 0.08, 0.05)),
-                    BorderRadius::all(Val::Percent(50.)),
-                ));
-            }
-        }
-        // The feedback scroll stays in front of the porcelain bowl.
-        let message = g
-            .feedback
-            .chars()
-            .collect::<Vec<_>>()
-            .chunks(18)
-            .map(|c| c.iter().collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n");
-        words(p, art, [270., 1100., 400., 80.], message, 22., INK, k);
-        hit(p, [220., 1180., 500., 165.], Action::MoonShake, k);
-        hit(p, [300., 1510., 340., 100.], Action::MoonReset, k);
-        for i in 0..3 {
-            words(
-                p,
-                art,
-                [185. + i as f32 * 285., 1410., 110., 66.],
-                g.collection[i].to_string(),
-                52.,
-                INK,
-                k,
-            );
-        }
-    });
-}
 
 fn actor(p: &mut ChildSpawnerCommands, art: &Art, index: usize, r: [f32; 4], k: f32, flip: bool) {
     // The atlas uses equal square cells with generous transparent gutters.
@@ -1264,57 +1837,424 @@ fn actor(p: &mut ChildSpawnerCommands, art: &Art, index: usize, r: [f32; 4], k: 
         area(r, k),
     ));
 }
+fn platform_phone_landscape(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
+    let g = &s.platform;
+    let sx = w / 960.;
+    let sy = h / 444.;
+    let hud_h = 58. * sy;
+    let stage_top = 68. * sy;
+    let stage_h = (h - stage_top).max(1.);
+    let actor_size = (stage_h * 0.22).clamp(54. * sy, 76. * sy);
+    let crop_h = 1672. / (w / h);
+    let crop_top = (941. - crop_h) * 0.5;
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.24, 0.62, 0.84)),
+        ))
+        .with_children(|root| {
+            let mut background = ImageNode::new(art.mushroom_backdrop.clone());
+            background.image_mode = NodeImageMode::Stretch;
+            background.rect = Some(Rect::new(0., crop_top, 1672., crop_top + crop_h));
+            root.spawn((
+                background,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.),
+                    right: Val::Px(0.),
+                    top: Val::Px(0.),
+                    bottom: Val::Px(0.),
+                    ..default()
+                },
+                ZIndex(-1),
+            ));
+
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(14. * sx),
+                    right: Val::Px(14. * sx),
+                    top: Val::Px(8. * sy),
+                    height: Val::Px(hud_h),
+                    padding: UiRect::horizontal(Val::Px(14. * sx)),
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(10. * sx),
+                    border: UiRect::all(Val::Px(2. * sy)),
+                    ..row()
+                },
+                BackgroundColor(Color::srgba(0.015, 0.24, 0.17, 0.96)),
+                BorderColor(Color::srgb(0.52, 0.78, 0.30)),
+                BorderRadius::all(Val::Px(24. * sy)),
+                ZIndex(5),
+            ))
+            .with_children(|hud| {
+                label(hud, art, "🍄 蘑菇跳跳岛", 24. * sy, Color::WHITE);
+                label(hud, art, "关卡 1", 18. * sy, Color::srgb(1., 0.92, 0.56));
+                label(
+                    hud,
+                    art,
+                    format!("🪙 金币 {}", g.coins),
+                    18. * sy,
+                    Color::WHITE,
+                );
+                label(
+                    hud,
+                    art,
+                    format!("♥ 爱心 {}", g.lives),
+                    18. * sy,
+                    Color::srgb(1., 0.72, 0.72),
+                );
+                phone_hud_action(
+                    hud,
+                    art,
+                    "⟳ 重来",
+                    Action::PlatformReset,
+                    92. * sx,
+                    40. * sy,
+                    Color::srgb(0.22, 0.58, 0.23),
+                    sy,
+                );
+                phone_hud_action(
+                    hud,
+                    art,
+                    "游戏库",
+                    Action::Library,
+                    112. * sx,
+                    40. * sy,
+                    Color::srgb(0.22, 0.58, 0.23),
+                    sy,
+                );
+            });
+
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.),
+                right: Val::Px(0.),
+                top: Val::Px(stage_top),
+                bottom: Val::Px(0.),
+                overflow: Overflow::clip(),
+                ..default()
+            })
+            .with_children(|stage| {
+                for thing in &g.things {
+                    let screen_x = thing.x - g.camera_x();
+                    if !(-0.2..=1.2).contains(&screen_x) {
+                        continue;
+                    }
+                    let (kind, scale) = match thing.kind {
+                        PlatformThingKind::Coin => (1, 0.13),
+                        PlatformThingKind::Walker => (2, 0.19),
+                        PlatformThingKind::Block | PlatformThingKind::MovingPlatform => (3, 0.19),
+                        PlatformThingKind::BounceMushroom => (4, 0.19),
+                    };
+                    let size = stage_h * scale;
+                    let y = stage_h * (0.78 - thing.y * 0.55) - size;
+                    actor(stage, art, kind, [screen_x * w, y, size, size], 1., false);
+                }
+                let bob = if g.walk_timer > 0. {
+                    g.walk_phase.sin().abs() * stage_h * 0.012
+                } else {
+                    0.
+                };
+                let player_left = (g.player_x * w - actor_size * 0.5).clamp(0., w - actor_size);
+                actor(
+                    stage,
+                    art,
+                    0,
+                    [
+                        player_left,
+                        stage_h * (0.78 - g.player_y * 0.55) - actor_size - bob,
+                        actor_size,
+                        actor_size,
+                    ],
+                    1.,
+                    g.walk_direction < 0,
+                );
+                stage.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(0.06 * w),
+                        top: Val::Px(stage_h * 0.34),
+                        width: Val::Px(5. * sx),
+                        height: Val::Px(stage_h * 0.46),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.95, 0.95, 0.84)),
+                ));
+                stage.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(0.06 * w),
+                        top: Val::Px(stage_h * 0.34),
+                        width: Val::Px(42. * sx),
+                        height: Val::Px(25. * sy),
+                        ..default()
+                    },
+                    BackgroundColor(if g.finished {
+                        Color::srgb(1., 0.76, 0.20)
+                    } else {
+                        Color::srgb(0.90, 0.27, 0.25)
+                    }),
+                    BorderRadius::all(Val::Px(4. * sy)),
+                ));
+                if g.failed || g.finished {
+                    let message = if g.finished {
+                        "抵达终点！再来一次"
+                    } else {
+                        "摔倒了，再试一次"
+                    };
+                    phone_positioned_action(
+                        stage,
+                        art,
+                        [
+                            w * 0.5 - 135. * sx,
+                            stage_h * 0.5 - 27. * sy,
+                            270. * sx,
+                            54. * sy,
+                        ],
+                        message,
+                        Action::PlatformReset,
+                        Color::srgb(0.05, 0.27, 0.19),
+                        sy,
+                    );
+                }
+            });
+
+            let (left, right) = (20. * sx, 20. * sx);
+            let (bottom, gap) = (16. * sy, 16. * sx);
+            let control_y = h - bottom - 64. * sy;
+            // Place the two movement controls as a compact left cluster and the
+            // jump control in the opposite corner, matching the approved phone frame.
+            for (x, action, text) in [
+                (left, Action::PlatformLeft, "←"),
+                (left + 64. * sx + gap, Action::PlatformRight, "→"),
+            ] {
+                phone_positioned_action(
+                    root,
+                    art,
+                    [x, control_y, 64. * sx, 64. * sy],
+                    text,
+                    action,
+                    Color::srgb(0.12, 0.49, 0.22),
+                    sy,
+                );
+            }
+            phone_positioned_action(
+                root,
+                art,
+                [
+                    w - right - 108. * sx,
+                    h - bottom - 72. * sy,
+                    108. * sx,
+                    72. * sy,
+                ],
+                "跳跃",
+                Action::PlatformJump,
+                Color::srgb(0.94, 0.51, 0.08),
+                sy,
+            );
+        });
+}
+
+fn phone_hud_action(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    text: &str,
+    action: Action,
+    width: f32,
+    height: f32,
+    fill: Color,
+    text_scale: f32,
+) {
+    parent
+        .spawn((
+            Button,
+            WorldInputBlocker,
+            action,
+            Node {
+                width: Val::Px(width),
+                height: Val::Px(height),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(Val::Px(2. * text_scale)),
+                ..default()
+            },
+            BackgroundColor(fill),
+            BorderColor(Color::WHITE),
+            BorderRadius::all(Val::Px(height * 0.30)),
+        ))
+        .with_children(|button| {
+            button.spawn((
+                Text::new(text),
+                TextFont {
+                    font: art.font.clone(),
+                    font_size: 15. * text_scale,
+                    ..default()
+                },
+                TextColor(Color::WHITE),
+                TextLayout::new_with_justify(JustifyText::Center),
+            ));
+        });
+}
+
+fn phone_positioned_action(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    rect: [f32; 4],
+    text: &str,
+    action: Action,
+    fill: Color,
+    text_scale: f32,
+) {
+    parent
+        .spawn((
+            Button,
+            WorldInputBlocker,
+            action,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(rect[0]),
+                top: Val::Px(rect[1]),
+                width: Val::Px(rect[2]),
+                height: Val::Px(rect[3]),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(Val::Px(2. * text_scale)),
+                ..default()
+            },
+            BackgroundColor(fill),
+            BorderColor(Color::WHITE),
+            BorderRadius::all(Val::Px(rect[3] * 0.30)),
+            ZIndex(8),
+        ))
+        .with_children(|button| {
+            button.spawn((
+                Text::new(text),
+                TextFont {
+                    font: art.font.clone(),
+                    font_size: if text == "←" || text == "→" {
+                        32. * text_scale
+                    } else {
+                        18. * text_scale
+                    },
+                    ..default()
+                },
+                TextColor(Color::WHITE),
+                TextLayout::new_with_justify(JustifyText::Center),
+            ));
+        });
+}
+
 fn platform_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
+    if w > h * 2.0 && h < 650. {
+        platform_phone_landscape(commands, s, art, w, h);
+        return;
+    }
     let g = &s.platform;
     canvas(
         commands,
-        &art.storybook.platform,
+        &art.mushroom_backdrop,
         w,
         h,
         Vec2::new(1672., 941.),
         |p, k| {
+            p.spawn((
+                area([34., 28., 410., 78.], k),
+                BackgroundColor(Color::srgba(1., 0.97, 0.87, 0.88)),
+                BorderRadius::all(Val::Px(22. * k)),
+                ZIndex(2),
+            ));
+            words(p, art, [48., 31., 380., 70.], "蘑菇跳跳岛", 42., INK, k);
+            p.spawn((
+                area([490., 30., 650., 74.], k),
+                BackgroundColor(Color::srgba(1., 0.97, 0.87, 0.90)),
+                BorderRadius::all(Val::Px(20. * k)),
+                ZIndex(2),
+            ));
             words(
                 p,
                 art,
-                [550., 60., 615., 75.],
+                [500., 32., 630., 70.],
                 format!(
-                    "路程 {}m · 金币 {} · 爱心 {}",
+                    "{}  ·  {}m  ·  金币 {}  ·  ♥ {}",
+                    match (g.distance / 100.) as u8 {
+                        0 => "固定跳台",
+                        1 => "蘑菇弹跳链",
+                        _ => "移动落点",
+                    },
                     g.distance.min(300.).round(),
                     g.coins,
                     g.lives
                 ),
-                38.,
+                27.,
                 INK,
                 k,
             );
-            words(p, art, [640., 788., 540., 75.], &g.feedback, 30., INK, k);
-            hit(p, [1275., 55., 172., 75.], Action::PlatformReset, k);
-            hit(p, [1460., 55., 194., 75.], Action::Library, k);
+            book_key(
+                p,
+                art,
+                [1195., 37., 170., 66.],
+                "重来",
+                Action::PlatformReset,
+                k,
+            );
+            book_key(
+                p,
+                art,
+                [1380., 37., 245., 66.],
+                "游戏库",
+                Action::Library,
+                k,
+            );
             p.spawn(Node {
                 overflow: Overflow::clip(),
-                ..area([105., 205., 1490., 500.], k)
+                ..area([92., 345., 1488., 515.], k)
             })
             .with_children(|stage| {
                 for thing in &g.things {
                     let idx = match thing.kind {
                         PlatformThingKind::Coin => 1,
                         PlatformThingKind::Walker => 2,
-                        PlatformThingKind::Block => 3,
+                        PlatformThingKind::Block | PlatformThingKind::MovingPlatform => 3,
+                        PlatformThingKind::BounceMushroom => 4,
                     };
-                    let size = if idx == 1 { 60. } else { 86. };
-                    actor(
-                        stage,
-                        art,
-                        idx,
-                        [
-                            (thing.x - g.camera_x()) * 1490.,
-                            396. - thing.y * 300. - size,
-                            size,
-                            size,
-                        ],
-                        k,
-                        false,
-                    );
+                    let size = if idx == 1 {
+                        60.
+                    } else if thing.kind == PlatformThingKind::MovingPlatform {
+                        126.
+                    } else {
+                        86.
+                    };
+                    let sx = (thing.x - g.camera_x()) * 1490.;
+                    let sy = 396. - thing.y * 300. - size;
+                    if thing.kind == PlatformThingKind::BounceMushroom {
+                        stage.spawn((
+                            area([sx + 24., sy + 42., 40., 38.], k),
+                            BackgroundColor(Color::srgb(0.94, 0.79, 0.57)),
+                            BorderRadius::all(Val::Px(11. * k)),
+                        ));
+                        stage.spawn((
+                            area([sx + 7., sy + 12., 74., 46.], k),
+                            BackgroundColor(Color::srgb(0.82, 0.19, 0.18)),
+                            BorderRadius::all(Val::Percent(50.)),
+                        ));
+                        for (dx, dy) in [(24., 24.), (48., 19.), (60., 37.)] {
+                            stage.spawn((
+                                area([sx + dx, sy + dy, 9., 9.], k),
+                                BackgroundColor(Color::srgb(1., 0.91, 0.74)),
+                                BorderRadius::all(Val::Percent(50.)),
+                            ));
+                        }
+                    } else {
+                        actor(stage, art, idx, [sx, sy, size, size], k, false);
+                    }
                 }
                 let bob = if g.walk_timer > 0. {
                     g.walk_phase.sin().abs() * 4.
@@ -1326,7 +2266,7 @@ fn platform_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32
                     art,
                     0,
                     [
-                        g.player_x * 1490. - 10.,
+                        g.player_x * 1488. - 10.,
                         396. - g.player_y * 300. - 110. - bob,
                         110.,
                         110.,
@@ -1335,11 +2275,11 @@ fn platform_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32
                     g.walk_direction < 0,
                 );
                 stage.spawn((
-                    area([1415., 208., 6., 190.], k),
+                    area([1410., 210., 7., 190.], k),
                     BackgroundColor(Color::srgb(0.5, 0.3, 0.15)),
                 ));
                 stage.spawn((
-                    area([1420., 208., 55., 40.], k),
+                    area([1416., 212., 58., 42.], k),
                     BackgroundColor(Color::srgb(0.84, 0.3, 0.2)),
                     BorderRadius::all(Val::Px(5. * k)),
                 ));
@@ -1358,9 +2298,37 @@ fn platform_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32
                     );
                 }
             });
-            hit(p, [255., 767., 135., 120.], Action::PlatformLeft, k);
-            hit(p, [403., 767., 135., 120.], Action::PlatformRight, k);
-            hit(p, [1295., 767., 320., 120.], Action::PlatformJump, k);
+            book_key(
+                p,
+                art,
+                [55., 805., 140., 100.],
+                "←",
+                Action::PlatformLeft,
+                k,
+            );
+            book_key(
+                p,
+                art,
+                [210., 805., 140., 100.],
+                "→",
+                Action::PlatformRight,
+                k,
+            );
+            p.spawn((
+                area([440., 817., 760., 78.], k),
+                BackgroundColor(Color::srgba(1., 0.97, 0.87, 0.91)),
+                BorderRadius::all(Val::Px(20. * k)),
+                ZIndex(2),
+            ));
+            words(p, art, [455., 820., 730., 72.], &g.feedback, 26., INK, k);
+            book_key(
+                p,
+                art,
+                [1320., 790., 290., 120.],
+                "跳跃",
+                Action::PlatformJump,
+                k,
+            );
         },
     );
 }
@@ -1479,52 +2447,6 @@ fn assault_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32)
             hit(p, [372., 790., 88., 100.], Action::AssaultJump, k);
             hit(p, [463., 790., 126., 100.], Action::AssaultRight, k);
             hit(p, [1245., 785., 350., 108.], Action::AssaultFire, k);
-        },
-    );
-}
-fn breakout_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
-    canvas(
-        commands,
-        &art.storybook.breakout,
-        w,
-        h,
-        Vec2::new(1672., 941.),
-        |p, k| {
-            words(
-                p,
-                art,
-                [590., 40., 500., 70.],
-                format!(
-                    "第{}关 · 得分{} · 爱心{}",
-                    s.breakout.stage, s.breakout.score, s.breakout.lives
-                ),
-                36.,
-                INK,
-                k,
-            );
-            hit(p, [1240., 30., 175., 72.], Action::BreakoutReset, k);
-            hit(p, [1435., 30., 195., 72.], Action::Library, k);
-            words(
-                p,
-                art,
-                [440., 745., 790., 60.],
-                if s.breakout.won {
-                    "全部通关啦！"
-                } else if s.breakout.over {
-                    "爱心用完了，点重来再试一次"
-                } else if s.breakout.paused {
-                    "已暂停，点暂停按钮继续"
-                } else {
-                    "左右拖动挡板，接住小球"
-                },
-                32.,
-                INK,
-                k,
-            );
-            breakout::storybook_board(p, s, art, k);
-            hit(p, [425., 825., 252., 83.], Action::BreakoutLaunch, k);
-            hit(p, [713., 825., 247., 83.], Action::BreakoutToggle, k);
-            hit(p, [997., 825., 247., 83.], Action::BreakoutReset, k);
         },
     );
 }
@@ -1738,6 +2660,10 @@ fn elements_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32
     );
 }
 fn restaurant_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
+    if h > w {
+        restaurant_portrait_book(commands, s, art, w, h);
+        return;
+    }
     let design = Vec2::new(1672., 941.);
     let k = (w / design.x).min(h / design.y);
     commands
@@ -1773,15 +2699,49 @@ fn restaurant_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f
                     p.spawn((WorldInputBlocker, area(r, k)));
                 }
                 let (built, kinds) = s.work.creative_progress();
-                words(
-                    p,
-                    art,
-                    [580., 28., 520., 65.],
-                    format!("搭建 {built}/10 块 · 材料 {kinds}/3 种"),
-                    34.,
-                    INK,
-                    k,
-                );
+                let (_, route) = restaurant_route_status(&s.work);
+                let service = &s.restaurant_service;
+                let top_status = if service.has_run {
+                    format!(
+                        "客人 {}/4 · 排队 {} · {}",
+                        service.served,
+                        service.queue,
+                        service.bottleneck_label()
+                    )
+                } else {
+                    format!("家具 {built}/10 · 材料 {kinds}/3 · {route}")
+                };
+                words(p, art, [370., 28., 820., 65.], top_status, 22., INK, k);
+                restaurant_floor_plan(p, art, s, 385., 184., 902., 532., k);
+                if service.has_run {
+                    paper(p, art, [632., 118., 463., 50.], k);
+                    words(
+                        p,
+                        art,
+                        [640., 120., 445., 46.],
+                        service.status(),
+                        18.,
+                        INK,
+                        k,
+                    );
+                    // The service route doubles as a live operations strip: guests move
+                    // from the entrance toward the kitchen while the queue advances.
+                    p.spawn((
+                        area([660., 171., 400., 5.], k),
+                        BackgroundColor(Color::srgb(0.68, 0.60, 0.47)),
+                        BorderRadius::all(Val::Px(3. * k)),
+                    ));
+                    for guest in 0..4 {
+                        if let Some(progress) = service.guest_progress.get(guest) {
+                            let x = 652. + progress.clamp(0., 1.) * 392.;
+                            p.spawn((
+                                area([x, 159., 28., 28.], k),
+                                BackgroundColor(Color::srgb(0.96, 0.70, 0.29)),
+                                BorderRadius::all(Val::Percent(50.)),
+                            ));
+                        }
+                    }
+                }
                 hit(p, [1240., 23., 185., 70.], Action::RestaurantCheck, k);
                 hit(p, [1440., 23., 195., 70.], Action::Library, k);
                 for (i, a) in [
@@ -1820,10 +2780,17 @@ fn restaurant_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f
                     if m == s.material {
                         outline(p, r, k);
                     }
-                    if i == 5 {
-                        paper(p, art, [1500., 690., 112., 38.], k);
-                        words(p, art, [1500., 690., 112., 38.], "水晶", 28., INK, k);
-                    }
+                    let labels = ["餐桌", "厨房台", "隔断", "取餐柜", "绿植", "水槽"];
+                    paper(p, art, [r[0] + 5., r[1] + 111., r[2] - 10., 28.], k);
+                    words(
+                        p,
+                        art,
+                        [r[0] + 5., r[1] + 111., r[2] - 10., 28.],
+                        labels[i],
+                        20.,
+                        INK,
+                        k,
+                    );
                 }
                 hit(p, [355., 810., 230., 80.], Action::Rotate, k);
                 hit(p, [605., 810., 225., 80.], Action::ZoomIn, k);
@@ -1833,17 +2800,766 @@ fn restaurant_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f
                     || s.message.contains("撤销")
                     || s.message.contains("布置")
                 {
-                    book_key(
-                        p,
-                        art,
-                        [430., 710., 800., 65.],
-                        &s.message,
-                        Action::Build,
-                        k,
-                    );
+                    let feedback = [430., 726., 800., 48.];
+                    paper(p, art, feedback, k);
+                    words(p, art, feedback, &s.message, 18., INK, k);
+                    hit(p, feedback, Action::Build, k);
                 }
             });
         });
+}
+
+fn restaurant_portrait_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
+    let header_h = 52.;
+    let tray_h = (h * 0.22).clamp(144., 190.);
+    let material_button_h = if tray_h < 170. { 29. } else { 34. };
+    let material_icon_side = if tray_h < 170. { 16. } else { 21. };
+    let stage_top = header_h + 5.;
+    let stage_h = (h - stage_top - tray_h - 10.).max(110.);
+    // Rotate the isometric island as a single camera layer. The map, furniture,
+    // guest sprites, and touch targets share the same transform, so all 99 cells
+    // remain visible and interactive in portrait instead of shrinking a 16:9 page.
+    let k = ((w - 16.).max(1.) / 532.).min(stage_h / 902.).max(0.01);
+    let layer_w = 902. * k;
+    let layer_h = 532. * k;
+    let service = &s.restaurant_service;
+    let (built, kinds) = s.work.creative_progress();
+    let (_, route) = restaurant_route_status(&s.work);
+    let status = if service.has_run {
+        format!(
+            "客人 {}/4 · 排队 {} · {}",
+            service.served,
+            service.queue,
+            service.bottleneck_label()
+        )
+    } else {
+        format!("家具 {built}/10 · 材料 {kinds}/3 · {route}")
+    };
+    let warm = Color::srgb(0.96, 0.83, 0.64);
+    let ink = Color::srgb(0.27, 0.17, 0.10);
+    let button = |parent: &mut ChildSpawnerCommands,
+                  text: &str,
+                  action: Action,
+                  width: f32,
+                  height: f32,
+                  selected: bool| {
+        let fill = if selected {
+            Color::srgb(0.39, 0.61, 0.25)
+        } else {
+            warm
+        };
+        parent
+            .spawn((
+                Button,
+                ButtonTone(fill),
+                action,
+                Node {
+                    width: Val::Px(width),
+                    height: Val::Px(height),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border: UiRect::all(Val::Px(1.5)),
+                    ..default()
+                },
+                BackgroundColor(fill),
+                BorderColor(if selected {
+                    Color::srgb(0.94, 0.77, 0.31)
+                } else {
+                    Color::srgb(0.72, 0.48, 0.27)
+                }),
+                BorderRadius::all(Val::Px(9.)),
+            ))
+            .with_children(|body| label(body, art, text, if width < 70. { 11. } else { 13. }, ink));
+    };
+
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.45, 0.73, 0.82)),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(8.),
+                    right: Val::Px(8.),
+                    top: Val::Px(5.),
+                    height: Val::Px(header_h - 5.),
+                    padding: UiRect::horizontal(Val::Px(8.)),
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(6.),
+                    ..row()
+                },
+                BackgroundColor(warm),
+                BorderColor(Color::srgb(0.72, 0.48, 0.27)),
+                BorderRadius::all(Val::Px(12.)),
+                ZIndex(4),
+            ))
+            .with_children(|head| {
+                head.spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.,
+                    min_width: Val::Px(0.),
+                    ..default()
+                })
+                .with_children(|title| {
+                    label(title, art, "小小动物餐厅", 15., ink);
+                    label(title, art, status, 10., ink);
+                    if !s.message.is_empty() {
+                        label(title, art, &s.message, 9., ink);
+                    }
+                });
+                button(head, "检查", Action::RestaurantCheck, 48., 34., false);
+                button(head, "游戏库", Action::Library, 54., 34., false);
+            });
+
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px((w - layer_w) * 0.5),
+                    top: Val::Px(stage_top + (stage_h - layer_h) * 0.5),
+                    width: Val::Px(layer_w),
+                    height: Val::Px(layer_h),
+                    flex_shrink: 0.,
+                    overflow: Overflow::visible(),
+                    ..default()
+                },
+                Transform::from_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                ZIndex(1),
+            ))
+            .with_children(|scene| restaurant_floor_plan(scene, art, s, 0., 0., 902., 532., k));
+
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(6.),
+                    right: Val::Px(6.),
+                    bottom: Val::Px(5.),
+                    height: Val::Px(tray_h),
+                    padding: UiRect::all(Val::Px(6.)),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    row_gap: Val::Px(4.),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.99, 0.91, 0.76, 0.97)),
+                BorderColor(Color::srgb(0.72, 0.48, 0.27)),
+                BorderRadius::all(Val::Px(13.)),
+                ZIndex(4),
+            ))
+            .with_children(|tray| {
+                tray.spawn(Node {
+                    width: Val::Percent(100.),
+                    justify_content: JustifyContent::SpaceBetween,
+                    column_gap: Val::Px(4.),
+                    ..row()
+                })
+                .with_children(|tools| {
+                    for (text, action, selected) in [
+                        ("搭建", Action::Build, !s.erase),
+                        ("拆除", Action::Erase, s.erase),
+                        ("撤销", Action::Undo, false),
+                        ("重置", Action::RestaurantReset, false),
+                    ] {
+                        button(
+                            tools,
+                            text,
+                            action,
+                            ((w - 34.) / 4.).max(38.),
+                            32.,
+                            selected,
+                        );
+                    }
+                });
+                let material_defs = [
+                    (Material::Wood, "木头", Rect::new(1377., 268., 1463., 353.)),
+                    (Material::Stone, "石头", Rect::new(1519., 268., 1605., 353.)),
+                    (Material::Glass, "玻璃", Rect::new(1377., 430., 1463., 515.)),
+                    (Material::Brick, "砖块", Rect::new(1519., 430., 1605., 515.)),
+                    (Material::Grass, "草地", Rect::new(1377., 592., 1463., 677.)),
+                    (
+                        Material::Crystal,
+                        "水槽",
+                        Rect::new(1519., 592., 1605., 677.),
+                    ),
+                ];
+                for row_index in 0..2 {
+                    tray.spawn(Node {
+                        width: Val::Percent(100.),
+                        justify_content: JustifyContent::SpaceBetween,
+                        column_gap: Val::Px(4.),
+                        ..row()
+                    })
+                    .with_children(|material_row| {
+                        for (material, name, icon_rect) in
+                            material_defs.iter().copied().skip(row_index * 3).take(3)
+                        {
+                            let selected = s.material == material;
+                            let fill = if selected {
+                                Color::srgb(0.39, 0.61, 0.25)
+                            } else {
+                                warm
+                            };
+                            material_row
+                                .spawn((
+                                    Button,
+                                    ButtonTone(fill),
+                                    Action::Material(material),
+                                    Node {
+                                        width: Val::Px(((w - 34.) / 3.).max(48.)),
+                                        height: Val::Px(material_button_h),
+                                        flex_shrink: 0.,
+                                        align_items: AlignItems::Center,
+                                        justify_content: JustifyContent::Center,
+                                        column_gap: Val::Px(3.),
+                                        border: UiRect::all(Val::Px(1.5)),
+                                        ..row()
+                                    },
+                                    BackgroundColor(fill),
+                                    BorderColor(if selected {
+                                        Color::srgb(0.94, 0.77, 0.31)
+                                    } else {
+                                        Color::srgb(0.72, 0.48, 0.27)
+                                    }),
+                                    BorderRadius::all(Val::Px(9.)),
+                                ))
+                                .with_children(|card| {
+                                    card.spawn((
+                                        Node {
+                                            width: Val::Px(material_icon_side),
+                                            height: Val::Px(material_icon_side),
+                                            ..default()
+                                        },
+                                        ImageNode {
+                                            rect: Some(icon_rect),
+                                            image_mode: NodeImageMode::Stretch,
+                                            ..ImageNode::new(art.storybook.restaurant.clone())
+                                        },
+                                    ));
+                                    label(
+                                        card,
+                                        art,
+                                        name,
+                                        if material_button_h < 32. { 9. } else { 11. },
+                                        ink,
+                                    );
+                                });
+                        }
+                    });
+                }
+                tray.spawn(Node {
+                    width: Val::Percent(100.),
+                    justify_content: JustifyContent::SpaceBetween,
+                    column_gap: Val::Px(4.),
+                    ..row()
+                })
+                .with_children(|view| {
+                    button(
+                        view,
+                        "旋转",
+                        Action::Rotate,
+                        ((w - 34.) / 3.).max(48.),
+                        30.,
+                        false,
+                    );
+                    button(
+                        view,
+                        "拉近",
+                        Action::ZoomIn,
+                        ((w - 34.) / 3.).max(48.),
+                        30.,
+                        false,
+                    );
+                    button(
+                        view,
+                        "拉远",
+                        Action::ZoomOut,
+                        ((w - 34.) / 3.).max(48.),
+                        30.,
+                        false,
+                    );
+                });
+            });
+        });
+}
+
+fn restaurant_floor_plan(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    s: &Session,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    k: f32,
+) {
+    let cols = 11;
+    let rows = 9;
+    p.spawn((
+        ImageNode::new(art.storybook.restaurant_island.clone()),
+        area([x, y, width, height], k),
+        ZIndex(1),
+    ));
+    // The confirmed concept has a cozy greenhouse café at the far edge of the
+    // island. Keep it behind all editable furniture and tile hit targets.
+    p.spawn((
+        ImageNode::new(art.storybook.restaurant_cafe.clone()),
+        area(
+            [
+                x + width * 0.20,
+                y + height * 0.02,
+                width * 0.66,
+                height * 0.52,
+            ],
+            k,
+        ),
+        ZIndex(2),
+    ));
+    let project = |gx: i32, gz: i32| {
+        (
+            x + width * 0.5 + (gx - gz) as f32 * (width * 0.0387),
+            y + height * 0.46 + (gx + gz) as f32 * (height * 0.0339),
+        )
+    };
+    let mut cells: Vec<_> = (-4..rows - 4)
+        .flat_map(|gz| (-5..cols - 5).map(move |gx| (gx, gz)))
+        .collect();
+    // Draw raised props from the far edge toward the camera so nearer tables
+    // and guests naturally overlap the rows behind them.
+    cells.sort_by_key(|(gx, gz)| gx + gz);
+    for (gx, gz) in cells {
+        let (cx, cy) = project(gx, gz);
+        if gz == 0 {
+            // A warm stone service path connects both terminals and follows
+            // the same isometric diamond as the island's editable cells.
+            p.spawn((
+                ImageNode::new(art.storybook.restaurant_path.clone()),
+                area([cx - 31., cy - 20., 62., 40.], k),
+                ZIndex(3),
+            ));
+        }
+        let is_entry = (gx, gz) == (-5, 0);
+        let is_kitchen = (gx, gz) == (5, 0);
+        if is_entry || is_kitchen {
+            words(
+                p,
+                art,
+                [cx - 29., cy - 12., 58., 24.],
+                if is_entry { "入口" } else { "厨房" },
+                16.,
+                INK,
+                k,
+            );
+        } else if let Some(block) = s
+            .work
+            .world
+            .blocks
+            .iter()
+            .find(|block| block.pos[1] > 0 && block.pos[0] == gx && block.pos[2] == gz)
+        {
+            if block.material == Material::Wood {
+                p.spawn((
+                    ImageNode::new(art.storybook.restaurant_table.clone()),
+                    area([cx - 60., cy - 68., 120., 90.], k),
+                    ZIndex(6),
+                ));
+            } else {
+                restaurant_furniture(p, block.material, [cx - 38., cy - 42., 76., 60.], k);
+            }
+        }
+        // The isometric cells are about 70×40 design units. A 44×30 hit target
+        // covers more of each tile while leaving the neighboring cell centers
+        // unambiguous for touch input.
+        hit(
+            p,
+            [cx - 22., cy - 15., 44., 30.],
+            Action::RestaurantTile(gx, gz),
+            k,
+        );
+    }
+    for (index, (gx, gz)) in s.restaurant_service.guest_cells().iter().enumerate() {
+        let gx = gx.round().clamp(-5., 5.) as i32;
+        let gz = gz.round().clamp(-4., 4.) as i32;
+        let (cx, cy) = project(gx, gz);
+        let species = (s.restaurant_service.served as usize + index) % 4;
+        let sx = (species % 2) as f32 * 627.;
+        let sy = (species / 2) as f32 * 627.;
+        p.spawn((
+            ImageNode {
+                rect: Some(Rect::new(sx, sy, sx + 627., sy + 627.)),
+                ..ImageNode::new(art.storybook.restaurant_guests.clone())
+            },
+            area([cx - 25., cy - 50., 50., 54.], k),
+            ZIndex(5),
+        ));
+    }
+}
+
+fn restaurant_furniture(p: &mut ChildSpawnerCommands, material: Material, r: [f32; 4], k: f32) {
+    let [x, y, w, h] = r;
+    let tile = |left: f32, top: f32, width: f32, height: f32| {
+        area([x + left * w, y + top * h, width * w, height * h], k)
+    };
+    let rounded = Val::Px(4. * k);
+    match material {
+        Material::Wood => {
+            // A walnut table with four brick-red upholstered chairs.
+            for (cx, cy) in [(0.15, 0.18), (0.72, 0.18), (0.15, 0.66), (0.72, 0.66)] {
+                p.spawn((
+                    tile(cx, cy, 0.14, 0.20),
+                    BackgroundColor(Color::srgb(0.66, 0.28, 0.22)),
+                    BorderRadius::all(rounded),
+                    ZIndex(4),
+                ));
+            }
+            p.spawn((
+                tile(0.30, 0.22, 0.40, 0.60),
+                BackgroundColor(Color::srgb(0.51, 0.31, 0.17)),
+                BorderColor(Color::srgb(0.78, 0.57, 0.34)),
+                BorderRadius::all(rounded),
+                ZIndex(5),
+            ));
+            p.spawn((
+                tile(0.36, 0.30, 0.28, 0.44),
+                BackgroundColor(Color::srgb(0.77, 0.58, 0.35)),
+                BorderRadius::all(Val::Px(2. * k)),
+                ZIndex(6),
+            ));
+        }
+        Material::Stone => {
+            p.spawn((
+                tile(0.12, 0.22, 0.76, 0.58),
+                BackgroundColor(Color::srgb(0.55, 0.57, 0.54)),
+                BorderColor(Color::srgb(0.80, 0.78, 0.68)),
+                BorderRadius::all(rounded),
+                ZIndex(5),
+            ));
+            for cx in [0.28, 0.58] {
+                p.spawn((
+                    tile(cx, 0.34, 0.18, 0.30),
+                    BackgroundColor(Color::srgb(0.30, 0.35, 0.34)),
+                    BorderColor(Color::srgb(0.88, 0.77, 0.56)),
+                    BorderRadius::all(Val::Percent(50.)),
+                    ZIndex(6),
+                ));
+            }
+        }
+        Material::Glass => {
+            p.spawn((
+                tile(0.46, 0.08, 0.10, 0.84),
+                BackgroundColor(Color::srgba(0.53, 0.80, 0.84, 0.82)),
+                BorderColor(Color::srgb(0.86, 0.96, 0.94)),
+                ZIndex(5),
+            ));
+            for cy in [0.18, 0.48, 0.78] {
+                p.spawn((
+                    tile(0.42, cy, 0.18, 0.04),
+                    BackgroundColor(Color::srgb(0.94, 0.98, 0.93)),
+                    ZIndex(6),
+                ));
+            }
+        }
+        Material::Brick => {
+            p.spawn((
+                tile(0.18, 0.14, 0.64, 0.72),
+                BackgroundColor(Color::srgb(0.65, 0.30, 0.23)),
+                BorderColor(Color::srgb(0.84, 0.58, 0.43)),
+                BorderRadius::all(rounded),
+                ZIndex(5),
+            ));
+            for cy in [0.36, 0.60] {
+                p.spawn((
+                    tile(0.24, cy, 0.52, 0.035),
+                    BackgroundColor(Color::srgb(0.93, 0.73, 0.57)),
+                    ZIndex(6),
+                ));
+            }
+        }
+        Material::Grass | Material::Leaf => {
+            p.spawn((
+                tile(0.31, 0.57, 0.38, 0.26),
+                BackgroundColor(Color::srgb(0.63, 0.35, 0.23)),
+                BorderRadius::all(Val::Px(3. * k)),
+                ZIndex(4),
+            ));
+            for (cx, cy, size, green) in [
+                (0.25, 0.25, 0.36, Color::srgb(0.25, 0.52, 0.31)),
+                (0.42, 0.15, 0.38, Color::srgb(0.39, 0.66, 0.37)),
+                (0.48, 0.34, 0.35, Color::srgb(0.19, 0.43, 0.28)),
+            ] {
+                p.spawn((
+                    tile(cx, cy, size, 0.42),
+                    BackgroundColor(green),
+                    BorderRadius::all(Val::Percent(50.)),
+                    ZIndex(5),
+                ));
+            }
+        }
+        Material::Crystal => {
+            p.spawn((
+                tile(0.14, 0.18, 0.72, 0.66),
+                BackgroundColor(Color::srgb(0.41, 0.69, 0.72)),
+                BorderColor(Color::srgb(0.75, 0.90, 0.86)),
+                BorderRadius::all(rounded),
+                ZIndex(5),
+            ));
+            p.spawn((
+                tile(0.25, 0.28, 0.50, 0.46),
+                BackgroundColor(Color::srgb(0.77, 0.89, 0.82)),
+                BorderRadius::all(Val::Px(8. * k)),
+                ZIndex(6),
+            ));
+            p.spawn((
+                tile(0.57, 0.20, 0.08, 0.20),
+                BackgroundColor(Color::srgb(0.87, 0.91, 0.84)),
+                BorderRadius::all(Val::Px(4. * k)),
+                ZIndex(7),
+            ));
+        }
+        Material::Sand | Material::Snow | Material::Lamp => {
+            p.spawn((
+                tile(0.22, 0.18, 0.56, 0.64),
+                BackgroundColor(Color::srgb(0.86, 0.70, 0.46)),
+                BorderColor(Color::srgb(0.98, 0.87, 0.65)),
+                BorderRadius::all(rounded),
+                ZIndex(5),
+            ));
+        }
+    }
+}
+
+pub(super) fn restaurant_route_status(work: &Work) -> (bool, String) {
+    use std::collections::{BTreeSet, VecDeque};
+    let occupied: BTreeSet<(i32, i32)> = work
+        .world
+        .blocks
+        .iter()
+        .filter(|block| block.pos[1] > 0)
+        .map(|block| (block.pos[0], block.pos[2]))
+        .collect();
+    let start = (-5, 0);
+    let kitchen = (5, 0);
+    let mut queue = VecDeque::from([start]);
+    let mut seen = BTreeSet::from([start]);
+    let directions = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    while let Some((x, z)) = queue.pop_front() {
+        if (x, z) == kitchen {
+            return (true, "通道畅通：入口到厨房可达".into());
+        }
+        for (dx, dz) in directions {
+            let next = (x + dx, z + dz);
+            if (-5..=5).contains(&next.0)
+                && (-4..=4).contains(&next.1)
+                && !occupied.contains(&next)
+                && seen.insert(next)
+            {
+                queue.push_back(next);
+            }
+        }
+    }
+    let pinch = seen
+        .iter()
+        .flat_map(|&(x, z)| directions.iter().map(move |&(dx, dz)| (x + dx, z + dz)))
+        .find(|&(x, z)| occupied.contains(&(x, z)));
+    let message = pinch.map_or_else(
+        || "通道不通：请给入口和厨房之间留出空格".to_string(),
+        |(x, z)| format!("通道堵在 ({x},{z})：移动这件家具，让员工通过"),
+    );
+    (false, message)
+}
+
+pub(super) fn restaurant_path(work: &Work) -> Option<Vec<(i32, i32)>> {
+    use std::collections::{BTreeSet, VecDeque};
+    let occupied: BTreeSet<(i32, i32)> = work
+        .world
+        .blocks
+        .iter()
+        .filter(|block| block.pos[1] > 0)
+        .map(|block| (block.pos[0], block.pos[2]))
+        .collect();
+    let start = (-5, 0);
+    let kitchen = (5, 0);
+    let directions = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+    let mut queue = VecDeque::from([start]);
+    let mut previous = std::collections::BTreeMap::from([(start, start)]);
+    while let Some((x, z)) = queue.pop_front() {
+        if (x, z) == kitchen {
+            let mut path = vec![kitchen];
+            let mut at = kitchen;
+            while at != start {
+                at = *previous.get(&at)?;
+                path.push(at);
+            }
+            path.reverse();
+            return Some(path);
+        }
+        for (dx, dz) in directions {
+            let next = (x + dx, z + dz);
+            if (-5..=5).contains(&next.0)
+                && (-4..=4).contains(&next.1)
+                && !occupied.contains(&next)
+                && !previous.contains_key(&next)
+            {
+                previous.insert(next, (x, z));
+                queue.push_back(next);
+            }
+        }
+    }
+    None
+}
+
+pub(super) struct RestaurantService {
+    pub(super) has_run: bool,
+    pub(super) open: bool,
+    pub(super) served: u8,
+    pub(super) queue: u8,
+    arrival_clock: f32,
+    pub(super) guest_progress: Vec<f32>,
+    path: Vec<(i32, i32)>,
+    pub(super) bottleneck: Option<(i32, i32)>,
+}
+
+impl Default for RestaurantService {
+    fn default() -> Self {
+        Self {
+            has_run: false,
+            open: false,
+            served: 0,
+            queue: 0,
+            arrival_clock: 0.,
+            guest_progress: Vec::new(),
+            path: Vec::new(),
+            bottleneck: None,
+        }
+    }
+}
+
+impl RestaurantService {
+    pub(super) fn start(&mut self, work: &Work) -> bool {
+        let Some(path) = restaurant_path(work) else {
+            return false;
+        };
+        let occupied: std::collections::BTreeSet<(i32, i32)> = work
+            .world
+            .blocks
+            .iter()
+            .filter(|block| block.pos[1] > 0)
+            .map(|block| (block.pos[0], block.pos[2]))
+            .collect();
+        let directions = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        let pinch = path
+            .iter()
+            .skip(1)
+            .take(path.len().saturating_sub(2))
+            .copied()
+            .map(|point @ (x, z)| {
+                (
+                    point,
+                    directions
+                        .iter()
+                        .filter(|&&(dx, dz)| {
+                            let p = (x + dx, z + dz);
+                            (-5..=5).contains(&p.0)
+                                && (-4..=4).contains(&p.1)
+                                && !occupied.contains(&p)
+                        })
+                        .count(),
+                )
+            })
+            .min_by_key(|(_, width)| *width);
+        self.bottleneck = pinch
+            .filter(|(_, width)| *width <= 2)
+            .map(|(point, _)| point);
+        self.path = path;
+        self.has_run = true;
+        self.open = true;
+        self.served = 0;
+        self.queue = 0;
+        self.arrival_clock = 0.;
+        self.guest_progress.clear();
+        true
+    }
+
+    pub(super) fn guest_cells(&self) -> Vec<(f32, f32)> {
+        self.guest_progress
+            .iter()
+            .map(|progress| {
+                let steps = self.path.len().saturating_sub(1);
+                if steps == 0 {
+                    return (-5., 0.);
+                }
+                let distance = progress.clamp(0., 1.) * steps as f32;
+                let index = distance.floor() as usize;
+                let fraction = distance.fract();
+                let current = self.path[index.min(steps)];
+                let next = self.path[(index + 1).min(steps)];
+                (
+                    current.0 as f32 + (next.0 - current.0) as f32 * fraction,
+                    current.1 as f32 + (next.1 - current.1) as f32 * fraction,
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn advance(&mut self, dt: f32) -> bool {
+        if !self.open {
+            return false;
+        }
+        self.arrival_clock += dt;
+        let mut changed = false;
+        if self.served + self.queue < 4 && self.arrival_clock >= 2.0 {
+            self.arrival_clock -= 2.0;
+            self.queue = self.queue.saturating_add(1);
+            self.guest_progress.push(0.);
+            changed = true;
+        }
+        let speed = if self.bottleneck.is_some() {
+            0.20
+        } else {
+            0.30
+        };
+        for progress in &mut self.guest_progress {
+            *progress = (*progress + dt * speed).min(1.);
+        }
+        let completed = self
+            .guest_progress
+            .iter()
+            .take_while(|&&progress| progress >= 1.)
+            .count();
+        if completed > 0 {
+            self.guest_progress.drain(..completed);
+            self.queue = self.queue.saturating_sub(completed as u8);
+            self.served = self.served.saturating_add(completed as u8);
+            changed = true;
+        }
+        if self.served >= 4 {
+            self.open = false;
+            changed = true;
+        }
+        changed
+    }
+
+    pub(super) fn bottleneck_label(&self) -> String {
+        self.bottleneck
+            .map_or_else(|| "通行 OK".into(), |(x, z)| format!("窄道 {x},{z}"))
+    }
+
+    pub(super) fn status(&self) -> String {
+        if self.open {
+            format!("营业中 · 排队 {} · {}", self.queue, self.bottleneck_label())
+        } else if self.served >= 4 {
+            "试营业完成 · 已服务 4 位客人".into()
+        } else {
+            "试营业已结束".into()
+        }
+    }
 }
 
 pub(super) fn restaurant_starter() -> Work {
@@ -1863,6 +3579,10 @@ pub(super) fn restaurant_starter() -> Work {
             work.world.put([x, 0, z], Material::Grass);
         }
     }
+    // Match the confirmed opening scene while keeping both café tables as
+    // ordinary editable blocks in the shared build grid.
+    work.world.put([4, 1, 2], Material::Wood);
+    work.world.put([2, 1, 4], Material::Wood);
     work
 }
 pub(super) fn load_restaurant_work() -> Work {
@@ -1876,10 +3596,11 @@ pub(super) fn load_restaurant_work() -> Work {
 /// Opt-in real UI hit-testing for the capture workflow; never active in normal play.
 pub(super) fn smoke_input(
     mut frame: Local<u32>,
+    mut active_touch: Local<Option<Vec2>>,
     s: Res<Session>,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    windows: Query<(Entity, &Window), With<PrimaryWindow>>,
     controls: Query<(&Action, &ComputedNode, &GlobalTransform), With<Button>>,
-    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut touch_events: EventWriter<bevy::input::touch::TouchInput>,
 ) {
     if std::env::var_os("MAGNET_STORYBOOK_SMOKE").is_none()
         || std::env::var_os("MAGNET_CAPTURE").is_none()
@@ -1906,7 +3627,6 @@ pub(super) fn smoke_input(
         GameMode::MusicFactory if [20, 40, 60, 80].contains(&f) => {
             Some(Action::PianoKey(s.piano.target()))
         }
-        GameMode::MoonFestival if f == 20 => Some(Action::MoonShake),
         GameMode::Classic2048 => match f {
             20 => Some(Action::ClassicMove(-1, 0)),
             40 => Some(Action::ClassicMove(0, -1)),
@@ -1962,7 +3682,7 @@ pub(super) fn smoke_input(
         },
         _ => None,
     };
-    if let Ok(mut window) = windows.single_mut() {
+    if let Ok((window_entity, window)) = windows.single() {
         let point = wanted
             .and_then(|wanted| {
                 controls
@@ -1977,11 +3697,28 @@ pub(super) fn smoke_input(
                     (size - Vec2::new(1672., 941.) * k) * 0.5 + r * k
                 })
             });
+        use bevy::input::touch::TouchPhase;
         if let Some(point) = point {
-            window.set_cursor_position(Some(point));
-            mouse.press(MouseButton::Left);
-        } else {
-            mouse.release(MouseButton::Left);
+            touch_events.write(bevy::input::touch::TouchInput {
+                phase: if active_touch.is_some() {
+                    TouchPhase::Moved
+                } else {
+                    TouchPhase::Started
+                },
+                position: point,
+                force: None,
+                id: 91,
+                window: window_entity,
+            });
+            *active_touch = Some(point);
+        } else if let Some(point) = active_touch.take() {
+            touch_events.write(bevy::input::touch::TouchInput {
+                phase: TouchPhase::Ended,
+                position: point,
+                force: None,
+                id: 91,
+                window: window_entity,
+            });
         }
     }
     if f == 120 {
@@ -1989,7 +3726,6 @@ pub(super) fn smoke_input(
             GameMode::Literacy => s.literacy.stage == 2 && !s.literacy.map,
             GameMode::Math => s.math.level == 2 && !s.math.choosing_level,
             GameMode::MusicFactory => s.piano.step == 4,
-            GameMode::MoonFestival => s.moon.rolls_left == 4 || s.moon.rolling,
             GameMode::Classic2048 => s.classic_2048.score >= 4,
             GameMode::Klotski => s.klotski.pieces[6].y == 4,
             GameMode::Sudoku => s.sudoku.size == 4 && s.sudoku.selected.is_some(),
@@ -2032,12 +3768,12 @@ fn same_action(a: Action, b: Action) -> bool {
 mod tests {
     use super::*;
     #[test]
-    fn restaurant_starts_on_a_valid_single_building_island() {
+    fn restaurant_starts_on_a_valid_editable_cafe_island() {
         let w = restaurant_starter();
         assert!(w.valid());
         assert!(w.world.free_build);
-        assert_eq!(w.creative_progress(), (0, 0));
-        assert_eq!(w.world.blocks.len(), 99);
+        assert_eq!(w.creative_progress(), (2, 1));
+        assert_eq!(w.world.blocks.len(), 101);
     }
     #[test]
     fn restaurant_round_trip_preserves_placed_materials() {
@@ -2047,6 +3783,23 @@ mod tests {
         let saved = serde_json::to_vec(&w).unwrap();
         let loaded: Work = serde_json::from_slice(&saved).unwrap();
         assert!(loaded.valid());
-        assert_eq!(loaded.creative_progress(), (2, 2));
+        assert_eq!(loaded.creative_progress(), (4, 2));
+    }
+    #[test]
+    fn restaurant_guests_follow_route_and_finish_trial_service() {
+        let work = restaurant_starter();
+        let mut service = RestaurantService::default();
+        assert!(service.start(&work));
+        assert!(service.guest_cells().is_empty());
+        service.advance(2.0);
+        let guests = service.guest_cells();
+        assert_eq!(guests.len(), 1);
+        assert!(guests[0].0 > -5.0 && guests[0].0 < 5.0);
+        for _ in 0..16 {
+            service.advance(2.0);
+        }
+        assert!(!service.open);
+        assert_eq!(service.served, 4);
+        assert!(service.status().contains("已服务 4 位客人"));
     }
 }

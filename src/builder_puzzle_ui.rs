@@ -3,7 +3,7 @@ use super::builder_redesign::{
     bn, centered, command_icon, path_icon, sprite, stroke, text, toolbar_icon,
 };
 use super::*;
-use crate::puzzle_game::{Bridge, Kind, Op, Progress, LEVEL_COUNT};
+use crate::puzzle_game::{Bridge, Kind, LEVEL_COUNT, Op, Progress};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PuzzleAction {
@@ -134,12 +134,17 @@ pub(super) fn puzzle_action(s: &mut Session, a: PuzzleAction) {
         PuzzleAction::Add(op) => game.add(op),
         PuzzleAction::Repeat => game.repeat(),
         PuzzleAction::Select(i) => {
-            game.selected = if game.selected == Some(i) {
-                None
+            if i >= game.plan.cards.len() {
+                game.selected = None;
+                game.message = "这个卡槽还是空的，先点下方指令添加。".into();
             } else {
-                Some(i)
-            };
-            game.message = "点行动按钮替换这张卡，或点重复调整次数。".into();
+                game.selected = if game.selected == Some(i) {
+                    None
+                } else {
+                    Some(i)
+                };
+                game.message = "点行动按钮替换这张卡，或点重复调整次数。".into();
+            }
         }
         PuzzleAction::Build(build) => {
             game.reset_run();
@@ -192,27 +197,44 @@ pub(super) fn animate_puzzle_actor(
     layout: Res<Layout>,
     scale: Res<UiScale>,
     mut actors: Query<&mut Node, With<PuzzleActor>>,
-    mut position: Local<Option<(Kind, usize, Vec2)>>,
+    mut position: Local<Option<(Kind, usize, Vec2, bool)>>,
 ) {
     if !builder_mode(&s) || s.library_open {
         *position = None;
         return;
     }
     let game = &s.builder_puzzles[puzzle_index(&s)];
-    let at = Vec2::from_array(game.level.cells[game.robot].point);
+    let width = layout.width / scale.0;
+    let height = layout.height / scale.0;
+    let portrait = width < height && s.mode == GameMode::Island;
+    let at = if portrait {
+        let game = &s.builder_puzzles[puzzle_index(&s)];
+        let rect = portrait_scene_rect(width, height, if game.build { 112. } else { 218. });
+        portrait_cell_point(game, game.robot, rect) - Vec2::new(rect[0], rect[1])
+    } else {
+        Vec2::from_array(game.level.cells[game.robot].point)
+    };
     let current = match *position {
-        Some((kind, stage, old)) if kind == game.kind && stage == game.stage && game.started => {
+        Some((kind, stage, old, old_portrait))
+            if kind == game.kind
+                && stage == game.stage
+                && old_portrait == portrait
+                && game.started =>
+        {
             old.lerp(at, 1. - (-13. * time.delta_secs()).exp())
         }
         _ => at,
     };
-    *position = Some((game.kind, game.stage, current));
-    let (k, _) = builder_canvas(layout.width / scale.0, layout.height / scale.0);
-    let [w, h] = if game.kind == Kind::Cloud {
+    *position = Some((game.kind, game.stage, current, portrait));
+    let (k, _) = builder_canvas(width, height);
+    let [w, h] = if portrait {
+        [44., 58.]
+    } else if game.kind == Kind::Cloud {
         [76., 98.]
     } else {
         [55., 75.]
     };
+    let k = if portrait { 1. } else { k };
     for mut node in &mut actors {
         *node = bn(current.x - w * 0.5, current.y - h, w, h, k);
     }
@@ -295,8 +317,8 @@ pub(super) fn button(
         BackgroundColor(fill),
         BorderColor(if light {
             Color::srgba(1., 1., 1., 0.45)
-        } else if matches!(action,Action::CloudWalk(CloudAction::Move(..))) {
-            Color::srgb(0.56,0.78,0.93)
+        } else if matches!(action, Action::CloudWalk(CloudAction::Move(..))) {
+            Color::srgb(0.56, 0.78, 0.93)
         } else {
             Color::srgba(0.70, 0.49, 0.28, 0.30)
         }),
@@ -319,9 +341,9 @@ pub(super) fn button(
             Action::Puzzle(PuzzleAction::Step) => Some((Action::Step, "单步")),
             Action::Puzzle(PuzzleAction::Reset) => Some((Action::Reset, "复位")),
             Action::Puzzle(PuzzleAction::Clear) => Some((Action::Clear, "清空")),
-            Action::CloudWalk(CloudAction::Erase)=>Some((Action::Erase,"拆除")),
-            Action::CloudWalk(CloudAction::Undo)=>Some((Action::Undo,"撤销")),
-            Action::CloudWalk(CloudAction::Restart)=>Some((Action::Reset,"重来")),
+            Action::CloudWalk(CloudAction::Erase) => Some((Action::Erase, "拆除")),
+            Action::CloudWalk(CloudAction::Undo) => Some((Action::Undo, "撤销")),
+            Action::CloudWalk(CloudAction::Restart) => Some((Action::Reset, "重来")),
             _ => None,
         };
         if let Some((symbol, name)) = icon {
@@ -650,12 +672,668 @@ fn scene(p: &mut ChildSpawnerCommands, game: &Puzzle, art: &Art, k: f32) {
         },
     ));
 }
+
+fn portrait_scene_rect(w: f32, h: f32, control_budget: f32) -> [f32; 4] {
+    // Reserve the actual instruction panel and safe bottom margin first. The
+    // previous fixed 160px minimum could push the controls below very short
+    // portrait viewports even after fixing the invalid clamp bounds.
+    let available_scene = (h - 108. - 16. - control_budget).max(0.);
+    let max_scene_height = available_scene.min((h - 310.).max(160.));
+    let min_scene_height = 300_f32.min(max_scene_height);
+    let scene_height = (h * 0.63).clamp(min_scene_height, max_scene_height);
+    [12., 108., (w - 24.).max(0.), scene_height]
+}
+
+fn portrait_cell_point(game: &Puzzle, index: usize, rect: [f32; 4]) -> Vec2 {
+    let cell = &game.level.cells[index];
+    let min_x = game
+        .level
+        .cells
+        .iter()
+        .map(|c| c.grid[0])
+        .min()
+        .unwrap_or(0);
+    let max_x = game
+        .level
+        .cells
+        .iter()
+        .map(|c| c.grid[0])
+        .max()
+        .unwrap_or(1);
+    let min_y = game
+        .level
+        .cells
+        .iter()
+        .map(|c| c.grid[1])
+        .min()
+        .unwrap_or(0);
+    let max_y = game
+        .level
+        .cells
+        .iter()
+        .map(|c| c.grid[1])
+        .max()
+        .unwrap_or(1);
+    let columns = (max_y - min_y + 1).max(1) as f32;
+    let rows = (max_x - min_x + 1).max(1) as f32;
+    let step_x = rect[2] / columns;
+    let step_y = rect[3] / rows;
+    Vec2::new(
+        rect[0] + (max_y - cell.grid[1]) as f32 * step_x + step_x * 0.5,
+        rect[1] + (cell.grid[0] - min_x) as f32 * step_y + step_y * 0.58,
+    )
+}
+
+fn puzzle_ui_portrait(commands: &mut Commands, game: &Puzzle, art: &Art, w: f32, h: f32) {
+    let cloud = game.kind == Kind::Cloud;
+    let color = accent(cloud);
+    let control_budget = if game.build { 112. } else { 230. };
+    let scene_rect = portrait_scene_rect(w, h, control_budget);
+    let control_top = scene_rect[1] + scene_rect[3] + 8.;
+    let control_h = (h - control_top - 8.).max(0.);
+    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
+        super::backdrop_cover_bounds(w, h, 1672., 941.);
+    let outer = Color::srgb(0.96, 0.93, 0.85);
+    let selected = Color::srgb(0.86, 0.94, 0.99);
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                width: Val::Px(w),
+                height: Val::Px(h),
+                position_type: PositionType::Absolute,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.79, 0.88, 0.91)),
+        ))
+        .with_children(|screen| {
+            screen.spawn((
+                ImageNode::new(if cloud {
+                    art.puzzle.cloud.clone()
+                } else {
+                    art.puzzle.island.clone()
+                }),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(backdrop_left),
+                    top: Val::Px(backdrop_top),
+                    width: Val::Px(backdrop_width),
+                    height: Val::Px(backdrop_height),
+                    ..default()
+                },
+            ));
+            screen
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(10.),
+                        right: Val::Px(10.),
+                        top: Val::Px(8.),
+                        height: Val::Px(52.),
+                        padding: UiRect::horizontal(Val::Px(8.)),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        ..row()
+                    },
+                    BackgroundColor(Color::srgba(1., 0.98, 0.93, 0.96)),
+                    BorderColor(Color::srgb(0.86, 0.80, 0.67)),
+                    BorderRadius::all(Val::Px(14.)),
+                ))
+                .with_children(|head| {
+                    super::button(head, art, "‹", Action::Library, 40., 38., cream(), ink());
+                    label(head, art, "小小建造师", 19., ink());
+                    label(
+                        head,
+                        art,
+                        format!("第{}关", game.level.number),
+                        14.,
+                        Color::srgb(0.35, 0.47, 0.54),
+                    );
+                    super::button(head, art, "?", Action::Help, 38., 36., cream(), ink());
+                });
+            screen
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(12.),
+                        right: Val::Px(12.),
+                        top: Val::Px(64.),
+                        height: Val::Px(36.),
+                        padding: UiRect::horizontal(Val::Px(9.)),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..row()
+                    },
+                    BackgroundColor(Color::srgba(1., 0.98, 0.93, 0.94)),
+                    BorderRadius::all(Val::Px(10.)),
+                ))
+                .with_children(|stagebar| {
+                    label(stagebar, art, game.level.title, 13., ink());
+                    stagebar.spawn(row()).with_children(|steps| {
+                        for number in 1..=6 {
+                            let level =
+                                crate::puzzle_game::Level::index_for_number(game.kind, number);
+                            if let Some(index) = level {
+                                super::button(
+                                    steps,
+                                    art,
+                                    number.to_string(),
+                                    Action::Puzzle(PuzzleAction::Stage(index)),
+                                    28.,
+                                    28.,
+                                    if number == game.level.number {
+                                        color
+                                    } else {
+                                        outer
+                                    },
+                                    ink(),
+                                );
+                            }
+                        }
+                    });
+                    label(
+                        stagebar,
+                        art,
+                        format!("★ {}", game.progress.stars[game.stage]),
+                        12.,
+                        Color::srgb(0.92, 0.57, 0.08),
+                    );
+                });
+            portrait_puzzle_scene(screen, game, art, scene_rect);
+            screen
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(10.),
+                        right: Val::Px(10.),
+                        top: Val::Px(control_top),
+                        height: Val::Px(control_h),
+                        padding: UiRect::all(Val::Px(8.)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(5.),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(1., 0.98, 0.93, 0.97)),
+                    BorderColor(Color::srgb(0.84, 0.78, 0.65)),
+                    BorderRadius::all(Val::Px(14.)),
+                ))
+                .with_children(|panel| {
+                    panel
+                        .spawn(Node {
+                            justify_content: JustifyContent::SpaceBetween,
+                            align_items: AlignItems::Center,
+                            ..row()
+                        })
+                        .with_children(|line| {
+                            label(
+                                line,
+                                art,
+                                if game.build { "搭建" } else { "编程" },
+                                14.,
+                                ink(),
+                            );
+                            super::button(
+                                line,
+                                art,
+                                if game.build {
+                                    "切到编程"
+                                } else {
+                                    "切到搭建"
+                                },
+                                Action::Puzzle(PuzzleAction::Build(!game.build)),
+                                108.,
+                                32.,
+                                color,
+                                Color::WHITE,
+                            );
+                            label(
+                                line,
+                                art,
+                                if game.build {
+                                    format!("木桥剩余 {}", game.remaining(Bridge::Wood))
+                                } else {
+                                    format!(
+                                        "指令 {}/{}",
+                                        game.plan.cards.len(),
+                                        game.level.card_limit
+                                    )
+                                },
+                                12.,
+                                ink(),
+                            );
+                            if !game.build {
+                                super::button(
+                                    line,
+                                    art,
+                                    "清空",
+                                    Action::Puzzle(PuzzleAction::Clear),
+                                    50.,
+                                    32.,
+                                    outer,
+                                    ink(),
+                                );
+                            }
+                            super::button(
+                                line,
+                                art,
+                                if game.running { "Ⅱ" } else { "▶" },
+                                Action::Puzzle(PuzzleAction::Run),
+                                42.,
+                                32.,
+                                color,
+                                Color::WHITE,
+                            );
+                        });
+                    if !game.build {
+                        let slots = game.level.card_limit.clamp(1, 8);
+                        for row_index in 0..2 {
+                            panel
+                                .spawn(Node {
+                                    width: Val::Percent(100.),
+                                    justify_content: JustifyContent::Center,
+                                    column_gap: Val::Px(4.),
+                                    ..row()
+                                })
+                                .with_children(|row| {
+                                    for col_index in 0..4 {
+                                        let i = row_index * 4 + col_index;
+                                        if i >= slots {
+                                            continue;
+                                        }
+                                        let label_text = game
+                                            .plan
+                                            .cards
+                                            .get(i)
+                                            .map(|card| {
+                                                if card.repeats > 1 {
+                                                    format!("{} ×{}", card.op.label(), card.repeats)
+                                                } else {
+                                                    card.op.label().to_owned()
+                                                }
+                                            })
+                                            .unwrap_or_else(|| format!("{} · 空", i + 1));
+                                        super::button(
+                                            row,
+                                            art,
+                                            label_text,
+                                            Action::Puzzle(PuzzleAction::Select(i)),
+                                            (w - 52.) / 4.,
+                                            32.,
+                                            if game.selected == Some(i) {
+                                                selected
+                                            } else {
+                                                outer
+                                            },
+                                            ink(),
+                                        );
+                                    }
+                                });
+                        }
+                    }
+                    panel
+                        .spawn(Node {
+                            width: Val::Percent(100.),
+                            justify_content: JustifyContent::SpaceBetween,
+                            column_gap: Val::Px(4.),
+                            ..row()
+                        })
+                        .with_children(|tools| {
+                            if game.build {
+                                super::button(
+                                    tools,
+                                    art,
+                                    "木桥",
+                                    Action::Puzzle(PuzzleAction::Material(Bridge::Wood)),
+                                    74.,
+                                    36.,
+                                    selected,
+                                    ink(),
+                                );
+                                super::button(
+                                    tools,
+                                    art,
+                                    "拆除",
+                                    Action::Puzzle(PuzzleAction::Erase),
+                                    64.,
+                                    36.,
+                                    outer,
+                                    ink(),
+                                );
+                                super::button(
+                                    tools,
+                                    art,
+                                    "撤销",
+                                    Action::Puzzle(PuzzleAction::Undo),
+                                    64.,
+                                    36.,
+                                    outer,
+                                    ink(),
+                                );
+                                super::button(
+                                    tools,
+                                    art,
+                                    "重来",
+                                    Action::Puzzle(PuzzleAction::Restart),
+                                    64.,
+                                    36.,
+                                    outer,
+                                    ink(),
+                                );
+                            } else {
+                                for (title, op) in [
+                                    ("前进", Op::Forward),
+                                    ("左转", Op::Left),
+                                    ("右转", Op::Right),
+                                    ("等待", Op::Wait),
+                                ] {
+                                    super::button(
+                                        tools,
+                                        art,
+                                        title,
+                                        Action::Puzzle(PuzzleAction::Add(op)),
+                                        (w - 100.) / 5.,
+                                        34.,
+                                        outer,
+                                        ink(),
+                                    );
+                                }
+                                super::button(
+                                    tools,
+                                    art,
+                                    "重复",
+                                    Action::Puzzle(PuzzleAction::Repeat),
+                                    (w - 100.) / 5.,
+                                    34.,
+                                    outer,
+                                    ink(),
+                                );
+                            }
+                        });
+                    if !game.build {
+                        panel
+                            .spawn(Node {
+                                width: Val::Percent(100.),
+                                justify_content: JustifyContent::SpaceBetween,
+                                column_gap: Val::Px(4.),
+                                ..row()
+                            })
+                            .with_children(|tools| {
+                                super::button(
+                                    tools,
+                                    art,
+                                    if game.slow { "常速" } else { "慢速" },
+                                    Action::Puzzle(PuzzleAction::Speed),
+                                    68.,
+                                    34.,
+                                    outer,
+                                    ink(),
+                                );
+                                super::button(
+                                    tools,
+                                    art,
+                                    "单步",
+                                    Action::Puzzle(PuzzleAction::Step),
+                                    62.,
+                                    34.,
+                                    outer,
+                                    ink(),
+                                );
+                                super::button(
+                                    tools,
+                                    art,
+                                    "复位",
+                                    Action::Puzzle(PuzzleAction::Reset),
+                                    62.,
+                                    34.,
+                                    outer,
+                                    ink(),
+                                );
+                                super::button(
+                                    tools,
+                                    art,
+                                    "提示",
+                                    Action::Puzzle(PuzzleAction::Hint),
+                                    62.,
+                                    34.,
+                                    outer,
+                                    ink(),
+                                );
+                                super::button(
+                                    tools,
+                                    art,
+                                    if game.running { "暂停" } else { "运行" },
+                                    Action::Puzzle(PuzzleAction::Run),
+                                    74.,
+                                    34.,
+                                    color,
+                                    Color::WHITE,
+                                );
+                            });
+                    }
+                    label(
+                        panel,
+                        art,
+                        game.message.as_str(),
+                        11.,
+                        Color::srgb(0.34, 0.40, 0.42),
+                    );
+                });
+        });
+}
+
+fn portrait_puzzle_scene(
+    screen: &mut ChildSpawnerCommands,
+    game: &Puzzle,
+    art: &Art,
+    rect: [f32; 4],
+) {
+    screen
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(rect[0]),
+                top: Val::Px(rect[1]),
+                width: Val::Px(rect[2]),
+                height: Val::Px(rect[3]),
+                overflow: Overflow::clip(),
+                border: UiRect::all(Val::Px(2.)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.60, 0.82, 0.87, 0.76)),
+            BorderColor(Color::srgb(0.41, 0.67, 0.68)),
+            BorderRadius::all(Val::Px(18.)),
+        ))
+        .with_children(|board| {
+            let mut backdrop = ImageNode::new(if game.kind == Kind::Cloud {
+                art.puzzle.cloud.clone()
+            } else {
+                art.puzzle.island.clone()
+            });
+            backdrop.image_mode = NodeImageMode::Stretch;
+            board.spawn((
+                backdrop,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::ZERO,
+                    right: Val::ZERO,
+                    top: Val::ZERO,
+                    bottom: Val::ZERO,
+                    ..default()
+                },
+            ));
+            let min_x = game
+                .level
+                .cells
+                .iter()
+                .map(|c| c.grid[0])
+                .min()
+                .unwrap_or(0);
+            let max_x = game
+                .level
+                .cells
+                .iter()
+                .map(|c| c.grid[0])
+                .max()
+                .unwrap_or(1);
+            let min_y = game
+                .level
+                .cells
+                .iter()
+                .map(|c| c.grid[1])
+                .min()
+                .unwrap_or(0);
+            let max_y = game
+                .level
+                .cells
+                .iter()
+                .map(|c| c.grid[1])
+                .max()
+                .unwrap_or(1);
+            let cols = (max_y - min_y + 1).max(1) as f32;
+            let rows = (max_x - min_x + 1).max(1) as f32;
+            let step_x = rect[2] / cols;
+            let step_y = rect[3] / rows;
+            let point = |i: usize| {
+                let c = &game.level.cells[i];
+                Vec2::new(
+                    (max_y - c.grid[1]) as f32 * step_x + step_x * 0.5,
+                    (c.grid[0] - min_x) as f32 * step_y + step_y * 0.58,
+                )
+            };
+            for &(a, b) in &game.level.edges {
+                if game.level.active(a) && game.level.active(b) {
+                    stroke(
+                        board,
+                        point(a),
+                        point(b),
+                        7.,
+                        Color::srgba(0.43, 0.33, 0.20, 0.64),
+                        1.,
+                    );
+                }
+            }
+            for (i, cell) in game.level.cells.iter().enumerate() {
+                if !game.level.active(i) {
+                    continue;
+                }
+                let at = point(i);
+                let tile_w = (step_x * 0.58).clamp(48., 96.);
+                let tile_h = (step_y * 0.58).clamp(34., 58.);
+                if cell.gap {
+                    if let Some(material) = game.plan.bridges.get(&i) {
+                        actor(
+                            board,
+                            art,
+                            if *material == Bridge::Wood { 2 } else { 3 },
+                            [at.x - tile_w * 0.5, at.y - tile_h * 0.5, tile_w, tile_h],
+                            1.,
+                        );
+                    } else {
+                        rounded(
+                            board,
+                            [at.x - tile_w * 0.5, at.y - tile_h * 0.5, tile_w, tile_h],
+                            Color::srgba(0.25, 0.63, 0.78, 0.36),
+                            1.,
+                        );
+                        if game.build {
+                            ghost(board, at, tile_w.max(tile_h), 1.);
+                        }
+                    }
+                    board.spawn((
+                        Button,
+                        Action::Puzzle(PuzzleAction::Cell(i)),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(at.x - tile_w * 0.55),
+                            top: Val::Px(at.y - tile_h * 0.65),
+                            width: Val::Px(tile_w * 1.1),
+                            height: Val::Px(tile_h * 1.3),
+                            ..default()
+                        },
+                        BackgroundColor(Color::NONE),
+                    ));
+                } else {
+                    rounded(
+                        board,
+                        [at.x - tile_w * 0.5, at.y - tile_h * 0.5, tile_w, tile_h],
+                        Color::srgb(0.38, 0.63, 0.43),
+                        1.,
+                    );
+                    rounded(
+                        board,
+                        [
+                            at.x - tile_w * 0.44,
+                            at.y - tile_h * 0.42,
+                            tile_w * 0.88,
+                            tile_h * 0.28,
+                        ],
+                        Color::srgba(0.78, 0.91, 0.58, 0.9),
+                        1.,
+                    );
+                }
+                if cell.wind {
+                    wind(board, at, 1.);
+                }
+            }
+            if let Some(pad) = game.level.pad {
+                let at = point(pad);
+                actor(
+                    board,
+                    art,
+                    if game.gate_open { 7 } else { 6 },
+                    [at.x - 24., at.y - 16., 48., 32.],
+                    1.,
+                );
+            }
+            if let Some(gate) = game.level.gate {
+                let at = point(gate);
+                actor(
+                    board,
+                    art,
+                    if game.gate_open { 5 } else { 4 },
+                    [at.x - 35., at.y - 45., 70., 76.],
+                    1.,
+                );
+            }
+            if let Some(bonus) = game.level.bonus.filter(|_| !game.bonus) {
+                let at = point(bonus);
+                sprite(board, art, 7, [at.x - 18., at.y - 42., 36., 45.], 1.);
+            }
+            let at = point(game.level.goal);
+            actor(board, art, 1, [at.x - 31., at.y - 56., 62., 62.], 1.);
+            let at = point(game.robot);
+            let [rw, rh] = [42., 56.];
+            board.spawn((
+                PuzzleActor,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(at.x - rw * 0.5),
+                    top: Val::Px(at.y - rh),
+                    width: Val::Px(rw),
+                    height: Val::Px(rh),
+                    ..default()
+                },
+                ImageNode {
+                    image: art.builder.tiles.clone(),
+                    rect: Some(Rect::new(1016., 469., 1247., 843.)),
+                    flip_x: game.facing >= 2,
+                    ..default()
+                },
+            ));
+        });
+}
+
 pub(super) fn puzzle_ui(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
     if s.mode == GameMode::CloudBridge {
-        cloud_walk_ui(commands,s,art,w,h);
+        cloud_walk_ui(commands, s, art, w, h);
         return;
     }
     let game = &s.builder_puzzles[puzzle_index(s)];
+    if w < h {
+        puzzle_ui_portrait(commands, game, art, w, h);
+        return;
+    }
     let cloud = game.kind == Kind::Cloud;
     let col = accent(cloud);
     let (k, offset) = builder_canvas(w, h);
@@ -1183,7 +1861,10 @@ fn robot_controls(root: &mut ChildSpawnerCommands, game: &Puzzle, art: &Art, col
             k,
         );
     });
-    panel(root, art, [16., 593., 1645., 331.], false, 3, k, |p| {
+    // This puzzle never allows more than eight instructions per level. Show
+    // only playable slots and use the recovered row for the command buttons,
+    // keeping more vertical space for the island route itself.
+    panel(root, art, [16., 680., 1645., 244.], false, 3, k, |p| {
         text(p, art, "我的指令", [36., 17., 210., 45.], 32., ink(), k);
         text(
             p,
@@ -1205,9 +1886,12 @@ fn robot_controls(root: &mut ChildSpawnerCommands, game: &Puzzle, art: &Art, col
             false,
             k,
         );
-        for i in 0..16 {
-            let x = 38. + (i % 8) as f32 * 201.;
-            let y = 64. + (i / 8) as f32 * 82.;
+        let slot_count = game.level.card_limit.clamp(1, 8);
+        let slot_stride = 201.;
+        let slot_start = (1645. - (slot_count as f32 * 190. + (slot_count - 1) as f32 * 11.)) * 0.5;
+        for i in 0..slot_count {
+            let x = slot_start + i as f32 * slot_stride;
+            let y = 64.;
             let r = [x, y, 190., 71.];
             if let Some(card) = game.plan.cards.get(i) {
                 let tone = op_color(card.op);
@@ -1283,22 +1967,6 @@ fn robot_controls(root: &mut ChildSpawnerCommands, game: &Puzzle, art: &Art, col
                         Color::srgb(0.66, 0.61, 0.56),
                         k,
                     );
-                    if i >= game.level.card_limit {
-                        rounded(p, [85., 32., 24., 24.], Color::srgb(0.77, 0.73, 0.65), k);
-                        path_icon(
-                            p,
-                            &[
-                                (0.25, 0.7),
-                                (0.25, 0.3),
-                                (0.5, 0.12),
-                                (0.75, 0.3),
-                                (0.75, 0.7),
-                            ],
-                            [85., 17., 24., 25.],
-                            Color::srgb(0.77, 0.73, 0.65),
-                            k,
-                        );
-                    }
                 });
             }
             let _ = r;
@@ -1313,7 +1981,7 @@ fn robot_controls(root: &mut ChildSpawnerCommands, game: &Puzzle, art: &Art, col
                 art,
                 "",
                 PuzzleAction::Add(op),
-                [x, 226., 186., 80.],
+                [x, 146., 186., 80.],
                 cream(),
                 28.,
                 false,
@@ -1323,7 +1991,7 @@ fn robot_controls(root: &mut ChildSpawnerCommands, game: &Puzzle, art: &Art, col
                 p,
                 art,
                 op_instruction(op),
-                [x + 17., 242., 47., 49.],
+                [x + 17., 162., 47., 49.],
                 op_color(op),
                 k,
             );
@@ -1331,7 +1999,7 @@ fn robot_controls(root: &mut ChildSpawnerCommands, game: &Puzzle, art: &Art, col
                 p,
                 art,
                 op.label(),
-                [x + 80., 253., 100., 40.],
+                [x + 80., 173., 100., 40.],
                 28.,
                 ink(),
                 k,
@@ -1342,7 +2010,7 @@ fn robot_controls(root: &mut ChildSpawnerCommands, game: &Puzzle, art: &Art, col
             art,
             "重复",
             PuzzleAction::Repeat,
-            [848., 226., 198., 80.],
+            [848., 146., 198., 80.],
             cream(),
             28.,
             false,
@@ -1353,12 +2021,12 @@ fn robot_controls(root: &mut ChildSpawnerCommands, game: &Puzzle, art: &Art, col
             art,
             if game.running { "暂停" } else { "运行" },
             PuzzleAction::Run,
-            [1312., 226., 299., 80.],
+            [1312., 146., 299., 80.],
             Color::srgb(0., 0.70, 0.31),
             38.,
             true,
             k,
         );
-        play_icon(p, [1337., 244., 48., 46.], Color::WHITE, k);
+        play_icon(p, [1337., 164., 48., 46.], Color::WHITE, k);
     });
 }

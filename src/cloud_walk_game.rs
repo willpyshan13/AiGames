@@ -66,9 +66,10 @@ impl Map {
             let cells: [Grid; 3] =
                 std::array::from_fn(|i| [a[0] + dx * (i as i32 + 2), a[1] + dz * (i as i32 + 2)]);
             for (i, &at) in cells.iter().enumerate() {
-                assert!(grid
-                    .insert(at, (true, spec.winds.contains(&edge) && i == 1))
-                    .is_none());
+                assert!(
+                    grid.insert(at, (true, spec.winds.contains(&edge) && i == 1))
+                        .is_none()
+                );
             }
             spans.push(cells);
         }

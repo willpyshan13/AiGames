@@ -2467,12 +2467,13 @@ dependencies = [
 
 [[package]]
 name = "magnet_island"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "bevy",
  "jni 0.22.4",
  "serde",
  "serde_json",
+ "wgpu",
 ]
 
 [[package]]

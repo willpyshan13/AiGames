@@ -177,8 +177,6 @@ impl GoldRunner {
             (22, 2),
             (20, 3),
             (30, 3),
-            (8, 4),
-            (23, 4),
         ];
         let mirrored = level % 2 == 1;
         if mirrored {
@@ -272,7 +270,12 @@ impl GoldRunner {
         self.holes.iter().any(|h| h.c == c && h.r == r)
     }
     fn solid(&self, c: usize, r: usize) -> bool {
-        self.floors[r][c] && !self.open(c, r)
+        self.floors[r][c]
+            && (!self.open(c, r)
+                || self
+                    .guards
+                    .iter()
+                    .any(|g| g.trapped > 0. && g.hole == Some((c, r))))
     }
     fn on_floor(&self, a: &Actor) -> Option<usize> {
         (0..5).find(|&r| (a.feet - ROWS[r]).abs() < 0.5 && self.solid(col(a.x), r))
@@ -304,8 +307,8 @@ impl GoldRunner {
         {
             return false;
         }
-        self.holes.push(Hole { c, r, time: 4.8 });
-        self.dig_cooldown = 0.4;
+        self.holes.push(Hole { c, r, time: 4.4 });
+        self.dig_cooldown = 0.28;
         self.dig_flash = 0.22;
         self.dig_side = direction;
         self.player.facing = direction;
@@ -346,9 +349,20 @@ impl GoldRunner {
                     }
                 })
             {
-                a.x = cx(l.col);
+                // Walk to the ladder centre smoothly instead of teleporting:
+                // running past a ladder is unaffected, and pressing up/down
+                // glides the actor onto it.
+                let lx = cx(l.col);
+                if (a.x - lx).abs() > 9. {
+                    a.x = (a.x - (a.x - lx).signum() * speed * dt)
+                        .clamp(LEFT + 17., LEFT + COLS as f32 * TILE - 17.);
+                    a.vy = 0.;
+                    a.climbing = false;
+                    return;
+                }
+                a.x = lx;
                 let before = a.feet;
-                a.feet = (a.feet + input.vertical as f32 * speed * 0.84 * dt)
+                a.feet = (a.feet + input.vertical as f32 * speed * 0.9 * dt)
                     .clamp(ROWS[l.top], ROWS[l.bottom]);
                 if let Some(stop) = ROWS[l.top..=l.bottom]
                     .iter()
@@ -387,9 +401,16 @@ impl GoldRunner {
                 a.vy = 100.;
             }
         }
-        if self.on_floor(a).is_some() {
-            a.vy = 0.;
-            return;
+        if let Some(r) = self.on_floor(a) {
+            // Pressing Down drops straight through a gap below, so reaching
+            // the next floor no longer requires walking off the edge. Nudge
+            // past the landing window first, or the floor snap would just
+            // pull the actor back onto the same tier.
+            if !(input.vertical > 0 && r < 4 && !self.solid(col(a.x), r + 1)) {
+                a.vy = 0.;
+                return;
+            }
+            a.feet += 1.6;
         }
         let before = a.feet;
         a.vy = (a.vy + 1450. * dt).min(650.);
@@ -561,14 +582,16 @@ impl GoldRunner {
                 guard.trapped -= dt;
                 if guard.trapped <= 0. {
                     if let Some((c, r)) = guard.hole.take() {
-                        guard.body = Actor::at(
-                            if self.solid(c.saturating_sub(1), r) {
-                                c.saturating_sub(1)
-                            } else {
-                                (c + 1).min(31)
-                            },
-                            r,
-                        );
+                        let climb_col = if self.player.x > cx(c) && self.solid(c.saturating_sub(1), r) {
+                            c.saturating_sub(1)
+                        } else if self.solid((c + 1).min(31), r) {
+                            (c + 1).min(31)
+                        } else if self.solid(c.saturating_sub(1), r) {
+                            c.saturating_sub(1)
+                        } else {
+                            c
+                        };
+                        guard.body = Actor::at(climb_col, r);
                     }
                 }
             } else {
@@ -582,7 +605,7 @@ impl GoldRunner {
                         guard.body.x = cx(hole.c);
                         guard.body.feet = ROWS[hole.r] + 62.;
                         guard.body.vy = 0.;
-                        guard.trapped = 2.6;
+                        guard.trapped = 3.2;
                         guard.hole = Some((hole.c, hole.r));
                         break;
                     }
@@ -658,6 +681,32 @@ impl GoldRunner {
     #[cfg(debug_assertions)]
     pub(super) fn qa_holes(&self) -> usize {
         self.holes.len()
+    }
+    #[cfg(debug_assertions)]
+    pub(super) fn prepare_preview(&mut self, scene: &str) {
+        match scene {
+            "collection" => {
+                for gold in self.gold.iter_mut().take(3) {
+                    gold.taken = true;
+                }
+                self.collected = 3;
+                self.player = Actor::at(22, 2);
+            }
+            "exit" => {
+                for gold in &mut self.gold {
+                    gold.taken = true;
+                }
+                self.collected = self.gold.len();
+                self.player = Actor::at(self.exit_col, 0);
+                self.state = GoldState::Won;
+            }
+            "caught" => {
+                self.lives = 0;
+                self.player = Actor::at(if self.level % 2 == 1 { 19 } else { 12 }, 3);
+                self.state = GoldState::Over;
+            }
+            _ => {}
+        }
     }
 }
 
@@ -1303,9 +1352,67 @@ mod tests {
     fn pits_close_and_restore_the_floor() {
         let mut g = game();
         g.dig(1);
-        run(&mut g, 5.0, GoldInput::default());
+        run(&mut g, 4.0, GoldInput::default());
+        assert!(!g.holes.is_empty());
+        run(&mut g, 0.8, GoldInput::default());
         assert!(g.holes.is_empty());
         assert!(g.solid(13, 3));
+    }
+    #[test]
+    fn pressing_down_drops_through_unsupported_gaps() {
+        let mut g = game();
+        // Standing on tier 1 above a dug-out gap (with a rope below):
+        // pressing Down must fall through, ignoring the rope while held,
+        // and land on tier 3, instead of doing nothing.
+        g.player = Actor::at(15, 1);
+        run(
+            &mut g,
+            1.1,
+            GoldInput {
+                vertical: 1,
+                ..default()
+            },
+        );
+        assert_eq!(g.player.feet, ROWS[3]);
+        assert!(!g.player.hanging);
+        // Standing where the tier below is solid: Down must be a no-op.
+        g.player = Actor::at(25, 2);
+        run(
+            &mut g,
+            0.4,
+            GoldInput {
+                vertical: 1,
+                ..default()
+            },
+        );
+        assert_eq!(g.player.feet, ROWS[2]);
+    }
+    #[test]
+    fn ladder_approach_glides_instead_of_teleporting() {
+        let mut g = game();
+        g.player = Actor::at(9, 3);
+        g.player.x = cx(9) - 20.;
+        let before = g.player.x;
+        run(
+            &mut g,
+            1. / 120.,
+            GoldInput {
+                vertical: -1,
+                ..default()
+            },
+        );
+        let moved = g.player.x - before;
+        assert!(moved > 0.5 && moved < 5., "x moved {moved} in one frame");
+        run(
+            &mut g,
+            1.2,
+            GoldInput {
+                vertical: -1,
+                ..default()
+            },
+        );
+        assert_eq!(g.player.feet, ROWS[2]);
+        assert!((g.player.x - cx(9)).abs() < 1.);
     }
     #[test]
     fn ladder_reaches_both_endpoints() {
@@ -1368,7 +1475,7 @@ mod tests {
         run(&mut g, 0.35, GoldInput::default());
         assert!(g.guards[0].trapped > 0.);
         assert_eq!(g.guards[0].hole, Some((13, 3)));
-        run(&mut g, 2.8, GoldInput::default());
+        run(&mut g, 3.15, GoldInput::default());
         assert!(g.guards[0].hole.is_none());
         assert!(g.guards[0].trapped <= 0.);
     }
@@ -1455,7 +1562,7 @@ mod tests {
                     target.node()
                 );
             }
-            assert_eq!(g.collected, 10);
+            assert_eq!(g.collected, 8);
             let exit = Actor::at(g.exit_col, 0);
             for _ in 0..12000 {
                 if g.player.node() == exit.node() && (g.player.x - exit.x).abs() < 10. {

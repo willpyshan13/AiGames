@@ -113,6 +113,8 @@ pub struct Literacy {
     pub reviewing: bool,
     pub finished: bool,
     pub map: bool,
+    pub trace_points: Vec<bevy::prelude::Vec2>,
+    pub trace_coverage: u32,
 }
 impl Default for Literacy {
     fn default() -> Self {
@@ -129,6 +131,8 @@ impl Default for Literacy {
             reviewing: false,
             finished: false,
             map: true,
+            trace_points: Vec::new(),
+            trace_coverage: 0,
         }
     }
 }
@@ -145,6 +149,32 @@ impl Literacy {
         self.reviewing = false;
         self.finished = false;
         self.map = false;
+        self.clear_trace();
+    }
+    pub fn trace_point(&mut self, point: bevy::prelude::Vec2) -> bool {
+        if self.map || self.finished || self.stage != 2 || self.trace_points.len() >= 512 {
+            return false;
+        }
+        let point = point.clamp(bevy::prelude::Vec2::ZERO, bevy::prelude::Vec2::ONE);
+        if self
+            .trace_points
+            .last()
+            .is_some_and(|last| last.distance(point) < 0.006)
+        {
+            return false;
+        }
+        self.trace_points.push(point);
+        let col = (point.x * 5.).floor().min(4.) as u32;
+        let row = (point.y * 5.).floor().min(4.) as u32;
+        self.trace_coverage |= 1 << (row * 5 + col);
+        true
+    }
+    pub fn trace_complete(&self) -> bool {
+        self.trace_points.len() >= 100 && self.trace_coverage.count_ones() >= 8
+    }
+    pub fn clear_trace(&mut self) {
+        self.trace_points.clear();
+        self.trace_coverage = 0;
     }
     pub fn word_index(&self) -> usize {
         self.unit * 4 + self.card
@@ -167,6 +197,7 @@ impl Literacy {
         if self.map
             || self.finished
             || self.stage == 0
+            || self.stage == 2
             || (self.checked && self.correct)
             || !self.options().contains(&value)
         {
@@ -175,14 +206,14 @@ impl Literacy {
         self.checked = false;
         self.selected = Some(value);
         self.check();
-        if self.correct {
+        if self.correct && self.reviewing {
             self.mistakes
                 .retain(|&(card, stage)| (card, stage) != (self.card, self.stage));
         }
     }
 
     pub fn check(&mut self) {
-        if self.checked || self.stage == 0 || self.finished {
+        if self.checked || self.stage == 0 || self.stage == 2 || self.finished {
             return;
         }
         let Some(selected) = self.selected else {
@@ -200,7 +231,11 @@ impl Literacy {
         }
     }
     pub fn next(&mut self) {
-        if self.finished || (self.stage != 0 && !self.checked) {
+        if self.finished
+            || (self.stage != 0
+                && !(self.stage == 2 && self.trace_complete())
+                && !(self.checked && self.correct))
+        {
             return;
         }
         self.selected = None;
@@ -213,8 +248,11 @@ impl Literacy {
             } else {
                 self.finish();
             }
+        } else if self.stage == 2 && !self.trace_complete() {
+            return;
         } else if self.stage < 3 {
             self.stage += 1;
+            self.clear_trace();
         } else if self.card < 3 {
             self.card += 1;
             self.stage = 0;
@@ -241,6 +279,21 @@ impl Literacy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::prelude::Vec2;
+
+    fn complete_trace(g: &mut Literacy) {
+        let strokes = [
+            (Vec2::new(0.30, 0.30), Vec2::new(0.70, 0.30)),
+            (Vec2::new(0.70, 0.30), Vec2::new(0.70, 0.70)),
+            (Vec2::new(0.30, 0.50), Vec2::new(0.70, 0.50)),
+            (Vec2::new(0.30, 0.70), Vec2::new(0.70, 0.70)),
+        ];
+        for (from, to) in strokes {
+            for i in 0..28 {
+                g.trace_point(from.lerp(to, i as f32 / 27.));
+            }
+        }
+    }
     #[test]
     fn wrong_choice_can_be_corrected_without_leaving_the_question() {
         let mut g = Literacy::default();
@@ -252,12 +305,42 @@ mod tests {
         g.select(0);
         assert!(g.correct);
         assert_eq!(g.stage, 1);
-        assert!(g.mistakes.is_empty());
+        assert_eq!(g.mistakes, vec![(0, 1)]);
         assert_eq!(g.combo, 1);
         g.select(0);
         assert_eq!(g.combo, 1, "repeated taps must not award extra progress");
         g.next();
         assert_eq!(g.stage, 2);
+    }
+
+    #[test]
+    fn tracing_requires_a_real_stroke_and_can_be_cleared() {
+        let mut g = Literacy::default();
+        g.start(0);
+        g.next();
+        g.select(0);
+        g.next();
+        assert_eq!(g.stage, 2);
+        g.next();
+        assert_eq!(g.stage, 2, "cannot skip the tracing exercise");
+        complete_trace(&mut g);
+        assert!(g.trace_complete());
+        g.clear_trace();
+        assert!(!g.trace_complete());
+        assert!(g.trace_points.is_empty());
+    }
+
+    #[test]
+    fn completing_trace_unlocks_sentence_practice() {
+        let mut g = Literacy::default();
+        g.start(0);
+        g.next();
+        g.select(0);
+        g.next();
+        complete_trace(&mut g);
+        g.next();
+        assert_eq!(g.stage, 3);
+        assert!(g.trace_points.is_empty());
     }
 
     #[test]
@@ -279,32 +362,38 @@ mod tests {
         let mut g = Literacy::default();
         g.start(0);
         g.next();
-        g.selected = Some(1);
-        g.check();
+        g.select(1);
+        assert!(!g.correct);
+        g.next();
+        assert_eq!(g.stage, 1, "cannot skip past an incorrect choice");
+        g.select(0);
+        assert!(g.correct);
         g.next();
         while !g.reviewing {
-            if g.stage > 0 {
-                g.selected = Some(g.word_index());
-                g.check();
+            if g.stage == 2 {
+                complete_trace(&mut g);
+            } else if g.stage > 0 {
+                g.select(g.word_index());
             }
             g.next();
         }
         assert_eq!((g.card, g.stage), (0, 1));
         assert!(!g.finished);
-        g.selected = Some(2);
-        g.check();
+        g.select(2);
+        assert!(!g.correct);
         g.next();
         assert!(!g.finished);
-        g.selected = Some(0);
-        g.check();
+        g.select(0);
+        assert!(g.correct);
         g.next();
         assert!(g.finished);
         assert_eq!(g.progress.xp, 40);
         g.start(0);
         while !g.finished {
-            if g.stage > 0 {
-                g.selected = Some(g.word_index());
-                g.check();
+            if g.stage == 2 {
+                complete_trace(&mut g);
+            } else if g.stage > 0 {
+                g.select(g.word_index());
             }
             g.next();
         }

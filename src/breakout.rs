@@ -46,6 +46,7 @@ struct BreakoutBrick {
     hue: usize,
     moving: bool,
     boss: bool,
+    special: bool,
     flash: f32,
 }
 
@@ -149,34 +150,50 @@ impl BreakoutGame {
         self.combo = 0;
         self.combo_for = 0.;
         self.elapsed = 0.;
-        let rows = match stage {
-            1 => 4,
-            2 => 5,
-            _ => 4,
-        };
-        for row in 0..rows {
-            for col in 0..10 {
-                if stage == 3 && row == 0 && (3..=6).contains(&col) {
-                    continue;
+        if stage == 1 {
+            // The approved opening layout has a readable 14-brick rainbow
+            // cluster with one marked special brick, rather than a dense wall.
+            for (row, columns) in [(0, 5), (1, 5), (2, 4)] {
+                for col in 0..columns {
+                    let x = 78. + col as f32 * 150.;
+                    let y = 78. + row as f32 * 43.;
+                    self.bricks.push(BreakoutBrick {
+                        base_x: x,
+                        pos: Vec2::new(x, y),
+                        size: Vec2::new(132., 30.),
+                        hp: 1,
+                        max_hp: 1,
+                        hue: (row + col) % 6,
+                        moving: false,
+                        boss: false,
+                        special: row == 1 && col == 2,
+                        flash: 0.,
+                    });
                 }
-                let x = 70. + col as f32 * 77.;
-                let y = 73. + row as f32 * 38.;
-                let hp = if stage > 1 && (row + col) % 5 == 0 {
-                    2
-                } else {
-                    1
-                };
-                self.bricks.push(BreakoutBrick {
-                    base_x: x,
-                    pos: Vec2::new(x, y),
-                    size: Vec2::new(70., 29.),
-                    hp,
-                    max_hp: hp,
-                    hue: (row as usize + stage as usize - 1) % 6,
-                    moving: stage >= 2 && row % 2 == 1,
-                    boss: false,
-                    flash: 0.,
-                });
+            }
+        } else {
+            let rows = if stage == 2 { 5 } else { 4 };
+            for row in 0..rows {
+                for col in 0..10 {
+                    if stage == 3 && row == 0 && (3..=6).contains(&col) {
+                        continue;
+                    }
+                    let x = 70. + col as f32 * 77.;
+                    let y = 73. + row as f32 * 38.;
+                    let hp = if (row + col) % 5 == 0 { 2 } else { 1 };
+                    self.bricks.push(BreakoutBrick {
+                        base_x: x,
+                        pos: Vec2::new(x, y),
+                        size: Vec2::new(70., 29.),
+                        hp,
+                        max_hp: hp,
+                        hue: (row as usize + stage as usize - 1) % 6,
+                        moving: row % 2 == 1,
+                        boss: false,
+                        special: false,
+                        flash: 0.,
+                    });
+                }
             }
         }
         if stage == 3 {
@@ -189,6 +206,7 @@ impl BreakoutGame {
                 hue: 5,
                 moving: true,
                 boss: true,
+                special: true,
                 flash: 0.,
             });
         }
@@ -227,12 +245,12 @@ impl BreakoutGame {
 
     fn brick_color(hue: usize) -> Color {
         match hue % 6 {
-            0 => Color::srgb(0.98, 0.36, 0.45),
-            1 => Color::srgb(1., 0.60, 0.29),
-            2 => Color::srgb(0.98, 0.79, 0.33),
-            3 => Color::srgb(0.38, 0.83, 0.66),
-            4 => Color::srgb(0.32, 0.65, 0.99),
-            _ => Color::srgb(0.70, 0.44, 0.96),
+            0 => Color::srgb(0.12, 0.88, 1.),
+            1 => Color::srgb(0.13, 0.62, 1.),
+            2 => Color::srgb(0.10, 0.78, 0.92),
+            3 => Color::srgb(0.38, 0.91, 1.),
+            4 => Color::srgb(0.36, 0.52, 1.),
+            _ => Color::srgb(0.81, 0.34, 1.),
         }
     }
 
@@ -248,7 +266,7 @@ impl BreakoutGame {
         }
     }
 
-    fn on_brick_hit(&mut self, center: Vec2, hue: usize, destroyed: bool, boss: bool) {
+    fn on_brick_hit(&mut self, center: Vec2, hue: usize, destroyed: bool, boss: bool, special: bool) {
         self.combo = if self.combo_for > 0. {
             self.combo.saturating_add(1).min(9)
         } else {
@@ -263,8 +281,8 @@ impl BreakoutGame {
         );
         if destroyed {
             self.destroyed += 1;
-            if self.destroyed % 6 == 0 {
-                let kind = match (self.destroyed / 6) % 3 {
+            if special || self.destroyed % 6 == 0 {
+                let kind = match (self.destroyed + u32::from(special)) % 3 {
                     1 => BonusKind::Wide,
                     2 => BonusKind::Multi,
                     _ => BonusKind::Laser,
@@ -323,6 +341,7 @@ impl BreakoutGame {
                     brick.hue,
                     brick.hp == 0,
                     brick.boss,
+                    brick.special,
                 ));
                 brick.pos.y + brick.size.y
             } else {
@@ -334,8 +353,8 @@ impl BreakoutGame {
                 life: 0.15,
             });
         }
-        for (center, hue, destroyed, boss) in hits {
-            self.on_brick_hit(center, hue, destroyed, boss);
+        for (center, hue, destroyed, boss, special) in hits {
+            self.on_brick_hit(center, hue, destroyed, boss, special);
         }
     }
 
@@ -425,9 +444,19 @@ impl BreakoutGame {
                         let top = ball.pos.y + BALL_R - brick.pos.y;
                         let bottom = brick.pos.y + brick.size.y - (ball.pos.y - BALL_R);
                         if left.min(right) < top.min(bottom) {
-                            ball.vel.x = -ball.vel.x;
+                            if left < right {
+                                ball.pos.x = brick.pos.x - BALL_R - 0.5;
+                                ball.vel.x = -ball.vel.x.abs();
+                            } else {
+                                ball.pos.x = brick.pos.x + brick.size.x + BALL_R + 0.5;
+                                ball.vel.x = ball.vel.x.abs();
+                            }
+                        } else if top < bottom {
+                            ball.pos.y = brick.pos.y - BALL_R - 0.5;
+                            ball.vel.y = -ball.vel.y.abs();
                         } else {
-                            ball.vel.y = -ball.vel.y;
+                            ball.pos.y = brick.pos.y + brick.size.y + BALL_R + 0.5;
+                            ball.vel.y = ball.vel.y.abs();
                         }
                         brick.hp -= 1;
                         brick.flash = 0.18;
@@ -436,17 +465,18 @@ impl BreakoutGame {
                             brick.hue,
                             brick.hp == 0,
                             brick.boss,
+                            brick.special,
                         ));
                         break;
                     }
                 }
             }
-            for (center, hue, destroyed, boss) in hit_events {
-                self.on_brick_hit(center, hue, destroyed, boss);
+            for (center, hue, destroyed, boss, special) in hit_events {
+                self.on_brick_hit(center, hue, destroyed, boss, special);
             }
             for ball in &mut self.balls {
                 ball.trail.push(ball.pos);
-                if ball.trail.len() > 5 {
+                if ball.trail.len() > 2 {
                     ball.trail.remove(0);
                 }
             }
@@ -612,367 +642,653 @@ pub(super) fn breakout_ui(
     viewport_height: f32,
 ) {
     let game = &s.breakout;
-    let board_w = (viewport_width - 48.)
-        .min((viewport_height - 118.) * 1.8)
-        .min(1100.)
-        .max(300.);
-    let board_h = board_w * FIELD_H / FIELD_W;
+    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
+        super::backdrop_cover_bounds(viewport_width, viewport_height, 1672., 941.);
+    let portrait = viewport_height >= viewport_width;
+    let side_w = if !portrait && viewport_width < 600. {
+        (viewport_width * 0.28).clamp(88., 142.)
+    } else if viewport_width < 900. {
+        142.
+    } else {
+        188.
+    };
+    let narrow_portrait_controls = portrait && viewport_width < 320.;
+    let portrait_control_scale = if narrow_portrait_controls {
+        (viewport_width / 394.).clamp(0.68, 1.)
+    } else {
+        ((viewport_width - 14.) / 380.6).clamp(0.68, 1.)
+    };
+    let board_left = if portrait { 12. } else { side_w + 34. };
+    let board_top = if portrait { 72. } else { 18. };
+    let board_w = if portrait {
+        (viewport_width - 24.).max(1.)
+    } else {
+        let landscape_chrome_h = if viewport_height < 500. { 70. } else { 112. };
+        (viewport_width - side_w - 54.)
+            .max(120.)
+            .min((viewport_height - landscape_chrome_h).max(120.) * 1.8)
+            .max(120.)
+    };
+    let board_h = if portrait {
+        // Keep the playfield above the controls even on very short portrait
+        // windows. A 120px floor used to push the paddle under the button row.
+        (viewport_height - board_top - if narrow_portrait_controls { 110. } else { 76. }).max(1.)
+    } else {
+        board_w * FIELD_H / FIELD_W
+    };
+    let landscape_button_scale = if portrait {
+        1.
+    } else {
+        ((board_w - 16.) / 206.).clamp(0.55, 1.)
+    };
     let scale = board_w / FIELD_W;
-    let small = viewport_height < 680.;
+    let scale_y = board_h / FIELD_H;
+    let ball_scale = (scale * scale_y).sqrt();
+    let small = viewport_height < 680. || viewport_width < 1000.;
+    let remaining = game.bricks.iter().filter(|brick| brick.hp > 0).count();
     commands
         .spawn((
             UiRoot,
             Node {
                 width: Val::Percent(100.),
                 height: Val::Percent(100.),
-                padding: UiRect::all(Val::Px(12.)),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                row_gap: Val::Px(8.),
+                overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(Color::srgb(0.05, 0.08, 0.16)),
+            BackgroundColor(Color::srgb(0.025, 0.035, 0.09)),
         ))
         .with_children(|root| {
-            root.spawn(Node {
-                width: Val::Px(board_w),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                ..row()
-            })
-            .with_children(|bar| {
+            root.spawn((
+                ImageNode::new(art.storybook.breakout_neon.clone()),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(backdrop_left),
+                    top: Val::Px(backdrop_top),
+                    width: Val::Px(backdrop_width),
+                    height: Val::Px(backdrop_height),
+                    ..default()
+                },
+            ));
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    display: if portrait {
+                        Display::None
+                    } else {
+                        Display::Flex
+                    },
+                    left: Val::Px(16.),
+                    top: Val::Px(18.),
+                    width: Val::Px(side_w),
+                    height: Val::Px(if small { 48. } else { 60. }),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border: UiRect::all(Val::Px(2.)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.05, 0.09, 0.22, 0.94)),
+                BorderColor(Color::srgb(0.22, 0.83, 1.)),
+                BorderRadius::all(Val::Px(14.)),
+            ))
+            .with_children(|title| {
                 label(
-                    bar,
+                    title,
                     art,
                     "霓虹打砖块",
-                    if small { 22. } else { 28. },
-                    Color::srgb(0.91, 0.96, 1.),
+                    if small { 18. } else { 23. },
+                    Color::srgb(0.62, 0.96, 1.),
+                );
+            });
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    display: if portrait {
+                        Display::None
+                    } else {
+                        Display::Flex
+                    },
+                    left: Val::Px(16.),
+                    top: Val::Px(if small { 76. } else { 90. }),
+                    width: Val::Px(side_w),
+                    height: Val::Px(if small { 178. } else { 212. }),
+                    padding: UiRect::all(Val::Px(if small { 9. } else { 13. })),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(if small { 7. } else { 11. }),
+                    border: UiRect::all(Val::Px(1.5)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.025, 0.055, 0.15, 0.91)),
+                BorderColor(Color::srgba(0.24, 0.72, 1., 0.86)),
+                BorderRadius::all(Val::Px(12.)),
+            ))
+            .with_children(|panel| {
+                label(
+                    panel,
+                    art,
+                    format!("第 {} 关", game.stage),
+                    if small { 15. } else { 19. },
+                    Color::srgb(0.39, 0.91, 1.),
                 );
                 label(
-                    bar,
+                    panel,
                     art,
-                    format!(
-                        "第 {} 关  ·  {} 分  ·  ♥ {}",
-                        game.stage, game.score, game.lives
-                    ),
-                    if small { 15. } else { 18. },
-                    Color::srgb(1., 0.82, 0.46),
+                    format!("得分  {:>6}", game.score),
+                    if small { 13. } else { 16. },
+                    Color::WHITE,
                 );
-                bar.spawn(Node {
-                    column_gap: Val::Px(6.),
-                    ..row()
-                })
-                .with_children(|actions| {
-                    button(
-                        actions,
+                label(
+                    panel,
+                    art,
+                    format!("生命  {} ♥", game.lives),
+                    if small { 13. } else { 16. },
+                    Color::srgb(1., 0.45, 0.72),
+                );
+                label(
+                    panel,
+                    art,
+                    format!("剩余砖块  {remaining}"),
+                    if small { 12. } else { 15. },
+                    Color::srgb(1., 0.81, 0.42),
+                );
+                label(
+                    panel,
+                    art,
+                    game.stage_name(),
+                    if small { 11. } else { 13. },
+                    Color::srgb(0.71, 0.78, 0.96),
+                );
+            });
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    display: if portrait {
+                        Display::None
+                    } else {
+                        Display::Flex
+                    },
+                    left: Val::Px(16.),
+                    top: Val::Px(if small { 264. } else { 320. }),
+                    width: Val::Px(side_w),
+                    height: Val::Px(if small { 58. } else { 72. }),
+                    padding: UiRect::all(Val::Px(8.)),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border: UiRect::all(Val::Px(1.)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.035, 0.065, 0.16, 0.86)),
+                BorderColor(Color::srgba(0.58, 0.31, 1., 0.78)),
+                BorderRadius::all(Val::Px(10.)),
+            ))
+            .with_children(|hint| {
+                label(
+                    hint,
+                    art,
+                    "点击场地发球\n拖动挡板瞄准",
+                    if small { 10. } else { 12. },
+                    Color::srgb(0.79, 0.81, 0.96),
+                );
+            });
+            if portrait {
+                root.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(12.),
+                        right: Val::Px(12.),
+                        top: Val::Px(8.),
+                        height: Val::Px(54.),
+                        padding: UiRect::horizontal(Val::Px(10.)),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        ..row()
+                    },
+                    BackgroundColor(Color::srgba(0.025, 0.055, 0.15, 0.94)),
+                    BorderColor(Color::srgba(0.24, 0.72, 1., 0.86)),
+                    BorderRadius::all(Val::Px(12.)),
+                ))
+                .with_children(|header| {
+                    label(header, art, "霓虹打砖块", 20., Color::srgb(0.62, 0.96, 1.));
+                    label(
+                        header,
                         art,
-                        if game.ready {
-                            "发球"
-                        } else if game.paused {
-                            "继续"
-                        } else {
-                            "暂停"
-                        },
-                        Action::BreakoutToggle,
-                        if small { 62. } else { 72. },
-                        38.,
-                        Color::srgb(0.18, 0.58, 0.59),
+                        format!(
+                            "第{}关 · {}分 · {}♥ · {}砖",
+                            game.stage, game.score, game.lives, remaining
+                        ),
+                        13.,
                         Color::WHITE,
                     );
                     button(
-                        actions,
+                        header,
                         art,
-                        "重来",
-                        Action::BreakoutReset,
-                        if small { 62. } else { 72. },
-                        38.,
-                        Color::srgb(0.34, 0.34, 0.56),
-                        Color::WHITE,
-                    );
-                    button(
-                        actions,
-                        art,
-                        "游戏库",
+                        "库",
                         Action::Library,
-                        if small { 72. } else { 82. },
-                        38.,
-                        SLATE,
+                        44.,
+                        34.,
+                        Color::srgb(0.07, 0.12, 0.28),
                         Color::WHITE,
                     );
                 });
-            });
-            root.spawn((
-                BreakoutBoard,
-                WorldInputBlocker,
-                Node {
-                    width: Val::Px(board_w),
-                    height: Val::Px(board_h),
-                    position_type: PositionType::Relative,
-                    overflow: Overflow::clip(),
-                    border: UiRect::all(Val::Px(3.)),
-                    ..default()
-                },
-                BackgroundColor(Color::srgb(0.06, 0.12, 0.22)),
-                BorderColor(Color::srgb(0.30, 0.65, 0.78)),
-                BorderRadius::all(Val::Px(15.)),
-            ))
-            .with_children(|board| {
-                // Small stars and lane glows make the playfield feel like an arcade cabinet.
-                for i in 0..31 {
-                    let x = ((i * 173 + 39) % 850 + 24) as f32;
-                    let y = ((i * 97 + 31) % 420 + 25) as f32;
-                    place(
-                        board,
-                        x,
-                        y,
-                        2.5,
-                        2.5,
-                        scale,
-                        Color::srgba(0.65, 0.85, 1., 0.29),
-                        2.,
-                    );
-                }
-                place(
-                    board,
-                    0.,
-                    478.,
-                    FIELD_W,
-                    22.,
-                    scale,
-                    Color::srgb(0.10, 0.22, 0.34),
-                    0.,
-                );
-                for brick in game.bricks.iter().filter(|brick| brick.hp > 0) {
-                    let color = if brick.flash > 0. {
-                        Color::WHITE
-                    } else if brick.boss {
-                        Color::srgb(0.47, 0.30, 0.72)
-                    } else {
-                        BreakoutGame::brick_color(brick.hue)
-                    };
-                    let x = brick.pos.x * scale;
-                    let y = brick.pos.y * scale;
-                    let w = brick.size.x * scale;
-                    let h = brick.size.y * scale;
-                    board
-                        .spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px(x),
-                                top: Val::Px(y),
-                                width: Val::Px(w),
-                                height: Val::Px(h),
-                                border: UiRect::all(Val::Px(if brick.max_hp > 1 {
-                                    2.
-                                } else {
-                                    0.
-                                })),
-                                align_items: AlignItems::Center,
-                                justify_content: JustifyContent::Center,
-                                ..default()
-                            },
-                            BackgroundColor(color),
-                            BorderColor(Color::srgba(1., 1., 1., 0.68)),
-                            BorderRadius::all(Val::Px(7. * scale)),
-                        ))
-                        .with_children(|tile| {
-                            if brick.boss {
-                                label(
-                                    tile,
-                                    art,
-                                    format!("核心  ♥ {}", brick.hp),
-                                    17. * scale.max(0.8),
-                                    Color::WHITE,
-                                );
-                            }
-                            tile.spawn((
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    left: Val::Percent(8.),
-                                    right: Val::Percent(8.),
-                                    top: Val::Px(4. * scale),
-                                    height: Val::Px(3. * scale),
-                                    ..default()
-                                },
-                                BackgroundColor(Color::srgba(1., 1., 1., 0.50)),
-                                BorderRadius::all(Val::Px(2.)),
-                            ));
-                        });
-                }
-                for beam in &game.beams {
-                    place(
-                        board,
-                        beam.x - 3.,
-                        beam.end_y,
-                        6.,
-                        PADDLE_Y - beam.end_y,
-                        scale,
-                        Color::srgba(0.48, 0.96, 1., (beam.life / 0.15).clamp(0., 1.)),
-                        3.,
-                    );
-                }
-                for drop in &game.drops {
-                    let color = drop.kind.color();
-                    board
-                        .spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px((drop.pos.x - 17.) * scale),
-                                top: Val::Px((drop.pos.y - 17.) * scale),
-                                width: Val::Px(34. * scale),
-                                height: Val::Px(34. * scale),
-                                align_items: AlignItems::Center,
-                                justify_content: JustifyContent::Center,
-                                ..default()
-                            },
-                            BackgroundColor(color),
-                            BorderRadius::all(Val::Percent(50.)),
-                        ))
-                        .with_children(|p| {
-                            label(p, art, drop.kind.label(), 17. * scale.max(0.8), NAVY)
-                        });
-                }
-                for spark in &game.sparks {
-                    let alpha = (spark.life / 0.38).clamp(0., 1.);
-                    place(
-                        board,
-                        spark.pos.x - 3.,
-                        spark.pos.y - 3.,
-                        6.,
-                        6.,
-                        scale,
-                        spark.color.with_alpha(alpha),
-                        3.,
-                    );
-                }
-                for ball in &game.balls {
-                    for (index, point) in ball.trail.iter().enumerate() {
-                        let alpha = (index as f32 + 1.) / (ball.trail.len() as f32 + 1.) * 0.26;
+            }
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(board_left),
+                top: Val::Px(board_top),
+                width: Val::Px(board_w),
+                height: Val::Px(board_h),
+                ..default()
+            })
+            .with_children(|slot| {
+                slot.spawn((
+                    BreakoutBoard,
+                    WorldInputBlocker,
+                    Node {
+                        width: Val::Px(board_w),
+                        height: Val::Px(board_h),
+                        position_type: PositionType::Relative,
+                        overflow: Overflow::clip(),
+                        border: UiRect::all(Val::Px(3.)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.025, 0.045, 0.13)),
+                    BorderColor(Color::srgb(0.24, 0.88, 1.)),
+                    BorderRadius::all(Val::Px(10.)),
+                ))
+                .with_children(|board| {
+                    // Fine grid lines repeat the perspective grid in the cabinet art.
+                    for column in 1..12 {
                         place(
                             board,
-                            point.x - BALL_R,
-                            point.y - BALL_R,
-                            BALL_R * 2.,
-                            BALL_R * 2.,
-                            scale,
-                            Color::srgba(1., 0.78, 0.37, alpha),
+                            column as f32 * 75. * scale,
+                            0.,
+                            1.2 * scale,
+                            board_h,
+                            1.,
+                            Color::srgba(0.12, 0.58, 0.96, 0.24),
+                            0.,
+                        );
+                    }
+                    for row in 1..8 {
+                        place(
+                            board,
+                            0.,
+                            row as f32 * 62.5 * scale_y,
+                            board_w,
+                            1.2 * scale_y,
+                            1.,
+                            Color::srgba(0.12, 0.58, 0.96, 0.24),
+                            0.,
+                        );
+                    }
+                    for brick in game.bricks.iter().filter(|brick| brick.hp > 0) {
+                        let color = if brick.flash > 0. {
+                            Color::WHITE
+                        } else if brick.boss {
+                            Color::srgb(0.55, 0.23, 0.95)
+                        } else {
+                            BreakoutGame::brick_color(brick.hue)
+                        };
+                        let x = brick.pos.x * scale;
+                        let y = brick.pos.y * scale_y;
+                        let w = brick.size.x * scale;
+                        let h = brick.size.y * scale_y;
+                        board
+                            .spawn((
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(x),
+                                    top: Val::Px(y),
+                                    width: Val::Px(w),
+                                    height: Val::Px(h),
+                                    border: UiRect::all(Val::Px(if brick.max_hp > 1 {
+                                        2.
+                                    } else {
+                                        0.
+                                    })),
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::Center,
+                                    ..default()
+                                },
+                                BackgroundColor(color),
+                                BorderColor(Color::srgba(0.62, 0.98, 1., 0.95)),
+                                BorderRadius::all(Val::Px(4. * scale)),
+                            ))
+                            .with_children(|tile| {
+                                if brick.special {
+                                    tile.spawn((
+                                        Node {
+                                            width: Val::Px(12. * scale),
+                                            height: Val::Px(12. * scale),
+                                            border: UiRect::all(Val::Px(1.5 * scale)),
+                                            ..default()
+                                        },
+                                        BackgroundColor(Color::srgb(0.84, 0.96, 1.)),
+                                        BorderColor(Color::srgb(0.14, 0.93, 1.)),
+                                        BorderRadius::all(Val::Px(1. * scale)),
+                                        Transform::from_rotation(Quat::from_rotation_z(
+                                            std::f32::consts::FRAC_PI_4,
+                                        )),
+                                    ));
+                                }
+                                if brick.boss {
+                                    label(
+                                        tile,
+                                        art,
+                                        format!("核心  ♥ {}", brick.hp),
+                                        17. * scale.max(0.8),
+                                        Color::WHITE,
+                                    );
+                                }
+                                tile.spawn((
+                                    Node {
+                                        position_type: PositionType::Absolute,
+                                        left: Val::Percent(8.),
+                                        right: Val::Percent(8.),
+                                        top: Val::Px(4. * scale_y),
+                                        height: Val::Px(3. * scale_y),
+                                        ..default()
+                                    },
+                                    BackgroundColor(Color::srgba(0.78, 1., 1., 0.65)),
+                                    BorderRadius::all(Val::Px(2.)),
+                                ));
+                            });
+                    }
+                    for beam in &game.beams {
+                        place(
+                            board,
+                            (beam.x - 3.) * scale,
+                            beam.end_y * scale_y,
+                            6. * scale,
+                            (PADDLE_Y - beam.end_y) * scale_y,
+                            1.,
+                            Color::srgba(0.48, 0.96, 1., (beam.life / 0.15).clamp(0., 1.)),
+                            3.,
+                        );
+                    }
+                    for drop in &game.drops {
+                        let color = drop.kind.color();
+                        board
+                            .spawn((
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(drop.pos.x * scale - 17. * ball_scale),
+                                    top: Val::Px(drop.pos.y * scale_y - 17. * ball_scale),
+                                    width: Val::Px(34. * ball_scale),
+                                    height: Val::Px(34. * ball_scale),
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::Center,
+                                    ..default()
+                                },
+                                BackgroundColor(color),
+                                BorderRadius::all(Val::Percent(50.)),
+                            ))
+                            .with_children(|p| {
+                                label(p, art, drop.kind.label(), 17. * scale.max(0.8), NAVY)
+                            });
+                    }
+                    for spark in &game.sparks {
+                        let alpha = (spark.life / 0.38).clamp(0., 1.);
+                        place(
+                            board,
+                            spark.pos.x * scale - 3. * ball_scale,
+                            spark.pos.y * scale_y - 3. * ball_scale,
+                            6. * ball_scale,
+                            6. * ball_scale,
+                            1.,
+                            spark.color.with_alpha(alpha),
+                            3.,
+                        );
+                    }
+                    for ball in &game.balls {
+                        for (index, point) in ball.trail.iter().enumerate() {
+                            let alpha = (index as f32 + 1.) / (ball.trail.len() as f32 + 1.) * 0.19;
+                            place(
+                                board,
+                                point.x * scale - BALL_R * ball_scale,
+                                point.y * scale_y - BALL_R * ball_scale,
+                                BALL_R * 2. * ball_scale,
+                                BALL_R * 2. * ball_scale,
+                                1.,
+                                Color::srgba(1., 0.78, 0.37, alpha),
+                                BALL_R,
+                            );
+                        }
+                        place(
+                            board,
+                            ball.pos.x * scale - 13. * ball_scale,
+                            ball.pos.y * scale_y - 13. * ball_scale,
+                            26. * ball_scale,
+                            26. * ball_scale,
+                            1.,
+                            Color::srgba(1., 0.68, 0.24, 0.30),
+                            13.,
+                        );
+                        place(
+                            board,
+                            ball.pos.x * scale - BALL_R * ball_scale,
+                            ball.pos.y * scale_y - BALL_R * ball_scale,
+                            BALL_R * 2. * ball_scale,
+                            BALL_R * 2. * ball_scale,
+                            1.,
+                            Color::srgb(1., 0.93, 0.65),
                             BALL_R,
                         );
                     }
+                    let width = game.paddle_width();
                     place(
                         board,
-                        ball.pos.x - 13.,
-                        ball.pos.y - 13.,
-                        26.,
-                        26.,
-                        scale,
-                        Color::srgba(1., 0.68, 0.24, 0.30),
-                        13.,
+                        game.paddle_x * scale - (width * 0.5 + 6.) * scale,
+                        board_h - 49. * scale_y - 4. * scale_y,
+                        (width + 12.) * scale,
+                        24. * scale_y,
+                        1.,
+                        Color::srgba(0.20, 0.84, 0.96, 0.22),
+                        11.,
                     );
                     place(
                         board,
-                        ball.pos.x - BALL_R,
-                        ball.pos.y - BALL_R,
-                        BALL_R * 2.,
-                        BALL_R * 2.,
-                        scale,
-                        Color::srgb(1., 0.93, 0.65),
-                        BALL_R,
+                        game.paddle_x * scale - width * 0.5 * scale,
+                        board_h - 49. * scale_y,
+                        width * scale,
+                        15. * scale_y,
+                        1.,
+                        Color::srgb(0.27, 0.82, 0.96),
+                        8.,
                     );
-                }
-                let width = game.paddle_width();
-                place(
-                    board,
-                    game.paddle_x - width * 0.5 - 6.,
-                    PADDLE_Y - 4.,
-                    width + 12.,
-                    24.,
-                    scale,
-                    Color::srgba(0.20, 0.84, 0.96, 0.22),
-                    11.,
-                );
-                place(
-                    board,
-                    game.paddle_x - width * 0.5,
-                    PADDLE_Y,
-                    width,
-                    15.,
-                    scale,
-                    Color::srgb(0.27, 0.82, 0.96),
-                    8.,
-                );
-                place(
-                    board,
-                    game.paddle_x - width * 0.39,
-                    PADDLE_Y + 3.,
-                    width * 0.78,
-                    3.,
-                    scale,
-                    Color::srgba(1., 1., 1., 0.65),
-                    2.,
-                );
-                if game.ready || game.paused || game.over || game.won {
-                    let title = if game.won {
-                        "全部通关！"
-                    } else if game.over {
-                        "游戏结束"
-                    } else if game.paused {
-                        "已暂停"
-                    } else {
-                        "准备发球"
-                    };
-                    let hint = if game.won {
-                        "好厉害！再玩一次刷新纪录"
-                    } else if game.over {
-                        "点击重来，再试一次"
-                    } else if game.paused {
-                        "点继续或按 P 回到战场"
-                    } else {
-                        "点击棋盘或按空格开始"
-                    };
-                    board
-                        .spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Percent(30.),
-                                top: Val::Percent(51.),
-                                width: Val::Percent(40.),
-                                padding: UiRect::all(Val::Px(10.)),
-                                align_items: AlignItems::Center,
-                                flex_direction: FlexDirection::Column,
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.05, 0.12, 0.22, 0.78)),
-                            BorderRadius::all(Val::Px(12.)),
-                        ))
-                        .with_children(|p| {
-                            label(
-                                p,
-                                art,
-                                title,
-                                if small { 22. } else { 28. },
-                                Color::srgb(1., 0.84, 0.53),
-                            );
-                            label(p, art, hint, if small { 12. } else { 15. }, Color::WHITE);
-                        });
-                }
-            });
-            label(
-                root,
-                art,
-                format!(
-                    "{}  ·  左右拖动挡板  ·  接住道具：宽 / 多 / 激{}",
-                    game.stage_name(),
-                    if game.combo >= 2 && game.combo_for > 0. {
-                        format!("  ·  连击 ×{}", game.combo)
-                    } else {
-                        String::new()
+                    place(
+                        board,
+                        game.paddle_x * scale - width * 0.39 * scale,
+                        board_h - 46. * scale_y,
+                        width * 0.78 * scale,
+                        3. * scale_y,
+                        1.,
+                        Color::srgba(1., 1., 1., 0.65),
+                        2.,
+                    );
+                    if game.ready || game.paused || game.over || game.won {
+                        let title = if game.won {
+                            "全部通关！"
+                        } else if game.over {
+                            "游戏结束"
+                        } else if game.paused {
+                            "已暂停"
+                        } else {
+                            "准备发球"
+                        };
+                        let hint = if game.won {
+                            "好厉害！再玩一次刷新纪录"
+                        } else if game.over {
+                            "点击重来，再试一次"
+                        } else if game.paused {
+                            "点继续或按 P 回到战场"
+                        } else {
+                            "点击棋盘或按空格开始"
+                        };
+                        board
+                            .spawn((
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Percent(30.),
+                                    top: Val::Percent(51.),
+                                    width: Val::Percent(40.),
+                                    padding: UiRect::all(Val::Px(10.)),
+                                    align_items: AlignItems::Center,
+                                    flex_direction: FlexDirection::Column,
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.05, 0.12, 0.22, 0.78)),
+                                BorderRadius::all(Val::Px(12.)),
+                            ))
+                            .with_children(|p| {
+                                label(
+                                    p,
+                                    art,
+                                    title,
+                                    if small { 22. } else { 28. },
+                                    Color::srgb(1., 0.84, 0.53),
+                                );
+                                label(p, art, hint, if small { 12. } else { 15. }, Color::WHITE);
+                            });
                     }
+                });
+            });
+            let controls_top = if portrait {
+                viewport_height - if narrow_portrait_controls { 102. } else { 56. }
+            } else {
+                (board_top + board_h + 12.)
+                    .min(viewport_height - 50.)
+                    .max(0.)
+            };
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(if portrait { 14. } else { 16. }),
+                top: Val::Px(controls_top),
+                width: Val::Px(if portrait {
+                    142. * portrait_control_scale
+                } else {
+                    side_w
+                }),
+                column_gap: Val::Px(8. * if portrait { portrait_control_scale } else { 1. }),
+                ..row()
+            })
+            .with_children(|controls| {
+                button(
+                    controls,
+                    art,
+                    "◀",
+                    Action::BreakoutNudge(-1),
+                    if portrait {
+                        side_w * 0.46 * portrait_control_scale
+                    } else {
+                        ((side_w - 8.) / 2.).max(32.)
+                    },
+                    42.,
+                    Color::srgb(0.06, 0.22, 0.48),
+                    Color::WHITE,
+                );
+                button(
+                    controls,
+                    art,
+                    "▶",
+                    Action::BreakoutNudge(1),
+                    if portrait {
+                        side_w * 0.46 * portrait_control_scale
+                    } else {
+                        ((side_w - 8.) / 2.).max(32.)
+                    },
+                    42.,
+                    Color::srgb(0.06, 0.22, 0.48),
+                    Color::WHITE,
+                );
+            });
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(if portrait {
+                    if narrow_portrait_controls {
+                        14.
+                    } else {
+                        viewport_width - 256. * portrait_control_scale
+                    }
+                } else {
+                    board_left
+                }),
+                top: Val::Px(controls_top + if narrow_portrait_controls { 50. } else { 0. }),
+                width: Val::Px(if portrait {
+                    if narrow_portrait_controls {
+                        (viewport_width - 28.).max(120.)
+                    } else {
+                        244. * portrait_control_scale
+                    }
+                } else {
+                    board_w
+                }),
+                justify_content: if narrow_portrait_controls {
+                    JustifyContent::Center
+                } else {
+                    JustifyContent::FlexEnd
+                },
+                column_gap: Val::Px(
+                    8. * if portrait {
+                        portrait_control_scale
+                    } else {
+                        landscape_button_scale
+                    },
                 ),
-                if small { 13. } else { 16. },
-                SOFT,
-            );
+                ..row()
+            })
+            .with_children(|controls| {
+                button(
+                    controls,
+                    art,
+                    if game.ready {
+                        "发球"
+                    } else if game.paused {
+                        "继续"
+                    } else {
+                        "暂停"
+                    },
+                    Action::BreakoutToggle,
+                    (if small { 70. } else { 88. })
+                        * if portrait {
+                            portrait_control_scale
+                        } else {
+                            landscape_button_scale
+                        },
+                    42.,
+                    Color::srgb(0.12, 0.30, 0.78),
+                    Color::WHITE,
+                );
+                button(
+                    controls,
+                    art,
+                    "重来",
+                    Action::BreakoutReset,
+                    (if small { 64. } else { 78. })
+                        * if portrait {
+                            portrait_control_scale
+                        } else {
+                            landscape_button_scale
+                        },
+                    42.,
+                    Color::srgb(0.18, 0.17, 0.47),
+                    Color::WHITE,
+                );
+                button(
+                    controls,
+                    art,
+                    "游戏库",
+                    Action::Library,
+                    (if small { 72. } else { 84. })
+                        * if portrait {
+                            portrait_control_scale
+                        } else {
+                            landscape_button_scale
+                        },
+                    42.,
+                    Color::srgb(0.07, 0.12, 0.28),
+                    Color::WHITE,
+                );
+            });
         });
 }
 
@@ -984,12 +1300,23 @@ mod tests {
     fn stage_has_bricks_and_serve_ball_tracks_paddle() {
         let mut game = BreakoutGame::new();
         assert_eq!(game.stage, 1);
-        assert_eq!(game.bricks.len(), 40);
+        assert_eq!(game.bricks.len(), 14);
+        assert!(game.bricks.iter().any(|brick| brick.special));
         game.move_paddle(700.);
         assert_eq!(game.balls[0].pos.x, 700.);
         game.launch();
         assert!(!game.ready);
         assert!(game.balls[0].vel.y < 0.);
+    }
+
+    #[test]
+    fn ball_trail_keeps_two_points_for_neon_afterimage() {
+        let mut game = BreakoutGame::new();
+        game.launch();
+        for _ in 0..8 {
+            game.advance(0.02);
+        }
+        assert_eq!(game.balls[0].trail.len(), 2);
     }
 
     #[test]
@@ -1036,14 +1363,21 @@ mod tests {
     fn ball_breaks_a_brick_and_scores() {
         let mut game = BreakoutGame::new();
         game.launch();
-        let brick = &game.bricks[34];
+        let brick_index = game
+            .bricks
+            .iter()
+            .position(|brick| !brick.special)
+            .expect("stage 1 has ordinary bricks");
+        let brick = &game.bricks[brick_index];
         game.balls[0].pos = Vec2::new(
             brick.pos.x + brick.size.x * 0.5,
             brick.pos.y + brick.size.y + 11.,
         );
         game.balls[0].vel = Vec2::new(0., -360.);
-        game.advance(0.05);
-        assert_eq!(game.bricks[34].hp, 0);
+        // One integration step isolates a single brick contact. Longer frames
+        // can advance the ball through the one-cell row gap after its bounce.
+        game.advance(0.009);
+        assert_eq!(game.bricks[brick_index].hp, 0);
         assert!(game.score > 0);
         assert!(game.balls[0].vel.y > 0.);
     }

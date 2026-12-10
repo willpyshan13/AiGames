@@ -6,6 +6,10 @@ const H: f32 = 1536.;
 const HALF: f32 = 22.;
 const BODY: f32 = 66.;
 
+fn descent_landscape_scale(width: f32, height: f32) -> f32 {
+    (width * 0.625 / W).min(height / 1180.).max(0.1)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Tile {
     Stone,
@@ -107,7 +111,10 @@ impl DescentGame {
             hearts: 5,
             immunity: 0.,
             standing: Some(2),
-            seed: 0x93ab219,
+            seed: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| (d.as_nanos() as u64) ^ 0x93ab219)
+                .unwrap_or(0x93ab219),
             next_y: 1470.,
             route_x: 650.,
             elapsed: 0.,
@@ -143,19 +150,38 @@ impl DescentGame {
         while self.next_y < self.camera + H + 360. {
             let y = self.next_y;
             let x = (self.route_x + (self.rand() - 0.5) * 560.).clamp(32., 792.);
-            let width = 190. + self.rand() * 55.;
+            let depth_floor = 1 + ((y - 376.).max(0.) / 140.) as u32;
+            let band = ((depth_floor.saturating_sub(1)) / 10).min(9);
+            // Each ten-floor band introduces one more platform behavior. Early
+            // routes remain readable; later routes narrow the safe landing area.
+            let width = (245. - band as f32 * 8.5 + self.rand() * 35.).max(158.);
             let r = self.rand();
-            let kind = if r < 0.18 {
-                Tile::Cracked
-            } else if r < 0.31 {
-                Tile::Conveyor
-            } else if r < 0.41 {
+            // Keep the generated route itself landable; spikes belong on
+            // side hazards only, otherwise a roll can remove the next safe
+            // platform and create an unjumpable gap.
+            let spring_p = if band >= 2 {
+                0.15 + band as f32 * 0.01
+            } else {
+                0.
+            };
+            let conveyor_p = if band >= 1 {
+                0.17 + band as f32 * 0.01
+            } else {
+                0.
+            };
+            let cracked_p = 0.18 + band as f32 * 0.018;
+            let kind = if r < spring_p {
                 Tile::Spring
+            } else if r < spring_p + conveyor_p {
+                Tile::Conveyor
+            } else if r < spring_p + conveyor_p + cracked_p {
+                Tile::Cracked
             } else {
                 Tile::Stone
             };
             self.ledges.push(Ledge::new(x, y, width, kind));
-            if self.rand() < 0.4 {
+            let hazard_chance = ((band.saturating_sub(1)) as f32 * 0.055).min(0.40);
+            if hazard_chance > 0. && self.rand() < hazard_chance {
                 let hazard_x = if x < 430. { 790. } else { 40. };
                 self.ledges
                     .push(Ledge::new(hazard_x, y + 30., 170., Tile::Spikes));
@@ -189,7 +215,7 @@ impl DescentGame {
             }
         }
     }
-    fn step(&mut self, dt: f32, input: i8) {
+    fn step(&mut self, dt: f32, input: i8, viewport_height: f32) {
         self.elapsed += dt;
         self.immunity = (self.immunity - dt).max(0.);
         let speed = (64. + (self.floor as f32) * 1.1).min(190.);
@@ -262,7 +288,9 @@ impl DescentGame {
         }
         self.deepest = self.deepest.max(self.feet);
         self.floor = 1 + ((self.deepest - 376.).max(0.) / 140.) as u32;
-        if self.feet - self.camera - BODY <= 110. || self.feet - self.camera > H + BODY {
+        if self.feet - self.camera - BODY <= 110.
+            || self.feet - self.camera > viewport_height + BODY
+        {
             self.state = DescentState::Over;
         }
         if self.floor >= 100 && !self.endless && self.state == DescentState::Playing {
@@ -271,6 +299,9 @@ impl DescentGame {
         self.generate();
     }
     fn advance(&mut self, dt: f32, input: i8) {
+        self.advance_in_view(dt, input, H);
+    }
+    fn advance_in_view(&mut self, dt: f32, input: i8, viewport_height: f32) {
         if self.state != DescentState::Playing {
             return;
         }
@@ -278,7 +309,7 @@ impl DescentGame {
         let mut left = dt.min(0.2);
         while left > 0.00001 && self.state == DescentState::Playing {
             let t = left.min(1. / 120.);
-            self.step(t, input);
+            self.step(t, input, viewport_height);
             left -= t;
         }
         if matches!(self.state, DescentState::Over | DescentState::Cleared) {
@@ -315,15 +346,25 @@ pub(super) fn descent_input(
     };
     let mut left = keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft);
     let mut right = keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight);
+    let landscape = window.width() > window.height();
+    let landscape_scale = descent_landscape_scale(window.width(), window.height());
+    let landscape_view_height = window.height() / landscape_scale;
     for point in touches.iter().map(|t| t.position()).chain(
         mouse
             .pressed(MouseButton::Left)
             .then(|| window.cursor_position())
             .flatten(),
     ) {
-        let p = point / Vec2::new(window.width(), window.height()) * Vec2::new(W, H);
-        left |= p.distance(Vec2::new(140., 1406.)) < 100.;
-        right |= p.distance(Vec2::new(884., 1406.)) < 100.;
+        if landscape {
+            let p = point / landscape_scale;
+            let control_y = landscape_view_height - 122.;
+            left |= p.distance(Vec2::new(140., control_y)) < 100.;
+            right |= p.distance(Vec2::new(884., control_y)) < 100.;
+        } else {
+            let p = point / Vec2::new(window.width(), window.height()) * Vec2::new(W, H);
+            left |= p.distance(Vec2::new(140., 1406.)) < 100.;
+            right |= p.distance(Vec2::new(884., 1406.)) < 100.;
+        }
     }
     let previous = s.descent.state;
     if std::env::var_os("MAGNET_CAPTURE").is_none()
@@ -357,16 +398,16 @@ pub(super) fn descent_input(
         s.ui_dirty = true;
         return;
     }
-    s.descent.advance(
-        time.delta_secs(),
-        if left == right {
-            0
-        } else if left {
-            -1
-        } else {
-            1
-        },
-    );
+    let direction = if left == right {
+        0
+    } else if left {
+        -1
+    } else {
+        1
+    };
+    let viewport_height = if landscape { landscape_view_height } else { H };
+    s.descent
+        .advance_in_view(time.delta_secs(), direction, viewport_height);
     s.ui_dirty |= previous != s.descent.state || s.descent.state == DescentState::Playing;
 }
 
@@ -489,6 +530,10 @@ pub(super) fn descent_ui(
     width: f32,
     height: f32,
 ) {
+    if width > height {
+        descent_landscape_ui(commands, s, art, a, width, height);
+        return;
+    }
     let g = &s.descent;
     let sx = width / W;
     let sy = height / H;
@@ -704,6 +749,569 @@ pub(super) fn descent_ui(
                         });
                 });
             }
+        });
+}
+
+fn descent_landscape_ui(
+    commands: &mut Commands,
+    s: &Session,
+    art: &Art,
+    a: &DescentArt,
+    width: f32,
+    height: f32,
+) {
+    let g = &s.descent;
+    let scene_scale = descent_landscape_scale(width, height);
+    let scene_width = W * scene_scale;
+    let side_width = (width - scene_width).max(0.);
+    let ui_scale = (height / 540.).clamp(0.66, 1.);
+    let view_height = height / scene_scale;
+    commands
+        .spawn((
+            UiRoot,
+            WorldInputBlocker,
+            Node {
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.015, 0.035, 0.06)),
+        ))
+        .with_children(|root| {
+            let mut main_background = ImageNode::new(a.background.clone());
+            main_background.image_mode = NodeImageMode::Stretch;
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.),
+                    top: Val::Px(0.),
+                    width: Val::Px(scene_width),
+                    height: Val::Px(height),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                main_background,
+            ))
+            .with_children(|scene| {
+                scene.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.),
+                        top: Val::Px(0.),
+                        width: Val::Px(scene_width),
+                        height: Val::Px(height),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.01, 0.035, 0.06, 0.2)),
+                ));
+                for ledge in &g.ledges {
+                    let y = ledge.y - g.camera;
+                    if ledge.gone || y < 0. || y > view_height + 80. {
+                        continue;
+                    }
+                    let (index, h, offset) = match ledge.kind {
+                        Tile::Stone => (0, 46., 0.),
+                        Tile::Cracked => (1, 64., 0.),
+                        Tile::Conveyor => (2, 55., 0.),
+                        Tile::Spikes => (3, 78., -35.),
+                        Tile::Spring => (4, 106., 0.),
+                    };
+                    let shake = if ledge.crumble.is_some() {
+                        (g.elapsed * 80.).sin() * 3.
+                    } else {
+                        0.
+                    };
+                    sprite(
+                        scene,
+                        a,
+                        index,
+                        ledge.x + shake,
+                        y + offset,
+                        ledge.w,
+                        h,
+                        scene_scale,
+                        scene_scale,
+                        false,
+                    );
+                }
+                if g.immunity <= 0. || (g.elapsed * 14.) as u32 % 2 == 0 {
+                    let frame = if g.standing.is_none() {
+                        11
+                    } else if g.moving {
+                        9 + (g.elapsed * 8.) as usize % 2
+                    } else {
+                        8
+                    };
+                    sprite(
+                        scene,
+                        a,
+                        frame,
+                        g.x - 55.,
+                        g.feet - g.camera - 78.,
+                        94.,
+                        78.,
+                        scene_scale,
+                        scene_scale,
+                        g.direction < 0,
+                    );
+                }
+
+                scene.spawn((
+                    node(20., 0., W - 40., 76., scene_scale, scene_scale),
+                    BackgroundColor(Color::srgba(0.025, 0.035, 0.055, 0.91)),
+                ));
+                for i in 0..5 {
+                    sprite(
+                        scene,
+                        a,
+                        if i < g.hearts { 6 } else { 7 },
+                        36. + i as f32 * 52.,
+                        16.,
+                        42.,
+                        40.,
+                        scene_scale,
+                        scene_scale,
+                        false,
+                    );
+                }
+                text_at(
+                    scene,
+                    art,
+                    format!("第 {} 层", g.floor),
+                    380.,
+                    11.,
+                    250.,
+                    30.,
+                    Color::srgb(1., 0.81, 0.37),
+                    scene_scale,
+                    scene_scale,
+                );
+                scene
+                    .spawn((
+                        Button,
+                        Action::DescentToggle,
+                        node(W - 94., 10., 68., 56., scene_scale, scene_scale),
+                    ))
+                    .with_children(|button| {
+                        sprite(
+                            button,
+                            a,
+                            14,
+                            0.,
+                            0.,
+                            68.,
+                            56.,
+                            scene_scale,
+                            scene_scale,
+                            false,
+                        );
+                    });
+                for i in 0..8 {
+                    sprite(
+                        scene,
+                        a,
+                        5,
+                        16. + i as f32 * 124.,
+                        76.,
+                        124.,
+                        34.,
+                        scene_scale,
+                        scene_scale,
+                        false,
+                    );
+                }
+                let control_y = view_height - 220.;
+                sprite(
+                    scene,
+                    a,
+                    12,
+                    42.,
+                    control_y,
+                    196.,
+                    196.,
+                    scene_scale,
+                    scene_scale,
+                    false,
+                );
+                sprite(
+                    scene,
+                    a,
+                    13,
+                    W - 238.,
+                    control_y,
+                    196.,
+                    196.,
+                    scene_scale,
+                    scene_scale,
+                    false,
+                );
+            });
+
+            if side_width > 0. {
+                let mut side_background = ImageNode::new(a.background.clone());
+                side_background.image_mode = NodeImageMode::Stretch;
+                root.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(scene_width),
+                        top: Val::Px(0.),
+                        width: Val::Px(side_width),
+                        height: Val::Px(height),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    side_background,
+                ))
+                .with_children(|side| {
+                    side.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(0.),
+                            top: Val::Px(0.),
+                            width: Val::Percent(100.),
+                            height: Val::Percent(100.),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.015, 0.045, 0.075, 0.55)),
+                    ));
+                    let pad = 14. * ui_scale;
+                    let panel_width = (side_width - pad * 2.).max(1.);
+                    side.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(pad),
+                            top: Val::Px(12. * ui_scale),
+                            width: Val::Px(panel_width),
+                            height: Val::Px((height - 24. * ui_scale).max(1.)),
+                            border: UiRect::all(Val::Px(ui_scale)),
+                            padding: UiRect::all(Val::Px(1.)),
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.02, 0.065, 0.11, 0.92)),
+                        BorderColor(Color::srgba(0.38, 0.65, 0.75, 0.82)),
+                        BorderRadius::all(Val::Px(18. * ui_scale)),
+                    ))
+                    .with_children(|panel| {
+                        let base_width = panel_width / ui_scale;
+                        let local_x = 16.;
+                        let content_width = base_width - 32.;
+                        let title = match g.state {
+                            DescentState::Ready => "勇闯地下100层",
+                            DescentState::Playing => "平台提示",
+                            DescentState::Paused => "暂停挑战",
+                            DescentState::Over => "挑战结束",
+                            DescentState::Cleared => "抵达100层！",
+                        };
+                        text_at(
+                            panel,
+                            art,
+                            title,
+                            local_x,
+                            13.,
+                            content_width,
+                            25.,
+                            Color::srgb(1., 0.86, 0.63),
+                            ui_scale,
+                            ui_scale,
+                        );
+                        let subtitle = match g.state {
+                            DescentState::Ready => "持续向下 · 移动寻找落点",
+                            DescentState::Playing => "接下来会遇到的落脚平台",
+                            DescentState::Paused => "游戏已暂停 · 继续你的下潜",
+                            DescentState::Over => "挑战抵达以下深度",
+                            DescentState::Cleared => "主线完成 · 可继续无尽挑战",
+                        };
+                        text_at(
+                            panel,
+                            art,
+                            subtitle,
+                            local_x,
+                            45.,
+                            content_width,
+                            18.,
+                            Color::srgb(0.68, 0.83, 0.86),
+                            ui_scale,
+                            ui_scale,
+                        );
+                        let floor_text = if g.state == DescentState::Ready {
+                            format!("最佳纪录 {} 层", g.best)
+                        } else {
+                            format!("第 {} / 100 层", g.floor.min(100))
+                        };
+                        text_at(
+                            panel,
+                            art,
+                            floor_text,
+                            local_x,
+                            80.,
+                            content_width,
+                            18.,
+                            Color::WHITE,
+                            ui_scale,
+                            ui_scale,
+                        );
+                        panel.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(local_x * ui_scale),
+                                top: Val::Px(106. * ui_scale),
+                                width: Val::Px(content_width * ui_scale),
+                                height: Val::Px(11. * ui_scale),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.2, 0.32, 0.37, 0.95)),
+                            BorderRadius::all(Val::Px(5. * ui_scale)),
+                        ));
+                        panel.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(local_x * ui_scale),
+                                top: Val::Px(106. * ui_scale),
+                                width: Val::Px(
+                                    content_width * g.floor.clamp(1, 100) as f32 / 100. * ui_scale,
+                                ),
+                                height: Val::Px(11. * ui_scale),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb(0.93, 0.61, 0.27)),
+                            BorderRadius::all(Val::Px(5. * ui_scale)),
+                        ));
+                        text_at(
+                            panel,
+                            art,
+                            "接下来",
+                            local_x,
+                            129.,
+                            content_width,
+                            18.,
+                            Color::srgb(0.74, 0.88, 0.89),
+                            ui_scale,
+                            ui_scale,
+                        );
+                        let mut next = g
+                            .ledges
+                            .iter()
+                            .filter(|ledge| !ledge.gone && ledge.y > g.feet + 12.)
+                            .collect::<Vec<_>>();
+                        next.sort_by(|left, right| left.y.total_cmp(&right.y));
+                        for i in 0..3 {
+                            let y = 154. + i as f32 * 58.;
+                            panel.spawn((
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(local_x * ui_scale),
+                                    top: Val::Px(y * ui_scale),
+                                    width: Val::Px(content_width * ui_scale),
+                                    height: Val::Px(49. * ui_scale),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.045, 0.15, 0.22, 0.93)),
+                                BorderColor(Color::srgba(0.3, 0.48, 0.54, 0.82)),
+                                BorderRadius::all(Val::Px(9. * ui_scale)),
+                            ));
+                            if let Some(ledge) = next.get(i) {
+                                let (name, detail, color) = match ledge.kind {
+                                    Tile::Stone => {
+                                        ("稳固平台", "安全落脚", Color::srgb(0.42, 0.57, 0.48))
+                                    }
+                                    Tile::Cracked => {
+                                        ("碎裂平台", "落脚后会裂", Color::srgb(0.72, 0.43, 0.27))
+                                    }
+                                    Tile::Conveyor => {
+                                        ("传送平台", "会带动移动", Color::srgb(0.23, 0.52, 0.69))
+                                    }
+                                    Tile::Spikes => {
+                                        ("尖刺平台", "避开危险", Color::srgb(0.72, 0.28, 0.23))
+                                    }
+                                    Tile::Spring => {
+                                        ("弹簧平台", "落地会反弹", Color::srgb(0.4, 0.62, 0.46))
+                                    }
+                                };
+                                panel.spawn((
+                                    Node {
+                                        position_type: PositionType::Absolute,
+                                        left: Val::Px((local_x + 11.) * ui_scale),
+                                        top: Val::Px((y + 9.) * ui_scale),
+                                        width: Val::Px(31. * ui_scale),
+                                        height: Val::Px(31. * ui_scale),
+                                        ..default()
+                                    },
+                                    BackgroundColor(color),
+                                    BorderRadius::all(Val::Px(5. * ui_scale)),
+                                ));
+                                text_at(
+                                    panel,
+                                    art,
+                                    name,
+                                    local_x + 51.,
+                                    y + 3.,
+                                    content_width - 57.,
+                                    17.,
+                                    Color::srgb(0.95, 0.96, 0.91),
+                                    ui_scale,
+                                    ui_scale,
+                                );
+                                text_at(
+                                    panel,
+                                    art,
+                                    detail,
+                                    local_x + 51.,
+                                    y + 25.,
+                                    content_width - 57.,
+                                    13.,
+                                    Color::srgb(0.66, 0.79, 0.81),
+                                    ui_scale,
+                                    ui_scale,
+                                );
+                            } else {
+                                text_at(
+                                    panel,
+                                    art,
+                                    "正在生成下潜路线",
+                                    local_x + 10.,
+                                    y + 8.,
+                                    content_width - 20.,
+                                    14.,
+                                    Color::srgb(0.77, 0.84, 0.83),
+                                    ui_scale,
+                                    ui_scale,
+                                );
+                            }
+                        }
+                        text_at(
+                            panel,
+                            art,
+                            "左右移动 · 持续向下",
+                            local_x,
+                            338.,
+                            content_width,
+                            15.,
+                            Color::srgb(0.94, 0.81, 0.59),
+                            ui_scale,
+                            ui_scale,
+                        );
+                        text_at(
+                            panel,
+                            art,
+                            "方向键或 A / D 移动",
+                            local_x,
+                            361.,
+                            content_width,
+                            12.,
+                            Color::srgb(0.67, 0.8, 0.81),
+                            ui_scale,
+                            ui_scale,
+                        );
+                        if g.state == DescentState::Ready {
+                            descent_landscape_button(
+                                panel,
+                                art,
+                                "开始挑战",
+                                Action::DescentStart,
+                                local_x,
+                                401.,
+                                content_width,
+                                52.,
+                                ui_scale,
+                                Color::srgb(0.89, 0.51, 0.12),
+                            );
+                        } else if g.state == DescentState::Paused {
+                            descent_landscape_button(
+                                panel,
+                                art,
+                                "继续挑战",
+                                Action::DescentToggle,
+                                local_x,
+                                401.,
+                                content_width,
+                                52.,
+                                ui_scale,
+                                Color::srgb(0.19, 0.49, 0.61),
+                            );
+                        } else if g.state == DescentState::Over {
+                            descent_landscape_button(
+                                panel,
+                                art,
+                                "再来一次",
+                                Action::DescentStart,
+                                local_x,
+                                401.,
+                                content_width,
+                                52.,
+                                ui_scale,
+                                Color::srgb(0.72, 0.32, 0.2),
+                            );
+                        } else if g.state == DescentState::Cleared {
+                            descent_landscape_button(
+                                panel,
+                                art,
+                                "继续无尽挑战",
+                                Action::DescentEndless,
+                                local_x,
+                                401.,
+                                content_width,
+                                52.,
+                                ui_scale,
+                                Color::srgb(0.25, 0.52, 0.4),
+                            );
+                        }
+                        descent_landscape_button(
+                            panel,
+                            art,
+                            "返回游戏库",
+                            Action::Library,
+                            local_x,
+                            463.,
+                            content_width,
+                            38.,
+                            ui_scale,
+                            Color::srgb(0.17, 0.27, 0.33),
+                        );
+                    });
+                });
+            }
+        });
+}
+
+fn descent_landscape_button(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    title: &str,
+    action: Action,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    scale: f32,
+    color: Color,
+) {
+    parent
+        .spawn((
+            Button,
+            action,
+            Node {
+                border: UiRect::all(Val::Px(scale)),
+                ..node(x, y, width, height, scale, scale)
+            },
+            BackgroundColor(color),
+            BorderColor(Color::srgba(0.72, 0.83, 0.8, 0.82)),
+            BorderRadius::all(Val::Px(9. * scale)),
+        ))
+        .with_children(|button| {
+            text_at(
+                button,
+                art,
+                title,
+                0.,
+                height * 0.17 * scale,
+                width * scale,
+                18. * scale,
+                Color::WHITE,
+                1.,
+                1.,
+            );
         });
 }
 

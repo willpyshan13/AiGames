@@ -480,6 +480,14 @@ impl ElementGame {
         &MISSIONS[self.stage]
     }
 
+    fn learning_phase(&self) -> (&'static str, usize, usize) {
+        match self.stage {
+            0..=1 => ("认识水和氧", self.stage + 1, 2),
+            2..=7 => ("常见分子", self.stage - 1, 6),
+            _ => ("对比相似配方", self.stage - 7, 3),
+        }
+    }
+
     pub(super) fn remaining(&self, number: u8) -> usize {
         let required = self
             .mission()
@@ -728,33 +736,809 @@ pub(super) fn element_fact(number: u8) -> &'static str {
     }
 }
 
+fn element_palette(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    game: &ElementGame,
+    width: f32,
+    height: f32,
+    compact: bool,
+) {
+    let pad = if compact { 8. } else { 12. };
+    let card_gap = if compact { 4. } else { 6. };
+    // Keep the approved 4 × 10 element-card grid and its visual footprint.
+    // Each text line gets a fixed vertical lane so glyph metrics cannot stack
+    // the number, symbol, and Chinese name on top of one another.
+    let card_w = ((width - pad * 2. - card_gap * 3.) / 4.).min(88.);
+    let card_h = ((height - pad * 2. - 32. - card_gap * 9.) / 10.).clamp(18., 54.);
+    parent
+        .spawn((
+            Node {
+                width: Val::Px(width),
+                height: Val::Px(height),
+                padding: UiRect::all(Val::Px(pad)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(8.),
+                border: UiRect::all(Val::Px(1.5)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.018, 0.06, 0.11)),
+            BorderColor(Color::srgb(0.12, 0.38, 0.54)),
+            BorderRadius::all(Val::Px(16.)),
+        ))
+        .with_children(|panel| {
+            panel
+                .spawn(Node {
+                    width: Val::Percent(100.),
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    ..row()
+                })
+                .with_children(|head| {
+                    label(
+                        head,
+                        art,
+                        "元素卡片",
+                        if compact { 13. } else { 17. },
+                        Color::srgb(0.75, 0.91, 1.),
+                    );
+                    label(
+                        head,
+                        art,
+                        "1–40",
+                        if compact { 10. } else { 12. },
+                        Color::srgb(0.57, 0.75, 0.86),
+                    );
+                });
+            panel
+                .spawn(Node {
+                    width: Val::Percent(100.),
+                    flex_grow: 1.,
+                    flex_wrap: FlexWrap::Wrap,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_content: AlignContent::SpaceBetween,
+                    row_gap: Val::Px(card_gap),
+                    column_gap: Val::Px(card_gap),
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                })
+                .with_children(|grid| {
+                    for element in ELEMENTS {
+                        let wanted = game.remaining(element.number) > 0 && !game.complete;
+                        let selected = game.last_seen == Some(element.number);
+                        let color = element_tile_color(&element);
+                        grid.spawn((
+                            Button,
+                            ButtonTone(color),
+                            Action::ElementPick(element.number),
+                            Node {
+                                width: Val::Px(card_w),
+                                height: Val::Px(card_h),
+                                min_width: Val::Px(card_w),
+                                padding: UiRect {
+                                    top: Val::Px(if compact { 2. } else { 5. }),
+                                    right: Val::Px(3.),
+                                    bottom: Val::Px(2.),
+                                    left: Val::Px(3.),
+                                },
+                                flex_direction: FlexDirection::Column,
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::SpaceBetween,
+                                border: UiRect::all(Val::Px(if wanted { 2. } else { 1. })),
+                                ..default()
+                            },
+                            BackgroundColor(if selected {
+                                color.with_alpha(1.)
+                            } else {
+                                color.with_alpha(0.82)
+                            }),
+                            BorderColor(if wanted {
+                                Color::srgb(1., 0.75, 0.25)
+                            } else {
+                                Color::srgba(0.7, 0.86, 1., 0.45)
+                            }),
+                            BorderRadius::all(Val::Px(8.)),
+                        ))
+                        .with_children(|card| {
+                            card.spawn((
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(5.),
+                                    top: Val::Px(1.),
+                                    ..default()
+                                },
+                                Text::new(element.number.to_string()),
+                                TextFont {
+                                    font: art.font.clone(),
+                                    font_size: (card_h * 0.20).clamp(5.5, 10.),
+                                    ..default()
+                                },
+                                TextColor(Color::srgba(1., 1., 1., 0.88)),
+                            ));
+                            element_card_line(
+                                card,
+                                art,
+                                element.symbol,
+                                card_h * 0.27,
+                                card_h * 0.40,
+                                (card_h * 0.42).clamp(8., 19.),
+                                Color::WHITE,
+                            );
+                            element_card_line(
+                                card,
+                                art,
+                                element.name,
+                                card_h * 0.68,
+                                card_h * 0.30,
+                                (card_h * 0.23).clamp(6., 12.),
+                                Color::WHITE,
+                            );
+                        });
+                    }
+                });
+        });
+}
+
+fn element_portrait_ui(
+    commands: &mut Commands,
+    game: &ElementGame,
+    art: &Art,
+    width: f32,
+    height: f32,
+) {
+    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
+        super::backdrop_cover_bounds(width, height, 1672., 941.);
+    let outer = (width * 0.025).clamp(8., 14.);
+    let micro_portrait = height < 420.;
+    let short_portrait = height < 620.;
+    let gap = if micro_portrait {
+        3.5
+    } else if short_portrait {
+        4.
+    } else {
+        5.
+    };
+    let header_h = if micro_portrait { 32. } else { 36. };
+    let mission_h = if micro_portrait {
+        52.
+    } else {
+        (height * 0.12).clamp(64., 96.)
+    };
+    let workspace_h = if micro_portrait {
+        106.
+    } else if short_portrait {
+        (height * 0.24).clamp(140., 200.)
+    } else {
+        (height * 0.28).clamp(160., 250.)
+    };
+    let detail_h = if micro_portrait {
+        30.
+    } else if short_portrait {
+        34.
+    } else {
+        (height * 0.06).clamp(36., 52.)
+    };
+    let footer_h = if micro_portrait { 14. } else { 20. };
+    let palette_h =
+        (height - outer * 2. - header_h - mission_h - workspace_h - detail_h - footer_h - gap * 5.)
+            .max(84.);
+    let content_w = width - outer * 2.;
+    let selected_number = game.last_seen.unwrap_or(game.mission().atoms[0]);
+    let selected = &ELEMENTS[usize::from(selected_number - 1)];
+    let mission = game.mission();
+
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                padding: UiRect::all(Val::Px(outer)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(gap),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.018, 0.055, 0.105)),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                ImageNode::new(art.element_backdrop.clone()),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(backdrop_left),
+                    top: Val::Px(backdrop_top),
+                    width: Val::Px(backdrop_width),
+                    height: Val::Px(backdrop_height),
+                    ..default()
+                },
+            ));
+            root.spawn(Node {
+                width: Val::Px(content_w),
+                height: Val::Px(header_h),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                column_gap: Val::Px(6.),
+                ..row()
+            })
+            .with_children(|head| {
+                label(head, art, "元素实验室", 17., Color::WHITE);
+                label(
+                    head,
+                    art,
+                    format!(
+                        "{} · {}/{}",
+                        game.learning_phase().0,
+                        game.picked.len(),
+                        game.mission().atoms.len()
+                    ),
+                    11.,
+                    Color::srgb(0.73, 0.86, 0.96),
+                );
+                button(
+                    head,
+                    art,
+                    "返回",
+                    Action::Library,
+                    54.,
+                    32.,
+                    Color::srgb(0.02, 0.35, 0.53),
+                    Color::WHITE,
+                );
+            });
+            root.spawn((
+                Node {
+                    width: Val::Px(content_w),
+                    height: Val::Px(mission_h),
+                    padding: UiRect::all(Val::Px(if micro_portrait { 4. } else { 7. })),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    row_gap: Val::Px(2.),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.025, 0.10, 0.18, 0.94)),
+                BorderColor(Color::srgb(0.12, 0.68, 0.92)),
+                BorderRadius::all(Val::Px(12.)),
+            ))
+            .with_children(|task| {
+                label(
+                    task,
+                    art,
+                    format!("{} · {}", game.learning_phase().0, mission.title),
+                    if micro_portrait { 12. } else { 14. },
+                    Color::WHITE,
+                );
+                label(
+                    task,
+                    art,
+                    mission.clue,
+                    if micro_portrait { 10. } else { 11. },
+                    Color::srgb(0.73, 0.86, 0.96),
+                );
+                label(
+                    task,
+                    art,
+                    format!("配方  {}", mission.formula),
+                    if micro_portrait { 14. } else { 17. },
+                    mission.color,
+                );
+            });
+
+            element_palette(root, art, game, content_w, palette_h, true);
+            molecule_workspace(root, art, game, content_w, workspace_h, true);
+
+            root.spawn((
+                Node {
+                    width: Val::Px(content_w),
+                    height: Val::Px(detail_h),
+                    padding: UiRect::axes(Val::Px(8.), Val::Px(4.)),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    column_gap: Val::Px(4.),
+                    ..row()
+                },
+                BackgroundColor(Color::srgba(0.025, 0.09, 0.15, 0.94)),
+                BorderColor(Color::srgb(0.13, 0.57, 0.75)),
+                BorderRadius::all(Val::Px(10.)),
+            ))
+            .with_children(|detail| {
+                label(
+                    detail,
+                    art,
+                    format!(
+                        "{} {} · 序数 {} · {} u",
+                        selected.name,
+                        selected.symbol,
+                        selected.number,
+                        atomic_mass(selected.number)
+                    ),
+                    11.,
+                    Color::WHITE,
+                );
+                if game.complete {
+                    button(
+                        detail,
+                        art,
+                        if game.finished { "再玩" } else { "下一关" },
+                        if game.finished {
+                            Action::ElementReset
+                        } else {
+                            Action::ElementNext
+                        },
+                        62.,
+                        30.,
+                        Color::srgb(0.10, 0.62, 0.49),
+                        Color::WHITE,
+                    );
+                }
+            });
+            root.spawn(Node {
+                width: Val::Px(content_w),
+                height: Val::Px(footer_h),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(6.),
+                ..row()
+            })
+            .with_children(|foot| {
+                label(
+                    foot,
+                    art,
+                    format!(
+                        "卡片 {}/40",
+                        game.discovered.iter().filter(|found| **found).count()
+                    ),
+                    10.,
+                    Color::srgb(0.73, 0.86, 0.96),
+                );
+                label(
+                    foot,
+                    art,
+                    game.feedback,
+                    10.,
+                    if game.wrong_flash > 0. {
+                        Color::srgb(1., 0.42, 0.42)
+                    } else {
+                        Color::srgb(1., 0.75, 0.25)
+                    },
+                );
+            });
+        });
+}
+
+fn element_card_line(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    text: impl Into<String>,
+    top: f32,
+    height: f32,
+    size: f32,
+    color: Color,
+) {
+    parent
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(2.),
+            right: Val::Px(2.),
+            top: Val::Px(top),
+            height: Val::Px(height),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        })
+        .with_children(|line| label(line, art, text, size, color));
+}
+
+fn molecule_atom(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    target: u8,
+    filled: bool,
+    size: f32,
+    compact: bool,
+    amber: Color,
+    position: Option<(f32, f32)>,
+) {
+    let element = &ELEMENTS[usize::from(target - 1)];
+    let mut node = Node {
+        width: Val::Px(size),
+        height: Val::Px(size),
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        flex_shrink: 0.,
+        border: UiRect::all(Val::Px(if filled { 3. } else { 1.5 })),
+        ..default()
+    };
+    if let Some((left, top)) = position {
+        node.position_type = PositionType::Absolute;
+        node.left = Val::Px(left);
+        node.top = Val::Px(top);
+    }
+    parent
+        .spawn((
+            node,
+            BackgroundColor(if filled {
+                atom_color(target)
+            } else {
+                Color::srgb(0.05, 0.18, 0.28)
+            }),
+            BorderColor(if filled {
+                amber
+            } else {
+                Color::srgb(0.18, 0.55, 0.70)
+            }),
+            BorderRadius::all(Val::Percent(50.)),
+        ))
+        .with_children(|atom| {
+            if filled {
+                // Specular and lower shade make the element color read as a
+                // ball while keeping the atom's symbol unobstructed.
+                atom.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Percent(17.),
+                        top: Val::Percent(13.),
+                        width: Val::Px((size * 0.20).max(7.)),
+                        height: Val::Px((size * 0.14).max(5.)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(1., 1., 1., 0.72)),
+                    BorderRadius::all(Val::Percent(50.)),
+                ));
+                atom.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Val::Percent(12.),
+                        bottom: Val::Percent(15.),
+                        width: Val::Px((size * 0.12).max(4.)),
+                        height: Val::Px((size * 0.12).max(4.)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.02, 0.07, 0.13, 0.24)),
+                    BorderRadius::all(Val::Percent(50.)),
+                ));
+            }
+            label(
+                atom,
+                art,
+                if filled { element.symbol } else { "·" },
+                if compact { 18. } else { 26. },
+                Color::WHITE,
+            );
+            if filled {
+                label(
+                    atom,
+                    art,
+                    element.name,
+                    if compact { 8. } else { 11. },
+                    Color::WHITE,
+                );
+            }
+        });
+}
+
+fn molecule_workspace(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    game: &ElementGame,
+    width: f32,
+    height: f32,
+    compact: bool,
+) {
+    let mission = game.mission();
+    let amber = Color::srgb(1., 0.75, 0.25);
+    let atom_count = mission.atoms.len();
+    let bond_w = if compact { 18. } else { 30. };
+    let atom_size_by_width =
+        ((width - 40. - bond_w * (atom_count.saturating_sub(1) as f32)) / atom_count as f32).clamp(
+            if compact { 34. } else { 48. },
+            if compact { 74. } else { 124. },
+        );
+    let atom_size = atom_size_by_width.min(((height - 112.) / 2.2).max(18.));
+    parent
+        .spawn((
+            Node {
+                width: Val::Px(width),
+                height: Val::Px(height),
+                padding: UiRect::all(Val::Px(if compact { 14. } else { 24. })),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(if compact { 12. } else { 20. }),
+                border: UiRect::all(Val::Px(1.5)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.025, 0.10, 0.18)),
+            BorderColor(Color::srgb(0.12, 0.68, 0.92)),
+            BorderRadius::all(Val::Px(18.)),
+        ))
+        .with_children(|board| {
+            board
+                .spawn(Node {
+                    width: Val::Percent(100.),
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    ..row()
+                })
+                .with_children(|head| {
+                    label(
+                        head,
+                        art,
+                        "分子搭建台",
+                        if compact { 17. } else { 23. },
+                        Color::WHITE,
+                    );
+                    label(
+                        head,
+                        art,
+                        mission.formula,
+                        if compact { 22. } else { 32. },
+                        mission.color,
+                    );
+                });
+            board
+                .spawn(Node {
+                    width: Val::Percent(100.),
+                    flex_grow: 1.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                })
+                .with_children(|model| {
+                    let model_h = (height - if compact { 126. } else { 180. }).max(atom_size * 2.2);
+                    let inner_w = (width - if compact { 28. } else { 48. }).max(atom_size * 2.2);
+                    let water_shape = mission.atoms == [1, 1, 8];
+                    if water_shape {
+                        model
+                            .spawn(Node {
+                                width: Val::Percent(100.),
+                                height: Val::Percent(100.),
+                                position_type: PositionType::Relative,
+                                ..default()
+                            })
+                            .with_children(|stage| {
+                                let h_y = (model_h * 0.58 - atom_size * 0.5).max(0.);
+                                let o_y = (model_h * 0.20 - atom_size * 0.5).max(0.);
+                                let h1_x = inner_w * 0.18 - atom_size * 0.5;
+                                let o_x = inner_w * 0.50 - atom_size * 0.5;
+                                let h2_x = inner_w * 0.82 - atom_size * 0.5;
+                                let h_count = game.picked.iter().filter(|&&n| n == 1).count();
+                                let o_count = game.picked.iter().filter(|&&n| n == 8).count();
+                                let h1_filled = h_count >= 1;
+                                let o_filled = o_count >= 1;
+                                let h2_filled = h_count >= 2;
+                                let dx = inner_w * 0.32;
+                                let dy = model_h * 0.38;
+                                let rod_len = (dx * dx + dy * dy).sqrt();
+                                let angle = dy.atan2(dx);
+                                let rod_h = (atom_size * 0.12).max(6.);
+                                let h1_cx = h1_x + atom_size * 0.5;
+                                let h_cy = h_y + atom_size * 0.5;
+                                let o_cx = o_x + atom_size * 0.5;
+                                let o_cy = o_y + atom_size * 0.5;
+                                let h2_cx = h2_x + atom_size * 0.5;
+                                stage
+                                    .spawn((
+                                        Node {
+                                            position_type: PositionType::Absolute,
+                                            left: Val::Px((h1_cx + o_cx) * 0.5 - rod_len * 0.5),
+                                            top: Val::Px((h_cy + o_cy) * 0.5 - rod_h * 0.5),
+                                            width: Val::Px(rod_len),
+                                            height: Val::Px(rod_h),
+                                            ..default()
+                                        },
+                                        BackgroundColor(Color::srgb(0.035, 0.25, 0.37)),
+                                        BorderRadius::all(Val::Percent(50.)),
+                                        Transform::from_rotation(Quat::from_rotation_z(-angle)),
+                                    ))
+                                    .with_children(|rod| {
+                                        rod.spawn((
+                                            Node {
+                                                width: Val::Percent(82.),
+                                                height: Val::Px((atom_size * 0.055).max(3.)),
+                                                ..default()
+                                            },
+                                            BackgroundColor(Color::srgb(0.42, 0.91, 1.)),
+                                            BorderRadius::all(Val::Percent(50.)),
+                                        ));
+                                    });
+                                stage
+                                    .spawn((
+                                        Node {
+                                            position_type: PositionType::Absolute,
+                                            left: Val::Px((o_cx + h2_cx) * 0.5 - rod_len * 0.5),
+                                            top: Val::Px((o_cy + h_cy) * 0.5 - rod_h * 0.5),
+                                            width: Val::Px(rod_len),
+                                            height: Val::Px(rod_h),
+                                            ..default()
+                                        },
+                                        BackgroundColor(Color::srgb(0.035, 0.25, 0.37)),
+                                        BorderRadius::all(Val::Percent(50.)),
+                                        Transform::from_rotation(Quat::from_rotation_z(angle)),
+                                    ))
+                                    .with_children(|rod| {
+                                        rod.spawn((
+                                            Node {
+                                                width: Val::Percent(82.),
+                                                height: Val::Px((atom_size * 0.055).max(3.)),
+                                                ..default()
+                                            },
+                                            BackgroundColor(Color::srgb(0.42, 0.91, 1.)),
+                                            BorderRadius::all(Val::Percent(50.)),
+                                        ));
+                                    });
+                                molecule_atom(
+                                    stage,
+                                    art,
+                                    1,
+                                    h1_filled,
+                                    atom_size,
+                                    compact,
+                                    amber,
+                                    Some((h1_x, h_y)),
+                                );
+                                molecule_atom(
+                                    stage,
+                                    art,
+                                    8,
+                                    o_filled,
+                                    atom_size,
+                                    compact,
+                                    amber,
+                                    Some((o_x, o_y)),
+                                );
+                                molecule_atom(
+                                    stage,
+                                    art,
+                                    1,
+                                    h2_filled,
+                                    atom_size,
+                                    compact,
+                                    amber,
+                                    Some((h2_x, h_y)),
+                                );
+                            });
+                    } else {
+                        model
+                            .spawn(Node {
+                                width: Val::Percent(100.),
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                ..row()
+                            })
+                            .with_children(|chain| {
+                                for (index, target) in mission.atoms.iter().enumerate() {
+                                    if index > 0 {
+                                        chain
+                                            .spawn((
+                                                Node {
+                                                    width: Val::Px(bond_w),
+                                                    height: Val::Px(atom_size * 0.22),
+                                                    align_items: AlignItems::Center,
+                                                    justify_content: JustifyContent::Center,
+                                                    flex_shrink: 0.,
+                                                    ..default()
+                                                },
+                                                BackgroundColor(Color::srgb(0.035, 0.25, 0.37)),
+                                                BorderColor(Color::srgb(0.15, 0.75, 0.92)),
+                                                BorderRadius::all(Val::Percent(50.)),
+                                            ))
+                                            .with_children(|rod| {
+                                                rod.spawn((
+                                                    Node {
+                                                        width: Val::Percent(82.),
+                                                        height: Val::Px((atom_size * 0.07).max(3.)),
+                                                        ..default()
+                                                    },
+                                                    BackgroundColor(Color::srgb(0.42, 0.91, 1.)),
+                                                    BorderRadius::all(Val::Percent(50.)),
+                                                ));
+                                            });
+                                    }
+                                    let needed = mission.atoms[..=index]
+                                        .iter()
+                                        .filter(|&&n| n == *target)
+                                        .count();
+                                    let filled = game
+                                        .picked
+                                        .iter()
+                                        .filter(|&&n| n == *target)
+                                        .count()
+                                        >= needed;
+                                    molecule_atom(
+                                        chain,
+                                        art,
+                                        *target,
+                                        filled,
+                                        atom_size,
+                                        compact,
+                                        amber,
+                                        None,
+                                    );
+                                }
+                            });
+                    }
+                });
+            board
+                .spawn(Node {
+                    width: Val::Percent(100.),
+                    height: Val::Px(if compact { 12. } else { 16. }),
+                    ..default()
+                })
+                .with_children(|track| {
+                    track.spawn((
+                        Node {
+                            width: Val::Percent(
+                                game.picked.len() as f32 * 100. / atom_count as f32,
+                            ),
+                            height: Val::Percent(100.),
+                            ..default()
+                        },
+                        BackgroundColor(amber),
+                        BorderRadius::all(Val::Px(8.)),
+                    ));
+                });
+            board
+                .spawn(Node {
+                    width: Val::Percent(100.),
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    ..row()
+                })
+                .with_children(|foot| {
+                    label(
+                        foot,
+                        art,
+                        format!("已加入 {}/{} 个原子", game.picked.len(), atom_count),
+                        if compact { 13. } else { 16. },
+                        Color::srgb(0.73, 0.86, 0.96),
+                    );
+                    label(
+                        foot,
+                        art,
+                        game.feedback,
+                        if compact { 12. } else { 15. },
+                        if game.wrong_flash > 0. {
+                            Color::srgb(1., 0.42, 0.42)
+                        } else {
+                            amber
+                        },
+                    );
+                });
+        });
+}
+
 pub(super) fn element_ui(commands: &mut Commands, s: &Session, art: &Art, width: f32, height: f32) {
     let game = &s.elements;
     let mission = game.mission();
+    if height > width {
+        element_portrait_ui(commands, game, art, width, height);
+        return;
+    }
+    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
+        super::backdrop_cover_bounds(width, height, 1672., 941.);
     let compact = width < 1120. || height < 680.;
     let outer = if compact { 12. } else { 20. };
     let gap = if compact { 8. } else { 14. };
     let header_h = if compact { 46. } else { 58. };
     let mission_h = if compact { 112. } else { 152. };
     let footer_h = 32.;
-    let right_w = (width * if compact { 0.25 } else { 0.205 }).clamp(
-        if compact { 205. } else { 260. },
-        if compact { 270. } else { 330. },
-    );
-    let table_w = (width - outer * 2. - right_w - gap).max(500.);
-    let main_h = (height - outer * 2. - header_h - mission_h - footer_h - gap * 3.).max(260.);
-    let label_w = if compact { 25. } else { 32. };
-    let cell_gap = if compact { 2. } else { 4. };
-    let tile = ((table_w - label_w - cell_gap * 17.) / 18.).min(if compact { 47. } else { 68. });
-    let tile_gap = cell_gap;
-    let grid_header_h = if compact { 22. } else { 28. };
-    // Match the concept's taller board footprint on 16:10 Mac windows while
-    // keeping each cell close to square on compact layouts.
-    let tile_h = ((main_h - grid_header_h - 36. - tile_gap * 4.) / 5.)
-        .min(tile * if compact { 1.0 } else { 1.28 })
-        .max(tile.min(24.));
-    let cards_h = tile_h * 5. + tile_gap * 4.;
-    let grid_top = ((main_h - cards_h - grid_header_h) * 0.5).max(12.);
+    let main_h = (height - outer * 2. - header_h - mission_h - footer_h - gap * 3.)
+        .max(if height < 500. { 80. } else { 260. });
+    let (palette_w, center_w, right_w) = if width < 720. {
+        let row_w = width - outer * 2. - gap * 2.;
+        let palette = row_w * 0.38;
+        let right = row_w * 0.25;
+        (palette, row_w - palette - right, right)
+    } else {
+        let right = (width * if compact { 0.25 } else { 0.205 }).clamp(
+            if compact { 205. } else { 260. },
+            if compact { 270. } else { 330. },
+        );
+        let palette = (width * 0.24).clamp(245., 420.).min(width * 0.37);
+        let center = (width - outer * 2. - palette - right - gap * 2.).max(240.);
+        (palette, center, right)
+    };
     let selected_number = game.last_seen.unwrap_or(mission.atoms[0]);
     let selected = &ELEMENTS[usize::from(selected_number - 1)];
     let effect_strength = if game.flash > 0. {
@@ -790,8 +1574,10 @@ pub(super) fn element_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                 ImageNode::new(art.element_backdrop.clone()),
                 Node {
                     position_type: PositionType::Absolute,
-                    width: Val::Percent(100.),
-                    height: Val::Percent(100.),
+                    left: Val::Px(backdrop_left),
+                    top: Val::Px(backdrop_top),
+                    width: Val::Px(backdrop_width),
+                    height: Val::Px(backdrop_height),
                     ..default()
                 },
             ));
@@ -862,8 +1648,10 @@ pub(super) fn element_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                             label(brand, art, "实验室", heading, amber);
                         });
                     header.spawn(row()).with_children(|stats| {
+                        let (phase, phase_step, phase_total) = game.learning_phase();
                         for text in [
                             format!("挑战 {}/{}", game.stage + 1, MISSIONS.len()),
+                            format!("{phase_step}/{phase_total} · {phase}"),
                             format!("★ 得分 {}", game.score),
                             format!(
                                 "已认识 {} 种",
@@ -918,7 +1706,7 @@ pub(super) fn element_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                     padding: UiRect::all(Val::Px(if compact { 12. } else { 20. })),
                     justify_content: JustifyContent::SpaceBetween,
                     align_items: AlignItems::Center,
-                    column_gap: Val::Px(18.),
+                    column_gap: Val::Px(if compact { 8. } else { 18. }),
                     border: UiRect::all(Val::Px(1.5)),
                     ..row()
                 },
@@ -941,7 +1729,7 @@ pub(super) fn element_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                     label(
                         copy,
                         art,
-                        format!("配方挑战：{}", mission.title),
+                        format!("{} · {}", game.learning_phase().0, mission.title),
                         if compact { 18. } else { 25. },
                         Color::WHITE,
                     );
@@ -982,7 +1770,7 @@ pub(super) fn element_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                     });
                 });
                 task.spawn(Node {
-                    width: Val::Percent(66.),
+                    width: Val::Percent(if compact { 65. } else { 66. }),
                     align_items: AlignItems::Center,
                     justify_content: JustifyContent::FlexStart,
                     column_gap: Val::Px(if compact { 4. } else { 8. }),
@@ -1179,7 +1967,7 @@ pub(super) fn element_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                 }
             });
 
-            // Main row: a real periodic-table layout on the left and selected-element dossier on the right.
+            // Main row: a complete element-card palette, a prominent molecule workbench, and a selected-element dossier.
             root.spawn((Node {
                 width: Val::Percent(100.),
                 height: Val::Px(main_h),
@@ -1188,202 +1976,8 @@ pub(super) fn element_ui(commands: &mut Commands, s: &Session, art: &Art, width:
                 ..row()
             },))
                 .with_children(|main| {
-                    main.spawn((
-                        Node {
-                            width: Val::Px(table_w),
-                            height: Val::Px(main_h),
-                            position_type: PositionType::Relative,
-                            overflow: Overflow::clip(),
-                            border: UiRect::all(Val::Px(1.5)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb(0.018, 0.06, 0.11)),
-                        BorderColor(panel_edge),
-                        BorderRadius::all(Val::Px(16.)),
-                    ))
-                    .with_children(|table| {
-                        table
-                            .spawn(Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px(label_w),
-                                top: Val::Px(grid_top - grid_header_h),
-                                width: Val::Px(tile * 18. + tile_gap * 17.),
-                                height: Val::Px(grid_header_h),
-                                ..row()
-                            })
-                            .with_children(|groups| {
-                                for group in 1..=18 {
-                                    groups
-                                        .spawn(Node {
-                                            width: Val::Px(tile),
-                                            margin: UiRect::right(Val::Px(tile_gap)),
-                                            justify_content: JustifyContent::Center,
-                                            align_items: AlignItems::Center,
-                                            ..default()
-                                        })
-                                        .with_children(|cell| {
-                                            label(
-                                                cell,
-                                                art,
-                                                group.to_string(),
-                                                if compact { 9. } else { 12. },
-                                                Color::srgb(0.57, 0.75, 0.86),
-                                            );
-                                        });
-                                }
-                            });
-                        label_at(
-                            table,
-                            art,
-                            "族 →",
-                            Val::Px(4.),
-                            Val::Px(grid_top - grid_header_h),
-                            if compact { 9. } else { 11. },
-                            Color::srgb(0.62, 0.8, 0.91),
-                        );
-                        for period in 0..5 {
-                            let y = grid_top + period as f32 * (tile_h + tile_gap);
-                            table
-                                .spawn(Node {
-                                    position_type: PositionType::Absolute,
-                                    left: Val::Px(4.),
-                                    top: Val::Px(y + tile_h * 0.28),
-                                    ..default()
-                                })
-                                .with_children(|p| {
-                                    label(
-                                        p,
-                                        art,
-                                        (period + 1).to_string(),
-                                        if compact { 10. } else { 13. },
-                                        Color::srgb(0.66, 0.83, 0.93),
-                                    );
-                                });
-                        }
-                        label_at(
-                            table,
-                            art,
-                            "周期",
-                            Val::Px(2.),
-                            Val::Px(grid_top - grid_header_h + 14.),
-                            if compact { 8. } else { 10. },
-                            Color::srgb(0.62, 0.8, 0.91),
-                        );
-                        // Draw the full 18 × 5 scaffold first so the empty positions read as a periodic table.
-                        for period in 0..5 {
-                            for group in 0..18 {
-                                let x = label_w + group as f32 * (tile + tile_gap);
-                                let y = grid_top + period as f32 * (tile_h + tile_gap);
-                                table.spawn((
-                                    Node {
-                                        position_type: PositionType::Absolute,
-                                        left: Val::Px(x),
-                                        top: Val::Px(y),
-                                        width: Val::Px(tile),
-                                        height: Val::Px(tile_h),
-                                        border: UiRect::all(Val::Px(0.6)),
-                                        ..default()
-                                    },
-                                    BackgroundColor(Color::srgba(0.035, 0.16, 0.24, 0.22)),
-                                    BorderColor(Color::srgba(0.16, 0.58, 0.75, 0.28)),
-                                    BorderRadius::all(Val::Px(if compact { 4. } else { 7. })),
-                                ));
-                            }
-                        }
-                        for element in ELEMENTS {
-                            let x = label_w + f32::from(element.column) * (tile + tile_gap);
-                            let y = grid_top + f32::from(element.period) * (tile_h + tile_gap);
-                            let wanted = game.remaining(element.number) > 0 && !game.complete;
-                            let selected_card = game.last_seen == Some(element.number);
-                            let tile_color = element_tile_color(&element);
-                            let border_color = if wanted {
-                                amber
-                            } else if selected_card {
-                                Color::WHITE
-                            } else {
-                                Color::srgba(0.7, 0.86, 1., 0.17)
-                            };
-                            table
-                                .spawn((
-                                    Button,
-                                    ButtonTone(tile_color),
-                                    Action::ElementPick(element.number),
-                                    Node {
-                                        position_type: PositionType::Absolute,
-                                        left: Val::Px(x),
-                                        top: Val::Px(y),
-                                        width: Val::Px(tile),
-                                        height: Val::Px(tile_h),
-                                        padding: UiRect::all(Val::Px(if compact {
-                                            2.
-                                        } else {
-                                            4.
-                                        })),
-                                        flex_direction: FlexDirection::Column,
-                                        align_items: AlignItems::Center,
-                                        justify_content: JustifyContent::Center,
-                                        border: UiRect::all(Val::Px(if wanted {
-                                            2.5
-                                        } else if selected_card {
-                                            1.5
-                                        } else {
-                                            0.5
-                                        })),
-                                        ..default()
-                                    },
-                                    BackgroundColor(if selected_card {
-                                        tile_color.with_alpha(0.98)
-                                    } else {
-                                        tile_color
-                                    }),
-                                    BorderColor(border_color.with_alpha(if wanted {
-                                        1.
-                                    } else if selected_card {
-                                        0.9
-                                    } else {
-                                        0.28
-                                    })),
-                                    BorderRadius::all(Val::Px(if compact { 5. } else { 8. })),
-                                ))
-                                .with_children(|card| {
-                                    label(
-                                        card,
-                                        art,
-                                        element.number.to_string(),
-                                        if compact { 8. } else { 10. },
-                                        Color::srgba(1., 1., 1., 0.78),
-                                    );
-                                    label(
-                                        card,
-                                        art,
-                                        element.symbol,
-                                        if compact { 15. } else { 22. },
-                                        Color::WHITE,
-                                    );
-                                    label(
-                                        card,
-                                        art,
-                                        element.name,
-                                        if compact { 8. } else { 10. },
-                                        Color::WHITE,
-                                    );
-                                    if wanted {
-                                        card.spawn((
-                                            Node {
-                                                position_type: PositionType::Absolute,
-                                                right: Val::Px(2.),
-                                                top: Val::Px(2.),
-                                                width: Val::Px(5.),
-                                                height: Val::Px(5.),
-                                                ..default()
-                                            },
-                                            BackgroundColor(amber),
-                                            BorderRadius::all(Val::Percent(50.)),
-                                        ));
-                                    }
-                                });
-                        }
-                    });
+                    element_palette(main, art, game, palette_w, main_h, compact);
+                    molecule_workspace(main, art, game, center_w, main_h, compact);
 
                     main.spawn((
                         Node {

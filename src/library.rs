@@ -1,11 +1,16 @@
 use super::*;
 
 const CARDS: &[(GameMode, Color)] = &[
+    (GameMode::MagicSquare, Color::srgb(0.66, 0.34, 0.20)),
+    (GameMode::Sudoku, Color::srgb(0.23, 0.44, 0.68)),
     (GameMode::ForestTrain, Color::srgb(0.33, 0.54, 0.22)),
     (GameMode::GoldRunner, Color::srgb(0.64, 0.39, 0.12)),
     (GameMode::Descent, Color::srgb(0.25, 0.36, 0.44)),
     (GameMode::GardenDefense, Color::srgb(0.34, 0.57, 0.20)),
     (GameMode::Island, Color::srgb(0.28, 0.62, 0.59)),
+    (GameMode::CloudBridge, Color::srgb(0.18, 0.57, 0.82)),
+    (GameMode::CrystalGarden, Color::srgb(0.66, 0.43, 0.27)),
+    (GameMode::FreeBuild, Color::srgb(0.25, 0.62, 0.48)),
     (GameMode::Ball2048, Color::srgb(0.89, 0.47, 0.25)),
     (GameMode::Breakout, Color::srgb(0.18, 0.57, 0.72)),
     (GameMode::ElementLab, Color::srgb(0.22, 0.54, 0.57)),
@@ -37,10 +42,9 @@ const CARDS: &[(GameMode, Color)] = &[
     (GameMode::Classic2048, Color::srgb(0.82, 0.51, 0.22)),
     (GameMode::Klotski, Color::srgb(0.66, 0.34, 0.20)),
     (GameMode::Sokoban, Color::srgb(0.48, 0.34, 0.22)),
-    (GameMode::Sudoku, Color::srgb(0.23, 0.44, 0.68)),
 ];
 
-fn card_color(mode: GameMode) -> Color {
+pub(super) fn card_color(mode: GameMode) -> Color {
     CARDS
         .iter()
         .find(|(card, _)| *card == mode)
@@ -50,8 +54,8 @@ fn card_color(mode: GameMode) -> Color {
 fn card_node(width: f32) -> Node {
     Node {
         width: Val::Px(width),
-        height: Val::Px(142.),
-        min_height: Val::Px(142.),
+        height: Val::Px(126.),
+        min_height: Val::Px(126.),
         flex_shrink: 0.,
         padding: UiRect::all(Val::Px(14.)),
         flex_direction: FlexDirection::Row,
@@ -80,16 +84,40 @@ fn card_content(card: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
     .with_children(|info| {
         info.spawn((
             Node {
+                width: Val::Px(96.),
+                height: Val::Px(24.),
+                padding: UiRect::horizontal(Val::Px(7.)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.89, 0.92, 0.96)),
+            BorderRadius::all(Val::Px(8.)),
+        ))
+        .with_children(|badge| {
+            badge.spawn((
+                Text::new(library_category(mode)),
+                TextFont {
+                    font: art.font.clone(),
+                    font_size: 12.,
+                    ..default()
+                },
+                TextColor(Color::srgb(0.25, 0.34, 0.46)),
+            ));
+        });
+        info.spawn((
+            Node {
                 max_width: Val::Percent(100.),
                 ..default()
             },
             Text::new(title),
             TextFont {
                 font: art.font.clone(),
-                font_size: 20.,
+                font_size: 18.,
                 ..default()
             },
-            TextColor(Color::WHITE),
+            TextColor(Color::srgb(0.10, 0.16, 0.24)),
         ));
         info.spawn((
             Node {
@@ -102,9 +130,44 @@ fn card_content(card: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                 font_size: 12.,
                 ..default()
             },
-            TextColor(Color::srgba(1., 1., 1., 0.86)),
+            TextColor(Color::srgb(0.36, 0.43, 0.52)),
         ));
     });
+}
+
+fn library_category(mode: GameMode) -> &'static str {
+    match mode {
+        GameMode::ForestTrain | GameMode::SpaceCourier => "路线规划",
+        GameMode::CrystalGarden => "模拟经营",
+        GameMode::Fishing | GameMode::HoneyHunt => "轻松街机",
+        GameMode::Island | GameMode::CloudBridge => "建造解谜",
+        GameMode::FreeBuild => "自由创作",
+        GameMode::GardenDefense => "塔防策略",
+        GameMode::Math
+        | GameMode::Literacy
+        | GameMode::Firefighters
+        | GameMode::Detective
+        | GameMode::SpaceFarm
+        | GameMode::ElementLab => "学习",
+        GameMode::MusicFactory => "音乐节奏",
+        GameMode::Fortune | GameMode::MoonFestival => "桌游休闲",
+        GameMode::Minesweeper
+        | GameMode::Classic2048
+        | GameMode::Klotski
+        | GameMode::Sokoban
+        | GameMode::Sudoku
+        | GameMode::MagicSquare
+        | GameMode::LightPath => "棋盘益智",
+        GameMode::GoldRunner
+        | GameMode::Descent
+        | GameMode::PixelAssault
+        | GameMode::MushroomRun
+        | GameMode::TankBattle
+        | GameMode::SkyRaid
+        | GameMode::BubbleBomber
+        | GameMode::RabbitHome => "动作冒险",
+        _ => "街机挑战",
+    }
 }
 
 pub(super) fn library_ui(commands: &mut Commands, order: &LibraryOrder, art: &Art, compact: bool) {
@@ -116,7 +179,7 @@ pub(super) fn library_ui(commands: &mut Commands, order: &LibraryOrder, art: &Ar
                 height: Val::Percent(100.),
                 position_type: PositionType::Absolute,
                 align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
+                justify_content: JustifyContent::FlexStart,
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(20.),
                 padding: UiRect::all(Val::Px(28.)),
@@ -169,16 +232,15 @@ pub(super) fn library_ui(commands: &mut Commands, order: &LibraryOrder, art: &Ar
             root.spawn((cards, ScrollPosition::default(), LibraryCards))
                 .with_children(|p| {
                     for &mode in &order.0 {
-                        let color = card_color(mode);
                         p.spawn((
                             LibraryCard(mode),
                             Button,
-                            ButtonTone(color),
+                            ButtonTone(Color::srgb(0.95, 0.965, 0.98)),
                             Action::SelectGame(mode),
                             card_node(if compact { 278. } else { 320. }),
-                            BackgroundColor(color),
-                            BorderColor(EDGE),
-                            BorderRadius::all(Val::Px(16.)),
+                            BackgroundColor(Color::srgb(0.95, 0.965, 0.98)),
+                            BorderColor(Color::srgb(0.80, 0.85, 0.91)),
+                            BorderRadius::all(Val::Px(18.)),
                         ))
                         .with_children(|card| card_content(card, art, mode));
                     }
@@ -261,10 +323,11 @@ mod library_gesture_tests {
             GameMode::CloudBridge,
             GameMode::Tetris,
             GameMode::Sudoku,
+            GameMode::MagicSquare,
         ]);
         assert_eq!(
             &order.0[..3],
-            &[GameMode::Tetris, GameMode::Sudoku, GameMode::ForestTrain]
+            &[GameMode::Tetris, GameMode::CloudBridge, GameMode::Sudoku]
         );
         assert_eq!(order.0.len(), CARDS.len());
     }
@@ -552,6 +615,12 @@ pub(super) fn library_scroll_input(
     let viewport = Rect::from_center_size(transform.translation().truncate(), node.size());
     let scale = node.inverse_scale_factor();
     let window_scale = window.scale_factor();
+    // Hidden regression captures dispatch synthetic touch events without a
+    // native focused window. Accept those touches in this library gesture
+    // system without mutating Bevy/window focus (which would uncap its loop).
+    let input_focused = window.focused
+        || (std::env::var_os("MAGNET_QA").is_some()
+            && std::env::var_os("MAGNET_CAPTURE").is_some());
     let screen = Vec2::new(window.width(), window.height()) * window_scale * scale;
     let max_scroll = ((node.content_size().y - node.size().y) * scale).max(0.);
     let physical = |point: Vec2| point * window_scale;
@@ -585,7 +654,7 @@ pub(super) fn library_scroll_input(
         }
     }
 
-    if drag.start.is_none() && window.focused {
+    if drag.start.is_none() && input_focused {
         let pressed = touches
             .iter_just_pressed()
             .next()
@@ -609,7 +678,7 @@ pub(super) fn library_scroll_input(
         return;
     }
 
-    let canceled = !window.focused
+    let canceled = !input_focused
         || keys.just_pressed(KeyCode::Escape)
         || drag.touch.is_some_and(|id| touches.just_canceled(id));
     let (held, point, released) = if canceled {

@@ -2,7 +2,7 @@
 use super::builder_puzzle_ui::{actor, button};
 use super::builder_redesign::{bn, centered, path_icon, sprite, stroke, text};
 use super::*;
-use crate::cloud_walk_game::{CloudWalk, Map, Progress, COUNT};
+use crate::cloud_walk_game::{COUNT, CloudWalk, Map, Progress};
 use crate::puzzle_game::Bridge;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CloudAction {
@@ -22,7 +22,9 @@ pub(super) struct CloudArt {
 }
 pub(super) fn load_cloud_art(a: &AssetServer) -> CloudArt {
     CloudArt {
-        sky: a.load(image_asset_path("builders/redesign-v1/cloud-background.png")),
+        sky: a.load(image_asset_path(
+            "builders/redesign-v1/cloud-background.png",
+        )),
         island: a.load(image_asset_path("builders/cloud-walk-v3/island.png")),
         tiles: a.load(image_asset_path("builders/cloud-walk-v3/tiles.png")),
     }
@@ -88,6 +90,43 @@ fn canvas(w: f32, h: f32) -> (f32, Vec2) {
     let k = (w / 1280.).min(h / 720.);
     (k, Vec2::new((w - 1280. * k) * 0.5, (h - 720. * k) * 0.5))
 }
+fn portrait_cloud_compact(h: f32) -> bool {
+    h < 520.
+}
+fn portrait_cloud_panel_top(h: f32) -> f32 {
+    let t = ((h - 360.) / 160.).clamp(0., 1.);
+    86. + 16. * t
+}
+fn portrait_cloud_dock_budget(h: f32) -> f32 {
+    let t = ((h - 360.) / 160.).clamp(0., 1.);
+    94. + 44. * t
+}
+fn portrait_cloud_panel_height(h: f32) -> f32 {
+    let panel_top = portrait_cloud_panel_top(h);
+    let preferred = (h * 0.72).max(64.);
+    // Compact portrait hides the duplicate status message and compresses the
+    // header/dock so the route keeps more of the available vertical space.
+    let available = (h - panel_top - 10. - 8. - portrait_cloud_dock_budget(h)).max(64.);
+    preferred.min(available)
+}
+fn cloud_background_cover_rect(
+    width: f32,
+    height: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+) -> Rect {
+    let target_aspect = viewport_width.max(1.) / viewport_height.max(1.);
+    let source_aspect = width / height;
+    if target_aspect > source_aspect {
+        let crop_height = (width / target_aspect).clamp(1., height);
+        let top = (height - crop_height) * 0.5;
+        Rect::new(0., top, width, top + crop_height)
+    } else {
+        let crop_width = (height * target_aspect).clamp(1., width);
+        let left = (width - crop_width) * 0.5;
+        Rect::new(left, 0., left + crop_width, height)
+    }
+}
 #[derive(Clone, Copy)]
 struct Projection {
     origin: Vec2,
@@ -130,9 +169,71 @@ impl Projection {
     }
 }
 pub(super) fn cloud_cell_screen(s: &Session, id: usize, w: f32, h: f32) -> Vec2 {
+    if w < h {
+        let (point, _, _) =
+            portrait_cloud_geometry(&s.cloud_walk.map, s.cloud_walk.map.cells[id].at, w, h);
+        return point;
+    }
     let (k, o) = canvas(w, h);
     let c = s.cloud_walk.map.cells[id].at;
     o + Projection::new(&s.cloud_walk.map).point(c[0] as f32, c[1] as f32) * k
+}
+fn portrait_cloud_geometry(map: &Map, cell: [i32; 2], w: f32, h: f32) -> (Vec2, f32, f32) {
+    let panel_top = portrait_cloud_panel_top(h);
+    // Rotate the authored landscape route for portrait so the play area fills
+    // the tall board instead of shrinking to a horizontal strip.
+    // Keep the hit-test transform identical to the rendered board, including
+    // short-screen dock sizing.
+    let panel_h = portrait_cloud_panel_height(h);
+    let panel_w = w - 24.;
+    let q = Projection::new(map);
+    // The approved phone portrait places the two islands as the main focal
+    // point. A 600px fit shrank them to a narrow cluster with unused sky on
+    // both sides; tighten the horizontal design bounds while retaining the
+    // vertical clamp so all six maps still fit inside the board.
+    let scale = ((panel_w - 24.) / 480.).min((panel_h - 28.) / 790.);
+    let source = q.point(cell[0] as f32, cell[1] as f32);
+    let rotated = Vec2::new(680. - source.y, source.x - 260.);
+    let island_half = 7.142 * q.u * scale * 0.49;
+    let mut min_x = f32::MAX;
+    let mut max_x = f32::MIN;
+    for [x, z] in map
+        .cells
+        .iter()
+        .map(|c| c.at)
+        .chain(map.islands.iter().copied())
+    {
+        let p = q.point(x as f32, z as f32);
+        let rotated_x = 680. - p.y;
+        min_x = min_x.min(rotated_x);
+        max_x = max_x.max(rotated_x);
+    }
+    min_x -= island_half;
+    max_x += island_half;
+    let side_inset = ((panel_w - (max_x - min_x) * scale).max(0.)) * 0.5;
+    (
+        Vec2::new(
+            12. + side_inset + (rotated.x - min_x) * scale,
+            panel_top + 14. + rotated.y * scale,
+        ),
+        scale,
+        panel_top,
+    )
+}
+fn portrait_cloud_cell_at(map: &Map, point: Vec2, w: f32, h: f32) -> Option<usize> {
+    let q = Projection::new(map);
+    let fit = portrait_cloud_geometry(map, map.cells.first()?.at, w, h).1;
+    let tolerance = (q.u * fit * 0.58).powi(2);
+    map.cells
+        .iter()
+        .enumerate()
+        .map(|(id, cell)| {
+            let center = portrait_cloud_geometry(map, cell.at, w, h).0;
+            (id, center.distance_squared(point))
+        })
+        .min_by(|left, right| left.1.total_cmp(&right.1))
+        .filter(|(_, distance)| *distance <= tolerance)
+        .map(|(id, _)| id)
 }
 fn ink() -> Color {
     Color::srgb(0.06, 0.20, 0.24)
@@ -143,17 +244,105 @@ fn blue() -> Color {
 fn cream() -> Color {
     Color::srgb(1., 0.99, 0.95)
 }
-fn panel(p: &mut ChildSpawnerCommands, r: [f32; 4], k: f32) {
+/// Redesigned HUD palette: deep sea-glass panels let the cloud sea stay the
+/// visual focus, with warm gold for progress and blue for the main action.
+fn navy() -> Color {
+    Color::srgba(0.05, 0.17, 0.28, 0.88)
+}
+fn white() -> Color {
+    Color::srgb(0.97, 0.99, 1.)
+}
+fn pale() -> Color {
+    Color::srgb(0.72, 0.85, 0.95)
+}
+fn gold() -> Color {
+    Color::srgb(1., 0.70, 0.24)
+}
+fn hud_panel(p: &mut ChildSpawnerCommands, r: [f32; 4], k: f32, fill: Color, radius: f32) {
     p.spawn((
         WorldInputBlocker,
         bn(r[0], r[1], r[2], r[3], k),
-        BackgroundColor(Color::srgba(1., 1., 0.98, 0.96)),
-        BorderRadius::all(Val::Px(23. * k)),
+        BackgroundColor(fill),
+        BorderRadius::all(Val::Px(radius * k)),
     ));
 }
-fn bridge(p: &mut ChildSpawnerCommands, art: &Art, b: Bridge, r: [f32; 4], k: f32) {
+fn hud_pill(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    r: [f32; 4],
+    label: impl Into<String>,
+    size: f32,
+    fg: Color,
+    fill: Color,
+    k: f32,
+) {
     p.spawn((
         bn(r[0], r[1], r[2], r[3], k),
+        BackgroundColor(fill),
+        BorderRadius::all(Val::Px(14. * k)),
+    ));
+    centered(p, art, label, r, size, fg, k);
+}
+/// One quadrant of the isometric direction pad. The arrow is drawn with
+/// strokes so it never depends on a font glyph being available.
+fn dir_button(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    dx: i32,
+    dz: i32,
+    label: &str,
+    r: [f32; 4],
+    k: f32,
+) {
+    button(
+        p,
+        art,
+        "",
+        Action::CloudWalk(CloudAction::Move(dx, dz)),
+        r,
+        Color::srgb(0.76, 0.89, 1.),
+        18.,
+        false,
+        k,
+    );
+    let arrow: &[(f32, f32)] = match (dx, dz) {
+        (-1, 0) => &[(0.8, 0.8), (0.2, 0.2), (0.5, 0.2), (0.2, 0.2), (0.2, 0.5)],
+        (0, -1) => &[(0.2, 0.8), (0.8, 0.2), (0.5, 0.2), (0.8, 0.2), (0.8, 0.5)],
+        (0, 1) => &[(0.8, 0.2), (0.2, 0.8), (0.5, 0.8), (0.2, 0.8), (0.2, 0.5)],
+        _ => &[(0.2, 0.2), (0.8, 0.8), (0.8, 0.5), (0.8, 0.8), (0.5, 0.8)],
+    };
+    let side = (r[3] - 16.).min(38.);
+    path_icon(
+        p,
+        arrow,
+        [r[0] + 12., r[1] + (r[3] - side) * 0.5, side, side],
+        blue(),
+        k,
+    );
+    centered(
+        p,
+        art,
+        label,
+        [r[0] + side + 20., r[1], r[2] - side - 26., r[3]],
+        18.,
+        ink(),
+        k,
+    );
+}
+fn bridge(p: &mut ChildSpawnerCommands, art: &Art, b: Bridge, r: [f32; 4], k: f32) {
+    bridge_rotated(p, art, b, r, k, 0.);
+}
+fn bridge_rotated(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    b: Bridge,
+    r: [f32; 4],
+    k: f32,
+    angle: f32,
+) {
+    p.spawn((
+        bn(r[0], r[1], r[2], r[3], k),
+        Transform::from_rotation(Quat::from_rotation_z(angle)),
         ImageNode {
             image: art.cloud_walk.tiles.clone(),
             rect: Some(if b == Bridge::Wood {
@@ -188,6 +377,10 @@ fn diamond(
 pub(super) struct CloudWalkActor;
 pub(super) fn cloud_walk_ui(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
     let g = &s.cloud_walk;
+    if w < h {
+        cloud_walk_portrait(commands, s, art, w, h);
+        return;
+    }
     let (k, o) = canvas(w, h);
     let q = Projection::new(&g.map);
     let u = q.u;
@@ -304,45 +497,69 @@ pub(super) fn cloud_walk_ui(commands: &mut Commands, s: &Session, art: &Art, w: 
                             ..default()
                         },
                     ));
-                    panel(p, [20., 16., 1240., 65.], k);
+                    // ===== 顶栏：悬浮玻璃 HUD，云海不再被整条白板切断 =====
                     button(
                         p,
                         art,
                         "←",
                         Action::Library,
-                        [30., 25., 64., 47.],
+                        [22., 20., 56., 56.],
                         cream(),
-                        34.,
+                        30.,
                         false,
                         k,
                     );
-                    text(p, art, "云桥工程师", [110., 29., 280., 43.], 30., ink(), k);
+                    hud_panel(p, [88., 20., 236., 56.], k, navy(), 18.);
+                    centered(p, art, "云桥工程师", [96., 20., 220., 56.], 26., white(), k);
+                    hud_panel(p, [336., 20., 548., 56.], k, navy(), 18.);
+                    centered(
+                        p,
+                        art,
+                        format!("第 {} 关", g.stage + 1),
+                        [344., 20., 100., 56.],
+                        17.,
+                        gold(),
+                        k,
+                    );
+                    stroke(
+                        p,
+                        Vec2::new(462., 48.),
+                        Vec2::new(852., 48.),
+                        3.,
+                        Color::srgba(1., 1., 1., 0.30),
+                        k,
+                    );
                     for n in 0..COUNT {
+                        let x = 452. + n as f32 * 70.;
                         button(
                             p,
                             art,
                             &format!("{}", n + 1),
                             Action::CloudWalk(CloudAction::Stage(n)),
-                            [419. + n as f32 * 48., 32., 34., 34.],
+                            [x, 30., 36., 36.],
                             if n == g.stage {
-                                Color::srgb(1., 0.66, 0.17)
+                                gold()
                             } else if g.progress.stars[n] > 0 {
                                 Color::srgb(0.31, 0.78, 0.50)
                             } else {
-                                Color::srgb(0.87, 0.94, 0.95)
+                                Color::srgba(1., 1., 1., 0.32)
                             },
-                            20.,
+                            19.,
                             false,
                             k,
                         );
+                        if g.progress.stars[n] > 0 {
+                            centered(p, art, "★", [x, 62., 36., 14.], 12., gold(), k);
+                        }
                     }
-                    text(
+                    hud_panel(p, [896., 20., 224., 56.], k, navy(), 18.);
+                    centered(
                         p,
                         art,
-                        format!("第{}关 · {}", g.stage + 1, g.map.spec.title),
-                        [790., 34., 340., 36.],
-                        22.,
-                        ink(),
+                        g.map.spec.title.clone(),
+                        [904., 20., 208., 56.],
+                        19.,
+                        white(),
                         k,
                     );
                     button(
@@ -350,92 +567,154 @@ pub(super) fn cloud_walk_ui(commands: &mut Commands, s: &Session, art: &Art, w: 
                         art,
                         "",
                         Action::Help,
-                        [1140., 27., 99., 43.],
+                        [1132., 20., 124., 56.],
                         blue(),
                         18.,
                         true,
                         k,
                     );
-                    panel(p, [22., 105., 250., 132.], k);
-                    text(p, art, "本关目标", [42., 121., 210., 34.], 25., ink(), k);
-                    text(
+                    // ===== 左上：三枚任务胶囊，把进度与状态直接给到玩家 =====
+                    hud_panel(p, [22., 92., 300., 54.], k, navy(), 16.);
+                    centered(p, art, "目标", [30., 92., 58., 54.], 15., pale(), k);
+                    centered(
                         p,
                         art,
                         if g.map.spec.required {
                             "先取星晶，再到终点"
                         } else if g.map.gem.is_some() {
-                            "到达终点，可选取星晶"
+                            "到终点，可选取星晶"
                         } else {
                             "补齐断桥，走到终点"
                         },
-                        [42., 162., 217., 30.],
+                        [88., 92., 228., 54.],
                         18.,
-                        ink(),
+                        white(),
                         k,
                     );
-                    text(
+                    hud_pill(
                         p,
                         art,
+                        [22., 154., 146., 46.],
                         if g.walking {
-                            "当前：过桥模式"
+                            "过桥模式"
                         } else {
-                            "当前：搭桥模式"
+                            "搭桥模式"
                         },
-                        [42., 202., 215., 27.],
-                        19.,
-                        blue(),
+                        18.,
+                        ink(),
+                        if g.walking {
+                            Color::srgb(0.58, 0.85, 1.)
+                        } else {
+                            gold()
+                        },
                         k,
                     );
-                    panel(p, [1092., 106., 166., 452.], k);
-                    centered(p, art, "剩余建材", [1092., 124., 166., 39.], 23., ink(), k);
-                    for (i, b) in [Bridge::Wood, Bridge::Stone].into_iter().enumerate() {
-                        let y = 176. + i as f32 * 150.;
-                        let fill = if !g.walking && !g.erase && g.material == b {
-                            Color::srgb(0.79, 0.91, 1.)
+                    hud_pill(
+                        p,
+                        art,
+                        [176., 154., 146., 46.],
+                        if g.map.gem.is_none() {
+                            "星晶 · 本关无"
+                        } else if g.gem_taken {
+                            "星晶 · 已取得"
                         } else {
-                            cream()
-                        };
+                            "星晶 · 未取得"
+                        },
+                        15.,
+                        ink(),
+                        if g.gem_taken {
+                            Color::srgb(0.55, 0.90, 0.62)
+                        } else {
+                            Color::srgb(0.86, 0.93, 1.)
+                        },
+                        k,
+                    );
+                    hud_panel(p, [22., 208., 300., 46.], k, navy(), 14.);
+                    centered(
+                        p,
+                        art,
+                        format!(
+                            "桥梁 {}/{}   ·   本关 {} 星",
+                            g.plan.bridges.len(),
+                            g.map.cells.iter().filter(|c| c.gap).count(),
+                            g.progress.stars[g.stage]
+                        ),
+                        [30., 208., 284., 46.],
+                        16.,
+                        white(),
+                        k,
+                    );
+                    // ===== 右侧：两枚材料卡，上半屏留给云海 =====
+                    for (i, b) in [Bridge::Wood, Bridge::Stone].into_iter().enumerate() {
+                        let y = 92. + i as f32 * 112.;
+                        let selected = !g.walking && !g.erase && g.material == b;
+                        hud_panel(p, [1000., y, 256., 104.], k, navy(), 20.);
                         if g.walking {
-                            p.spawn((
-                                bn(1108., y, 134., 130., k),
-                                BackgroundColor(fill),
-                                BorderColor(Color::srgb(0.87, 0.83, 0.77)),
-                                BorderRadius::all(Val::Px(20. * k)),
-                            ));
+                            hud_panel(
+                                p,
+                                [1006., y + 6., 244., 92.],
+                                k,
+                                Color::srgba(1., 1., 1., 0.58),
+                                16.,
+                            );
                         } else {
                             button(
                                 p,
                                 art,
                                 "",
                                 Action::CloudWalk(CloudAction::Material(b)),
-                                [1108., y, 134., 130.],
-                                fill,
+                                [1006., y + 6., 244., 92.],
+                                if selected {
+                                    Color::srgb(0.68, 0.87, 1.)
+                                } else {
+                                    cream()
+                                },
                                 20.,
                                 false,
                                 k,
                             );
                         }
-                        bridge(p, art, b, [1129., y + 9., 92., 61.], k);
+                        bridge(p, art, b, [1018., y + 16., 92., 60.], k);
                         centered(
                             p,
                             art,
-                            format!(
-                                "{} × {}",
-                                if b == Bridge::Wood {
-                                    "木桥"
-                                } else {
-                                    "石桥"
-                                },
-                                g.remaining(b)
-                            ),
-                            [1110., y + 82., 130., 35.],
-                            23.,
+                            if b == Bridge::Wood {
+                                "木桥"
+                            } else {
+                                "石桥"
+                            },
+                            [1120., y + 14., 124., 36.],
+                            22.,
                             ink(),
                             k,
                         );
+                        centered(
+                            p,
+                            art,
+                            format!("× {}", g.remaining(b)),
+                            [1120., y + 48., 124., 38.],
+                            25.,
+                            if g.remaining(b) == 0 {
+                                Color::srgb(0.82, 0.24, 0.24)
+                            } else {
+                                blue()
+                            },
+                            k,
+                        );
                     }
-                    panel(p, [20., 591., 1240., 111.], k);
-                    text(
+                    hud_pill(
+                        p,
+                        art,
+                        [1000., 316., 256., 48.],
+                        "风口 · 只能用石桥",
+                        16.,
+                        Color::srgb(0.04, 0.35, 0.62),
+                        Color::srgb(0.82, 0.93, 1.),
+                        k,
+                    );
+                    // ===== 底部：悬浮操作坞（状态 / 工具或方向盘 / 主按钮）=====
+                    hud_panel(p, [22., 566., 352., 138.], k, navy(), 24.);
+                    centered(
                         p,
                         art,
                         if g.won {
@@ -445,81 +724,52 @@ pub(super) fn cloud_walk_ui(commands: &mut Commands, s: &Session, art: &Art, w: 
                         } else {
                             "选路线，补好桥"
                         },
-                        [42., 606., 365., 34.],
-                        26.,
-                        ink(),
+                        [34., 576., 328., 42.],
+                        25.,
+                        white(),
                         k,
                     );
                     let mut message = g.message.clone();
                     if g.walking {
-                        message = g.message.chars().take(22).collect();
+                        message = message.chars().take(20).collect();
                     }
-                    text(
+                    text(p, art, message, [38., 620., 320., 34.], 15., pale(), k);
+                    centered(
                         p,
                         art,
-                        message,
-                        [42., 646., 365., if g.walking { 23. } else { 46. }],
-                        16.,
-                        ink(),
+                        if g.walking {
+                            "按住方向键连续走 · 松开即停"
+                        } else {
+                            "点蓝色缺口搭桥 · 风口用石桥"
+                        },
+                        [34., 660., 328., 30.],
+                        14.,
+                        gold(),
                         k,
                     );
                     if g.walking {
-                        text(
+                        dir_button(p, art, -1, 0, "左上", [396., 578., 186., 58.], k);
+                        dir_button(p, art, 0, -1, "右上", [594., 578., 186., 58.], k);
+                        dir_button(p, art, 0, 1, "左下", [396., 646., 186., 58.], k);
+                        dir_button(p, art, 1, 0, "右下", [594., 646., 186., 58.], k);
+                        hud_panel(p, [792., 578., 190., 126.], k, navy(), 18.);
+                        centered(p, art, "W A S D", [792., 588., 190., 42.], 20., white(), k);
+                        centered(
                             p,
                             art,
-                            "返回搭桥：回起点，保留桥梁",
-                            [42., 674., 365., 23.],
+                            "或用方向键行走",
+                            [792., 632., 190., 32.],
                             14.,
-                            ink(),
+                            pale(),
                             k,
                         );
-                    }
-                    if g.walking {
-                        for (i, (dx, dz, label, ax, az)) in [
-                            (-1, 0, "左上", 0.2, 0.2),
-                            (0, -1, "右上", 0.8, 0.2),
-                            (0, 1, "左下", 0.2, 0.8),
-                            (1, 0, "右下", 0.8, 0.8),
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        {
-                            let x = 435. + 130. * i as f32;
-                            button(
-                                p,
-                                art,
-                                "",
-                                Action::CloudWalk(CloudAction::Move(dx, dz)),
-                                [x, 607., 112., 79.],
-                                Color::srgb(0.89, 0.95, 1.),
-                                18.,
-                                false,
-                                k,
-                            );
-                            path_icon(
-                                p,
-                                &[
-                                    (1. - ax, 1. - az),
-                                    (ax, az),
-                                    (ax + (if ax < 0.5 { 0.32 } else { -0.32 }), az),
-                                    (ax, az),
-                                    (ax, az + (if az < 0.5 { 0.32 } else { -0.32 })),
-                                ],
-                                [x + 37., 617., 38., 29.],
-                                blue(),
-                                k,
-                            );
-                            centered(p, art, label, [x, 652., 112., 26.], 17., ink(), k);
-                        }
-                        button(
+                        centered(
                             p,
                             art,
-                            "返回搭桥",
-                            Action::CloudWalk(CloudAction::Back),
-                            [989., 607., 248., 79.],
-                            blue(),
-                            29.,
-                            true,
+                            "按住可连续移动",
+                            [792., 664., 190., 32.],
+                            14.,
+                            pale(),
                             k,
                         );
                     } else {
@@ -536,9 +786,9 @@ pub(super) fn cloud_walk_ui(commands: &mut Commands, s: &Session, art: &Art, w: 
                                 art,
                                 t,
                                 Action::CloudWalk(a),
-                                [435. + 175. * i as f32, 607., 153., 79.],
+                                [396. + 194. * i as f32, 592., 180., 86.],
                                 if a == CloudAction::Erase && g.erase {
-                                    Color::srgb(0.8, 0.91, 1.)
+                                    Color::srgb(0.68, 0.87, 1.)
                                 } else {
                                     cream()
                                 },
@@ -547,16 +797,463 @@ pub(super) fn cloud_walk_ui(commands: &mut Commands, s: &Session, art: &Art, w: 
                                 k,
                             );
                         }
+                    }
+                    button(
+                        p,
+                        art,
+                        if g.walking {
+                            "← 返回搭桥"
+                        } else {
+                            "开始过桥 →"
+                        },
+                        Action::CloudWalk(if g.walking {
+                            CloudAction::Back
+                        } else {
+                            CloudAction::Enter
+                        }),
+                        [996., 566., 260., 138.],
+                        blue(),
+                        27.,
+                        true,
+                        k,
+                    );
+                });
+        });
+}
+
+/// Tall-phone layout keeps the playable cloud route as the main panel and
+/// places every build/walk tool in a compact dock below it.
+fn cloud_walk_portrait(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
+    let g = &s.cloud_walk;
+    let compact = portrait_cloud_compact(h);
+    let panel_top = portrait_cloud_panel_top(h);
+    let panel_h = portrait_cloud_panel_height(h);
+    let panel_w = w - 24.;
+    let tool_top = if compact { 18. } else { 22. };
+    let tool_height = if compact { 40. } else { 50. };
+    let stages_top = if compact { 60. } else { 76. };
+    let stage_height = if compact { 22. } else { 26. };
+    let q = Projection::new(&g.map);
+    let map_point = |at: [i32; 2]| {
+        let (screen, _, _) = portrait_cloud_geometry(&g.map, at, w, h);
+        screen - Vec2::new(12., panel_top)
+    };
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                width: Val::Px(w),
+                height: Val::Px(h),
+                position_type: PositionType::Absolute,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.48, 0.72, 0.84)),
+        ))
+        .with_children(|screen| {
+            let bg = ImageNode {
+                rect: Some(cloud_background_cover_rect(1672., 941., w, h)),
+                image_mode: NodeImageMode::Stretch,
+                ..ImageNode::new(art.cloud_walk.sky.clone())
+            };
+            screen.spawn((
+                bg,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::ZERO,
+                    right: Val::ZERO,
+                    top: Val::ZERO,
+                    bottom: Val::ZERO,
+                    ..default()
+                },
+            ));
+            screen
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(10.),
+                        right: Val::Px(10.),
+                        top: Val::Px(8.),
+                        height: Val::Px(48.),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        padding: UiRect::horizontal(Val::Px(7.)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.04, 0.16, 0.27, 0.88)),
+                    BorderRadius::all(Val::Px(14.)),
+                ))
+                .with_children(|head| {
+                    button(
+                        head,
+                        art,
+                        "‹",
+                        Action::Library,
+                        [0., 0., 38., 36.],
+                        cream(),
+                        19.,
+                        false,
+                        1.,
+                    );
+                    centered(
+                        head,
+                        art,
+                        "云桥工程师",
+                        [w * 0.25, 0., w * 0.38, 40.],
+                        17.,
+                        cream(),
+                        1.,
+                    );
+                    centered(
+                        head,
+                        art,
+                        format!("第{}关", g.stage + 1),
+                        [w * 0.68, 0., w * 0.18, 36.],
+                        14.,
+                        gold(),
+                        1.,
+                    );
+                    button(
+                        head,
+                        art,
+                        "?",
+                        Action::Help,
+                        [w - 52., 0., 38., 36.],
+                        blue(),
+                        18.,
+                        true,
+                        1.,
+                    );
+                });
+            screen
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(12.),
+                        right: Val::Px(12.),
+                        top: Val::Px(if compact { 56. } else { 62. }),
+                        height: Val::Px(if compact { 26. } else { 42. }),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        padding: UiRect::horizontal(Val::Px(8.)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.04, 0.16, 0.27, 0.82)),
+                    BorderRadius::all(Val::Px(12.)),
+                ))
+                .with_children(|bar| {
+                    centered(
+                        bar,
+                        art,
+                        g.map.spec.title.clone(),
+                        [w * 0.02, 0., w * 0.44, if compact { 24. } else { 36. }],
+                        if compact { 11. } else { 14. },
+                        cream(),
+                        1.,
+                    );
+                    centered(
+                        bar,
+                        art,
+                        format!(
+                            "★ {}   桥 {}/{}",
+                            g.progress.stars[g.stage],
+                            g.plan.bridges.len(),
+                            g.map.cells.iter().filter(|c| c.gap).count()
+                        ),
+                        [w * 0.49, 0., w * 0.43, if compact { 24. } else { 36. }],
+                        if compact { 10. } else { 12. },
+                        gold(),
+                        1.,
+                    );
+                });
+            screen
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(12.),
+                        top: Val::Px(panel_top),
+                        width: Val::Px(panel_w),
+                        height: Val::Px(panel_h),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.64, 0.84, 0.91, 0.42)),
+                    BorderColor(Color::srgba(1., 1., 1., 0.7)),
+                    BorderRadius::all(Val::Px(18.)),
+                ))
+                .with_children(|board| {
+                    for island in &g.map.islands {
+                        let at = map_point(*island);
+                        let (_, scale, _) = portrait_cloud_geometry(&g.map, *island, w, h);
+                        let size = 7.142 * q.u * scale;
+                        board.spawn((
+                            bn(
+                                at.x - size * 0.49,
+                                at.y - size * 0.35,
+                                size,
+                                size * 0.86,
+                                1.,
+                            ),
+                            ImageNode::new(art.cloud_walk.island.clone()),
+                        ));
+                    }
+                    for (id, cell) in g.map.cells.iter().enumerate() {
+                        let at = map_point(cell.at);
+                        let (_, scale, _) = portrait_cloud_geometry(&g.map, cell.at, w, h);
+                        if cell.gap {
+                            if let Some(material) = g.plan.bridges.get(&id) {
+                                bridge_rotated(
+                                    board,
+                                    art,
+                                    *material,
+                                    [
+                                        at.x - 0.55 * scale * q.u,
+                                        at.y - 0.4 * scale * q.u,
+                                        1.1 * scale * q.u,
+                                        0.8 * scale * q.u,
+                                    ],
+                                    1.,
+                                    std::f32::consts::FRAC_PI_2,
+                                );
+                            } else {
+                                diamond(
+                                    board,
+                                    Projection {
+                                        origin: at,
+                                        u: scale * q.u,
+                                    },
+                                    0.,
+                                    0.,
+                                    Color::srgba(0.04, 0.65, 0.96, 0.8),
+                                    1.8,
+                                    1.,
+                                );
+                            }
+                            if cell.wind {
+                                let wu = scale * q.u;
+                                for d in [-0.11, 0.09] {
+                                    stroke(
+                                        board,
+                                        at + Vec2::new(-0.3 * wu, d * wu),
+                                        at + Vec2::new(0.3 * wu, d * wu - 0.1 * wu),
+                                        2.,
+                                        Color::srgb(0.1, 0.67, 0.97),
+                                        1.,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    let goal = map_point(g.map.cells[g.map.goal].at);
+                    actor(board, art, 1, [goal.x - 22., goal.y - 38., 44., 44.], 1.);
+                    if let Some(id) = g.map.gem.filter(|_| !g.gem_taken) {
+                        let gem = map_point(g.map.cells[id].at);
+                        sprite(board, art, 7, [gem.x - 13., gem.y - 36., 26., 40.], 1.);
+                    }
+                    let pos = map_point(g.map.cells[g.robot].at);
+                    board.spawn((
+                        CloudWalkActor,
+                        bn(pos.x - 17., pos.y - 42., 34., 42., 1.),
+                        ImageNode {
+                            image: art.builder.tiles.clone(),
+                            rect: Some(Rect::new(1016., 469., 1247., 843.)),
+                            flip_x: g.face_left,
+                            ..default()
+                        },
+                    ));
+                });
+            let dock_y = panel_top + panel_h + 10.;
+            screen
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(10.),
+                        right: Val::Px(10.),
+                        top: Val::Px(dock_y),
+                        bottom: Val::Px(8.),
+                        padding: UiRect::all(Val::Px(if compact { 6. } else { 8. })),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(if compact { 2. } else { 5. }),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.04, 0.16, 0.27, 0.91)),
+                    BorderRadius::all(Val::Px(16.)),
+                ))
+                .with_children(|dock| {
+                    centered(
+                        dock,
+                        art,
+                        if g.won {
+                            "到达终点！"
+                        } else if g.walking {
+                            "过桥模式 · 按住方向移动"
+                        } else {
+                            "搭桥模式 · 点蓝色缺口放桥"
+                        },
+                        [0., 0., w - 36., if compact { 18. } else { 20. }],
+                        if compact { 11. } else { 13. },
+                        cream(),
+                        1.,
+                    );
+                    dock.spawn(Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.),
+                        top: Val::Px(tool_top),
+                        width: Val::Percent(100.),
+                        height: Val::Px(tool_height),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        let slots = if g.walking { 5. } else { 6. };
+                        let step = (w - 36.) / slots;
+                        let button_width = (w - 44.) / slots;
+                        if !g.walking {
+                            for (i, (b, title)) in [(Bridge::Wood, "木桥"), (Bridge::Stone, "石桥")]
+                                .into_iter()
+                                .enumerate()
+                            {
+                                let caption = format!("{} ×{}", title, g.remaining(b));
+                                button(
+                                    row,
+                                    art,
+                                    &caption,
+                                    Action::CloudWalk(CloudAction::Material(b)),
+                                    [i as f32 * step, 0., button_width, tool_height],
+                                    if g.material == b && !g.erase {
+                                        Color::srgb(0.68, 0.87, 1.)
+                                    } else {
+                                        cream()
+                                    },
+                                    11.,
+                                    false,
+                                    1.,
+                                );
+                            }
+                            button(
+                                row,
+                                art,
+                                if g.erase { "拆除中" } else { "拆除" },
+                                Action::CloudWalk(CloudAction::Erase),
+                                [2. * step, 0., button_width, tool_height],
+                                cream(),
+                                11.,
+                                false,
+                                1.,
+                            );
+                            button(
+                                row,
+                                art,
+                                "撤销",
+                                Action::CloudWalk(CloudAction::Undo),
+                                [3. * step, 0., button_width, tool_height],
+                                cream(),
+                                11.,
+                                false,
+                                1.,
+                            );
+                        } else {
+                            for (i, (dx, dz, label)) in [
+                                (-1, 0, "右上"),
+                                (0, -1, "右下"),
+                                (0, 1, "左上"),
+                                (1, 0, "左下"),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            {
+                                button(
+                                    row,
+                                    art,
+                                    label,
+                                    Action::CloudWalk(CloudAction::Move(dx, dz)),
+                                    [i as f32 * step, 0., button_width, tool_height],
+                                    cream(),
+                                    12.,
+                                    false,
+                                    1.,
+                                );
+                            }
+                        }
                         button(
-                            p,
+                            row,
                             art,
-                            "开始过桥",
-                            Action::CloudWalk(CloudAction::Enter),
-                            [989., 607., 248., 79.],
+                            if g.walking {
+                                "返回搭桥"
+                            } else {
+                                "开始过桥"
+                            },
+                            Action::CloudWalk(if g.walking {
+                                CloudAction::Back
+                            } else {
+                                CloudAction::Enter
+                            }),
+                            [
+                                (if g.walking { 4. } else { 5. }) * step,
+                                0.,
+                                button_width,
+                                tool_height,
+                            ],
                             blue(),
-                            29.,
+                            12.,
                             true,
-                            k,
+                            1.,
+                        );
+                        if !g.walking {
+                            button(
+                                row,
+                                art,
+                                "重来",
+                                Action::CloudWalk(CloudAction::Restart),
+                                [4. * step, 0., button_width, tool_height],
+                                cream(),
+                                11.,
+                                false,
+                                1.,
+                            );
+                        }
+                    });
+                    dock.spawn(Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.),
+                        top: Val::Px(stages_top),
+                        width: Val::Percent(100.),
+                        height: Val::Px(stage_height),
+                        ..default()
+                    })
+                    .with_children(|stages| {
+                        for n in 0..COUNT {
+                            let title = format!(
+                                "{}{}",
+                                n + 1,
+                                if g.progress.stars[n] > 0 { "★" } else { "" }
+                            );
+                            button(
+                                stages,
+                                art,
+                                &title,
+                                Action::CloudWalk(CloudAction::Stage(n)),
+                                [
+                                    n as f32 * (w - 36.) / COUNT as f32,
+                                    0.,
+                                    (w - 44.) / COUNT as f32,
+                                    stage_height,
+                                ],
+                                if n == g.stage { gold() } else { cream() },
+                                11.,
+                                false,
+                                1.,
+                            );
+                        }
+                    });
+                    if !compact {
+                        centered(
+                            dock,
+                            art,
+                            g.message.chars().take(46).collect::<String>(),
+                            [0., 104., w - 36., 16.],
+                            10.,
+                            Color::srgb(0.83, 0.92, 0.96),
+                            1.,
                         );
                     }
                 });
@@ -568,7 +1265,7 @@ pub(super) fn animate_cloud_walk(
     scale: Res<UiScale>,
     time: Res<Time>,
     mut actors: Query<(&mut Node, &mut ImageNode), With<CloudWalkActor>>,
-    mut position: Local<Option<(usize, Vec2)>>,
+    mut position: Local<Option<(usize, Vec2, bool)>>,
 ) {
     if s.mode != GameMode::CloudBridge {
         return;
@@ -576,22 +1273,31 @@ pub(super) fn animate_cloud_walk(
     let g = &s.cloud_walk;
     let q = Projection::new(&g.map);
     let c = g.map.cells[g.robot].at;
-    let at = q.point(c[0] as f32, c[1] as f32);
+    let portrait = layout.width < layout.height;
+    let at = if portrait {
+        let height = layout.height / scale.0;
+        let (screen, _, _) = portrait_cloud_geometry(&g.map, c, layout.width / scale.0, height);
+        screen - Vec2::new(12., portrait_cloud_panel_top(height))
+    } else {
+        q.point(c[0] as f32, c[1] as f32)
+    };
     let current = match *position {
-        Some((stage, old)) if stage == g.stage && g.walking => {
+        Some((stage, old, old_portrait))
+            if stage == g.stage && old_portrait == portrait && g.walking =>
+        {
             old.lerp(at, 1. - (-17. * time.delta_secs()).exp())
         }
         _ => at,
     };
-    *position = Some((g.stage, current));
+    *position = Some((g.stage, current, portrait));
     let (k, _) = canvas(layout.width / scale.0, layout.height / scale.0);
     for (mut node, mut image) in &mut actors {
         *node = bn(
-            current.x - 0.4 * q.u,
-            current.y - 1.26 * q.u,
-            0.8 * q.u,
-            1.26 * q.u,
-            k,
+            current.x - 17. * if portrait { 1. } else { k },
+            current.y - 42. * if portrait { 1. } else { k },
+            34. * if portrait { 1. } else { k },
+            42. * if portrait { 1. } else { k },
+            if portrait { 1. } else { k },
         );
         image.flip_x = g.face_left;
     }
@@ -630,12 +1336,20 @@ pub(super) fn cloud_walk_input(
             });
         if let Some(p) = p {
             let physical = p * window.scale_factor();
-            if !blockers.iter().any(|(n, t)| {
+            let blocked = blockers.iter().any(|(n, t)| {
                 Rect::from_center_size(t.translation().truncate(), n.size()).contains(physical)
-            }) {
-                let (k, o) = canvas(layout.width / scale.0, layout.height / scale.0);
-                let grid = Projection::new(&s.cloud_walk.map).grid((p / scale.0 - o) / k);
-                if let Some(id) = s.cloud_walk.map.id(grid) {
+            });
+            if !blocked {
+                let width = layout.width / scale.0;
+                let height = layout.height / scale.0;
+                let cell = if width < height {
+                    portrait_cloud_cell_at(&s.cloud_walk.map, p / scale.0, width, height)
+                } else {
+                    let (k, o) = canvas(width, height);
+                    let grid = Projection::new(&s.cloud_walk.map).grid((p / scale.0 - o) / k);
+                    s.cloud_walk.map.id(grid)
+                };
+                if let Some(id) = cell {
                     s.cloud_walk.place(id);
                     s.ui_dirty = true;
                     persist_cloud_walk(&mut s);
