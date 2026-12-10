@@ -5321,6 +5321,7 @@ enum Action {
     MagicSquareNotes,
     MagicSquareCheck,
     MagicSquareNew,
+    MagicSquareReset,
     LightRotate(usize),
     LightReset,
     LightNext,
@@ -10250,6 +10251,7 @@ fn is_primary_game_action(action: &Action) -> bool {
             | Action::SokobanNext
             | Action::SudokuNew
             | Action::MagicSquareNew
+            | Action::MagicSquareReset
             | Action::LightNext
             | Action::BallStart
             | Action::CloudWalk(CloudAction::Enter)
@@ -11309,6 +11311,11 @@ fn buttons(
             Action::MagicSquareNew => {
                 if s.mode == GameMode::MagicSquare {
                     s.magic_square.new_puzzle();
+                }
+            }
+            Action::MagicSquareReset => {
+                if s.mode == GameMode::MagicSquare {
+                    s.magic_square.reset();
                 }
             }
             Action::LightRotate(index) => {

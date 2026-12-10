@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::retro::{
-    Classic2048Game, ClassicBoard, KlotskiBoard, KlotskiGame, MineDifficulty, MinesweeperGame,
-    SudokuDifficulty, SudokuGame,
+    Classic2048Game, ClassicBoard, KlotskiBoard, KlotskiGame, MagicSquareGame, MineDifficulty,
+    MinesweeperGame, SudokuDifficulty, SudokuGame,
 };
 use crate::app::sokoban::{LEVELS as SOKOBAN_LEVELS, SokobanBoard, SokobanGame};
 
@@ -2479,6 +2479,338 @@ pub(super) fn sokoban_ui(
                                 ToyTone::Cream,
                             );
                         });
+                });
+            }
+        });
+}
+
+// ============================================================================
+// 6. MAGIC SQUARE (Warm Storybook Toy)
+// ============================================================================
+fn spawn_magic_square_board(
+    parent: &mut ChildSpawnerCommands,
+    g: &MagicSquareGame,
+    art: &Art,
+    board_side: f32,
+) {
+    let pad = 10.;
+    let gap = 8.;
+    let cell = ((board_side - pad * 2. - gap * 2. - 8.) / 3.).max(32.);
+    let fs = (cell * 0.36).clamp(16., 36.);
+
+    parent
+        .spawn((
+            Node {
+                padding: UiRect::all(Val::Px(pad)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(gap),
+                border: toy_tray_border(),
+                ..default()
+            },
+            BackgroundColor(WARM_TRAY_BG),
+            BorderColor(WARM_TRAY_BORDER),
+            BorderRadius::all(Val::Px(20.)),
+        ))
+        .with_children(|tray| {
+            for r in 0..3 {
+                tray.spawn(Node {
+                    column_gap: Val::Px(gap),
+                    ..row()
+                })
+                .with_children(|line| {
+                    for c in 0..3 {
+                        let idx = r * 3 + c;
+                        let val = g.cell(idx);
+                        let given = g.is_given(idx);
+                        let selected = g.selected() == Some(idx);
+                        let notes = g.note_mask(idx);
+                        let (bg, border, fg) = if selected {
+                            (WARM_ORANGE, WARM_ORANGE_DARK, Color::WHITE)
+                        } else if given {
+                            (
+                                Color::srgb_u8(239, 224, 198),
+                                Color::srgb_u8(198, 167, 125),
+                                WARM_INK,
+                            )
+                        } else {
+                            (
+                                WARM_CARD,
+                                Color::srgb_u8(212, 181, 141),
+                                Color::srgb_u8(46, 110, 181),
+                            )
+                        };
+                        line.spawn((
+                            Button,
+                            Action::MagicSquareSelect(idx),
+                            ButtonTone(bg),
+                            Node {
+                                width: Val::Px(cell),
+                                height: Val::Px(cell),
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                border: UiRect {
+                                    left: Val::Px(2.),
+                                    right: Val::Px(2.),
+                                    top: Val::Px(2.),
+                                    bottom: Val::Px(4.5),
+                                },
+                                ..default()
+                            },
+                            BackgroundColor(bg),
+                            BorderColor(border),
+                            BorderRadius::all(Val::Px(14.)),
+                        ))
+                        .with_children(|tile| {
+                            if val > 0 {
+                                tile.spawn((
+                                    Text::new(val.to_string()),
+                                    TextFont {
+                                        font: art.font.clone(),
+                                        font_size: fs,
+                                        ..default()
+                                    },
+                                    TextColor(fg),
+                                ));
+                            } else if notes != 0 {
+                                let notes_txt: String = (1..=9u8)
+                                    .filter(|&d| (notes & (1 << (d - 1))) != 0)
+                                    .map(|d| d.to_string())
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                tile.spawn((
+                                    Text::new(notes_txt),
+                                    TextFont {
+                                        font: art.font.clone(),
+                                        font_size: (cell * 0.22).clamp(9., 14.),
+                                        ..default()
+                                    },
+                                    TextColor(if selected { Color::WHITE } else { WARM_MUTED }),
+                                ));
+                            }
+                        });
+                    }
+                });
+            }
+        });
+}
+
+fn spawn_magic_square_controls(
+    parent: &mut ChildSpawnerCommands,
+    g: &MagicSquareGame,
+    art: &Art,
+    tool_h: f32,
+    key_h: f32,
+    action_h: f32,
+) {
+    parent
+        .spawn(Node {
+            width: Val::Percent(100.),
+            column_gap: Val::Px(8.),
+            ..row()
+        })
+        .with_children(|tools| {
+            toy_button(
+                tools,
+                art,
+                "笔记",
+                Some(Action::MagicSquareNotes),
+                Val::Percent(23.5),
+                tool_h,
+                15.,
+                if g.note_mode() {
+                    ToyTone::Active
+                } else {
+                    ToyTone::Cream
+                },
+            );
+            toy_button(
+                tools,
+                art,
+                "清除",
+                Some(Action::MagicSquareClear),
+                Val::Percent(23.5),
+                tool_h,
+                15.,
+                ToyTone::Cream,
+            );
+            toy_button(
+                tools,
+                art,
+                "提示",
+                Some(Action::MagicSquareHint),
+                Val::Percent(23.5),
+                tool_h,
+                15.,
+                ToyTone::Cream,
+            );
+            toy_button(
+                tools,
+                art,
+                "重开",
+                Some(Action::MagicSquareReset),
+                Val::Percent(23.5),
+                tool_h,
+                15.,
+                ToyTone::Danger,
+            );
+        });
+    for row_digits in [[1u8, 2, 3, 4, 5], [6, 7, 8, 9, 0]] {
+        parent
+            .spawn(Node {
+                width: Val::Percent(100.),
+                column_gap: Val::Px(8.),
+                ..row()
+            })
+            .with_children(|r| {
+                for d in row_digits {
+                    toy_button(
+                        r,
+                        art,
+                        d.to_string(),
+                        Some(Action::MagicSquareDigit(d)),
+                        Val::Percent(18.6),
+                        key_h,
+                        22.,
+                        ToyTone::Cream,
+                    );
+                }
+            });
+    }
+    parent
+        .spawn(Node {
+            width: Val::Percent(100.),
+            column_gap: Val::Px(10.),
+            ..row()
+        })
+        .with_children(|bottom| {
+            toy_button(
+                bottom,
+                art,
+                "换题",
+                Some(Action::MagicSquareNew),
+                Val::Percent(37.),
+                action_h,
+                15.5,
+                ToyTone::Primary,
+            );
+            toy_button(
+                bottom,
+                art,
+                "检查答案",
+                Some(Action::MagicSquareCheck),
+                Val::Percent(60.),
+                action_h,
+                15.5,
+                ToyTone::Active,
+            );
+        });
+}
+
+pub(super) fn magic_square_ui(
+    commands: &mut Commands,
+    g: &MagicSquareGame,
+    art: &Art,
+    width: f32,
+    height: f32,
+) {
+    let portrait = width <= height;
+    let clock = g.clock_label();
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                padding: UiRect::all(Val::Px(if portrait { 12. } else { 14. })),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(9.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(WARM_PAPER),
+        ))
+        .with_children(|root| {
+            if portrait {
+                root.spawn(Node {
+                    width: Val::Percent(100.),
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(8.),
+                    ..row()
+                })
+                .with_children(|top| {
+                    toy_back_button(top, art, true);
+                    toy_title_pill(top, art, "幻方", 16.);
+                    toy_stat_pill(top, art, clock.clone(), 13., WARM_GREEN_TEXT, false);
+                });
+                toy_hint_strip(root, art, g.feedback(), 12.5);
+                let side = (width - 36.).min(height - 350.).max(150.);
+                root.spawn(Node {
+                    width: Val::Percent(100.),
+                    flex_grow: 1.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                })
+                .with_children(|center| spawn_magic_square_board(center, g, art, side));
+                spawn_magic_square_controls(root, g, art, 46., 54., 48.);
+            } else {
+                let side = (height - 76.).min(width * 0.42).max(160.);
+                root.spawn(Node {
+                    width: Val::Percent(100.),
+                    flex_grow: 1.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    column_gap: Val::Px(20.),
+                    ..row()
+                })
+                .with_children(|main| {
+                    main.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        row_gap: Val::Px(10.),
+                        ..default()
+                    })
+                    .with_children(|left| {
+                        spawn_magic_square_board(left, g, art, side);
+                        left.spawn(Node {
+                            width: Val::Px(side),
+                            ..default()
+                        })
+                        .with_children(|strip| {
+                            toy_hint_strip(strip, art, g.feedback(), 12.5);
+                        });
+                    });
+                    main.spawn(Node {
+                        flex_grow: 1.,
+                        flex_basis: Val::Px(0.),
+                        min_width: Val::Px(0.),
+                        height: Val::Px((height - 28.).min(340.).max(side)),
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::SpaceBetween,
+                        row_gap: Val::Px(8.),
+                        ..default()
+                    })
+                    .with_children(|right| {
+                        right
+                            .spawn(Node {
+                                width: Val::Percent(100.),
+                                justify_content: JustifyContent::SpaceBetween,
+                                align_items: AlignItems::Center,
+                                column_gap: Val::Px(8.),
+                                ..row()
+                            })
+                            .with_children(|top| {
+                                toy_back_button(top, art, false);
+                                toy_title_pill(top, art, "幻方", 16.);
+                                toy_stat_pill(top, art, clock.clone(), 13., WARM_GREEN_TEXT, false);
+                            });
+                        let avail = (height - 28.).max(260.);
+                        let key_h = ((avail - 165.) / 3.2).clamp(40., 54.);
+                        let tool_h = (key_h - 6.).clamp(36., 46.);
+                        let action_h = (key_h - 4.).clamp(38., 48.);
+                        spawn_magic_square_controls(right, g, art, tool_h, key_h, action_h);
+                    });
                 });
             }
         });

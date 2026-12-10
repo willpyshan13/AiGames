@@ -5484,6 +5484,17 @@ pub(super) fn magic_square_ui(
     width: f32,
     height: f32,
 ) {
+    super::warm_puzzle_ui::magic_square_ui(commands, game, art, width, height);
+}
+
+#[allow(dead_code)]
+fn _legacy_magic_square_ui(
+    commands: &mut Commands,
+    game: &MagicSquareGame,
+    art: &Art,
+    width: f32,
+    height: f32,
+) {
     let compact = width <= height;
     let compact_tight = compact && height < 700.;
     let micro_portrait = compact && height < 344.;
