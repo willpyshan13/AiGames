@@ -928,14 +928,16 @@ fn spawn_sudoku_controls(
     parent: &mut ChildSpawnerCommands,
     g: &SudokuGame,
     art: &Art,
-    compact_keys: bool,
+    key_h: f32,
+    tool_h: f32,
 ) {
-    let key_h = if compact_keys { 36. } else { 42. };
-    let tool_h = if compact_keys { 36. } else { 40. };
+    let tool_fs = 15.;
+    let key_fs = 22.;
+    let new_fs = 15.5;
     parent
         .spawn(Node {
             width: Val::Percent(100.),
-            column_gap: Val::Px(6.),
+            column_gap: Val::Px(8.),
             ..row()
         })
         .with_children(|tools| {
@@ -944,9 +946,9 @@ fn spawn_sudoku_controls(
                 art,
                 "笔记",
                 Some(Action::SudokuToggleNotes),
-                Val::Percent(24.),
+                Val::Percent(23.5),
                 tool_h,
-                13.,
+                tool_fs,
                 if g.note_mode {
                     ToyTone::Active
                 } else {
@@ -958,9 +960,9 @@ fn spawn_sudoku_controls(
                 art,
                 "清除",
                 Some(Action::SudokuClear),
-                Val::Percent(24.),
+                Val::Percent(23.5),
                 tool_h,
-                13.,
+                tool_fs,
                 ToyTone::Cream,
             );
             toy_button(
@@ -968,9 +970,9 @@ fn spawn_sudoku_controls(
                 art,
                 "提示",
                 Some(Action::SudokuHint),
-                Val::Percent(24.),
+                Val::Percent(23.5),
                 tool_h,
-                13.,
+                tool_fs,
                 ToyTone::Cream,
             );
             toy_button(
@@ -978,9 +980,9 @@ fn spawn_sudoku_controls(
                 art,
                 "重开",
                 Some(Action::SudokuReset),
-                Val::Percent(24.),
+                Val::Percent(23.5),
                 tool_h,
-                13.,
+                tool_fs,
                 ToyTone::Danger,
             );
         });
@@ -989,7 +991,7 @@ fn spawn_sudoku_controls(
     parent
         .spawn(Node {
             width: Val::Percent(100.),
-            column_gap: Val::Px(6.),
+            column_gap: Val::Px(8.),
             ..row()
         })
         .with_children(|r1| {
@@ -999,9 +1001,9 @@ fn spawn_sudoku_controls(
                     art,
                     d.to_string(),
                     Some(Action::SudokuDigit(d)),
-                    Val::Percent(18.8),
+                    Val::Percent(18.6),
                     key_h,
-                    17.,
+                    key_fs,
                     ToyTone::Cream,
                 );
             }
@@ -1011,9 +1013,9 @@ fn spawn_sudoku_controls(
                     art,
                     "换题",
                     Some(Action::SudokuNew),
-                    Val::Percent(18.8),
+                    Val::Percent(18.6),
                     key_h,
-                    13.5,
+                    new_fs,
                     ToyTone::Primary,
                 );
             }
@@ -1022,7 +1024,7 @@ fn spawn_sudoku_controls(
         parent
             .spawn(Node {
                 width: Val::Percent(100.),
-                column_gap: Val::Px(6.),
+                column_gap: Val::Px(8.),
                 ..row()
             })
             .with_children(|r2| {
@@ -1032,9 +1034,9 @@ fn spawn_sudoku_controls(
                         art,
                         d.to_string(),
                         Some(Action::SudokuDigit(d)),
-                        Val::Percent(18.8),
+                        Val::Percent(18.6),
                         key_h,
-                        17.,
+                        key_fs,
                         ToyTone::Cream,
                     );
                 }
@@ -1043,9 +1045,9 @@ fn spawn_sudoku_controls(
                     art,
                     "换题",
                     Some(Action::SudokuNew),
-                    Val::Percent(18.8),
+                    Val::Percent(18.6),
                     key_h,
-                    13.5,
+                    new_fs,
                     ToyTone::Primary,
                 );
             });
@@ -1148,7 +1150,7 @@ pub(super) fn sudoku_ui(
                         );
                     });
                 });
-                let side = (width - 28.).min(height - 280.).max(160.);
+                let side = (width - 28.).min(height - 320.).max(160.);
                 root.spawn(Node {
                     width: Val::Percent(100.),
                     flex_grow: 1.,
@@ -1160,9 +1162,11 @@ pub(super) fn sudoku_ui(
                 if g.won || g.failed {
                     toy_hint_strip(root, art, g.progress_label(), 13.);
                 }
-                spawn_sudoku_controls(root, g, art, height < 720.);
+                let p_key_h = ((height - 460.) * 0.16).clamp(48., 58.);
+                let p_tool_h = (p_key_h - 8.).clamp(42., 48.);
+                spawn_sudoku_controls(root, g, art, p_key_h, p_tool_h);
             } else {
-                let side = (height - 28.).min(width * 0.48).max(160.);
+                let side = (height - 26.).min(width * 0.45).max(160.);
                 root.spawn(Node {
                     width: Val::Percent(100.),
                     flex_grow: 1.,
@@ -1175,9 +1179,12 @@ pub(super) fn sudoku_ui(
                     spawn_sudoku_board(main, g, art, side);
                     main.spawn(Node {
                         flex_grow: 1.,
-                        max_width: Val::Px(460.),
+                        flex_basis: Val::Px(0.),
+                        min_width: Val::Px(0.),
+                        height: Val::Px(side),
                         flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(9.),
+                        justify_content: JustifyContent::SpaceBetween,
+                        row_gap: Val::Px(8.),
                         ..default()
                     })
                     .with_children(|right| {
@@ -1261,7 +1268,9 @@ pub(super) fn sudoku_ui(
                                     );
                                 });
                             });
-                        spawn_sudoku_controls(right, g, art, true);
+                        let l_key_h = ((side - 160.) / 3.1).clamp(44., 56.);
+                        let l_tool_h = (l_key_h - 8.).clamp(38., 46.);
+                        spawn_sudoku_controls(right, g, art, l_key_h, l_tool_h);
                         if g.won || g.failed {
                             toy_hint_strip(right, art, g.progress_label(), 12.5);
                         }
