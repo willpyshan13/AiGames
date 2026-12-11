@@ -27708,8 +27708,12 @@ fn mobile_ui(commands: &mut Commands, s: &Session, art: &Art) {
 
 // Most games follow the phone sensor. Side-scrollers with approved
 // landscape-only layouts stay horizontal rather than stretching into portrait.
-fn game_wants_portrait(_mode: GameMode, _library_open: bool) -> bool {
-    false
+fn game_wants_portrait(mode: GameMode, library_open: bool) -> bool {
+    !library_open
+        && matches!(
+            mode,
+            GameMode::SkyRaid | GameMode::Tetris | GameMode::Ball2048 | GameMode::Descent
+        )
 }
 fn sync_game_orientation(
     s: Res<Session>,
@@ -27727,10 +27731,9 @@ fn sync_game_orientation(
             | GameMode::RabbitHome
             | GameMode::BubbleBomber
     ) && !s.library_open;
-    // Portrait-native and approved dual-orientation games follow the phone sensor.
-    // These two side-scrollers keep their landscape playfields.
-    let dual_orientation =
-        !s.library_open && !matches!(s.mode, GameMode::RabbitHome | GameMode::BubbleBomber);
+    // Lock orientation by default: only the few portrait-native games use portrait;
+    // everything else (including the game library) stays locked to landscape.
+    let dual_orientation = false;
     if *applied == Some((portrait, game_wide, dual_orientation)) {
         return;
     }
@@ -27794,18 +27797,17 @@ fn sync_game_orientation(
 mod orientation_tests {
     use super::*;
     #[test]
-    fn games_follow_sensor_and_library_restores_landscape() {
-        assert!(!game_wants_portrait(GameMode::Descent, false));
-        assert!(!game_wants_portrait(GameMode::Descent, true));
-        assert!(!game_wants_portrait(GameMode::SkyRaid, false));
-        assert!(!game_wants_portrait(GameMode::Ball2048, false));
-        assert!(!game_wants_portrait(GameMode::Tetris, false));
-        assert!(!game_wants_portrait(GameMode::MoonFestival, false));
-        assert!(!game_wants_portrait(GameMode::GardenDefense, false));
-        assert!(!game_wants_portrait(GameMode::Sokoban, false));
-        assert!(!game_wants_portrait(GameMode::Minesweeper, false));
-        assert!(!game_wants_portrait(GameMode::GardenDefense, true));
-        for mode in [
+    fn only_selected_games_use_portrait_and_library_restores_landscape() {
+        for portrait_mode in [
+            GameMode::Descent,
+            GameMode::SkyRaid,
+            GameMode::Ball2048,
+            GameMode::Tetris,
+        ] {
+            assert!(game_wants_portrait(portrait_mode, false));
+            assert!(!game_wants_portrait(portrait_mode, true));
+        }
+        for landscape_mode in [
             GameMode::Island,
             GameMode::CloudBridge,
             GameMode::CrystalGarden,
@@ -27819,7 +27821,6 @@ mod orientation_tests {
             GameMode::PixelAssault,
             GameMode::MushroomRun,
             GameMode::TankBattle,
-            GameMode::SkyRaid,
             GameMode::BubbleIsland,
             GameMode::BubbleBomber,
             GameMode::FruitNinja,
@@ -27830,11 +27831,14 @@ mod orientation_tests {
             GameMode::HoneyHunt,
             GameMode::MoonFestival,
             GameMode::GardenDefense,
+            GameMode::Sokoban,
+            GameMode::Minesweeper,
+            GameMode::Sudoku,
+            GameMode::MagicSquare,
+            GameMode::TwentyFour,
         ] {
-            assert!(!game_wants_portrait(mode, true));
-            if !matches!(mode, GameMode::SkyRaid) {
-                assert!(!game_wants_portrait(mode, false));
-            }
+            assert!(!game_wants_portrait(landscape_mode, true));
+            assert!(!game_wants_portrait(landscape_mode, false));
         }
     }
 }
