@@ -388,30 +388,42 @@ pub(super) fn sokoban_swipe_input(
         swipe.start = None;
         return;
     }
-    let end = if let Some(pointer_id) = pointer_id {
+    let current = if let Some(pointer_id) = pointer_id {
         touches
-            .iter_just_released()
+            .iter()
             .find(|touch| touch.id() == pointer_id)
             .map(|touch| touch.position() * scale)
-    } else if mouse.just_released(MouseButton::Left) {
+            .or_else(|| {
+                touches
+                    .iter_just_released()
+                    .find(|touch| touch.id() == pointer_id)
+                    .map(|touch| touch.position() * scale)
+            })
+    } else if mouse.pressed(MouseButton::Left) || mouse.just_released(MouseButton::Left) {
         window.cursor_position().map(|point| point * scale)
     } else {
         None
     };
-    if let Some(end) = end {
-        swipe.start = None;
+    let released = if let Some(pointer_id) = pointer_id {
+        touches.iter_just_released().any(|t| t.id() == pointer_id)
+    } else {
+        mouse.just_released(MouseButton::Left)
+    };
+    if let Some(end) = current {
         let tile = (board.size().x.min(board.size().y) - 24.) / 8.;
         if let Some((dx, dy)) = sokoban_swipe_direction(end - start, tile, scale) {
             if session.sokoban.move_player(dx, dy) {
                 session.ui_dirty = true;
             }
+            swipe.start = if released {
+                None
+            } else {
+                Some((pointer_id, end))
+            };
+            return;
         }
-    } else if (pointer_id.is_some()
-        && touches
-            .iter_just_released()
-            .any(|t| Some(t.id()) == pointer_id))
-        || (pointer_id.is_none() && mouse.just_released(MouseButton::Left))
-    {
+    }
+    if released {
         swipe.start = None;
     }
 }

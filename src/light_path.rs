@@ -270,7 +270,7 @@ impl LightPathGame {
         self.ui_clock += dt;
         self.pulse_time += dt;
         if !self.complete {
-            self.elapsed += dt;
+            self.elapsed += dt * 3.5;
             let end_time = self.total_distance() / 10.;
             if self.elapsed >= end_time {
                 self.elapsed = end_time;

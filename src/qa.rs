@@ -1596,6 +1596,15 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
                 s.twenty_four.active_idx == 0 && s.twenty_four.puzzles.len() == 3
             });
         }
+        GameMode::Tangram => {
+            click(&mut p, TangramSelectPiece(0));
+            click(&mut p, TangramRotate(1));
+            click(&mut p, TangramHint);
+            click(&mut p, TangramToggleAssist);
+            click(&mut p, TangramNext);
+            check(&mut p, "切换到第 2 关", |s| s.tangram.level_idx == 1);
+            click(&mut p, TangramReset);
+        }
     }
     p.push_back(QaStep::Shot("checked"));
     if !matches!(s.mode, GameMode::Descent | GameMode::GoldRunner) {

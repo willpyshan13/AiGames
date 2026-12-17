@@ -277,6 +277,7 @@ pub(super) struct TwentyFourGame {
     pub(super) elapsed_secs: f32,
     pub(super) seed: u64,
     pub(super) feedback: String,
+    pub(super) feedback_priority: bool,
 }
 
 impl TwentyFourGame {
@@ -296,6 +297,7 @@ impl TwentyFourGame {
             elapsed_secs: 0.0,
             seed,
             feedback: "一次生成 3 道题，用完 4 张牌拼出 24".to_owned(),
+            feedback_priority: false,
         }
     }
 
@@ -304,6 +306,7 @@ impl TwentyFourGame {
         self.active_idx = 0;
         self.elapsed_secs = 0.0;
         self.feedback = "已生成 3 道新题！用完 4 张牌拼出 24".to_owned();
+        self.feedback_priority = false;
     }
 
     pub(super) fn active(&self) -> &TwentyFourPuzzle {
@@ -313,6 +316,7 @@ impl TwentyFourGame {
     pub(super) fn select_puzzle(&mut self, idx: usize) {
         if idx < 3 {
             self.active_idx = idx;
+            self.feedback_priority = false;
             let p = &self.puzzles[idx];
             self.feedback = if p.solved {
                 format!("第 {} 题已完成！", idx + 1)
@@ -328,11 +332,18 @@ impl TwentyFourGame {
         }
         let p = &mut self.puzzles[self.active_idx];
         if p.is_card_used(card_idx) {
+            if p.tokens.last() == Some(&ExprToken::Card(card_idx)) {
+                p.tokens.pop();
+                self.refresh_eval();
+                return;
+            }
             self.feedback = "这张牌已经用过了".to_owned();
+            self.feedback_priority = true;
             return;
         }
         if matches!(p.tokens.last(), Some(ExprToken::Card(_) | ExprToken::RParen)) {
             self.feedback = "请先选一个运算符 + − × ÷".to_owned();
+            self.feedback_priority = true;
             return;
         }
         p.tokens.push(ExprToken::Card(card_idx));
@@ -344,8 +355,16 @@ impl TwentyFourGame {
             return;
         }
         let p = &mut self.puzzles[self.active_idx];
+        if let Some(ExprToken::Op(_)) = p.tokens.last() {
+            if let Some(last) = p.tokens.last_mut() {
+                *last = ExprToken::Op(op);
+            }
+            self.refresh_eval();
+            return;
+        }
         if !matches!(p.tokens.last(), Some(ExprToken::Card(_) | ExprToken::RParen)) {
             self.feedback = "请先选择一张扑克牌或右括号 )".to_owned();
+            self.feedback_priority = true;
             return;
         }
         p.tokens.push(ExprToken::Op(op));
@@ -393,11 +412,13 @@ impl TwentyFourGame {
         p.tokens.clear();
         p.solved = false;
         self.feedback = format!("第 {} 题已清空，重新拼算式吧", self.active_idx + 1);
+        self.feedback_priority = false;
     }
 
     pub(super) fn hint(&mut self) {
         let hint = self.puzzles[self.active_idx].solution_hint.clone();
         self.feedback = format!("参考解法：{}", hint);
+        self.feedback_priority = true;
     }
 
     pub(super) fn next_or_new_round(&mut self) {
@@ -415,6 +436,7 @@ impl TwentyFourGame {
     }
 
     fn refresh_eval(&mut self) {
+        self.feedback_priority = false;
         let idx = self.active_idx;
         let p = &mut self.puzzles[idx];
         if let Some(val) = p.eval() {

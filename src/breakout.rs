@@ -552,14 +552,12 @@ pub(super) fn breakout_pointer_input(
             .find(|touch| rect.contains(touch.position() * scale))
         {
             pointer.touch = Some(touch.id());
-            s.breakout.launch();
         } else if mouse.just_pressed(MouseButton::Left)
             && window
                 .cursor_position()
                 .is_some_and(|point| rect.contains(point * scale))
         {
             pointer.mouse = true;
-            s.breakout.launch();
         }
     }
     let point = if let Some(id) = pointer.touch {
@@ -575,7 +573,9 @@ pub(super) fn breakout_pointer_input(
         let x = ((point.x - rect.min.x) / rect.width()).clamp(0., 1.) * FIELD_W;
         s.breakout.move_paddle(x);
         s.ui_dirty = true;
-    } else {
+    } else if pointer.touch.is_some() || pointer.mouse {
+        s.breakout.launch();
+        s.ui_dirty = true;
         *pointer = BreakoutPointer::default();
     }
 }

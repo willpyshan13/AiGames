@@ -853,8 +853,12 @@ fn spawn_sudoku_board(
                                     || (sr / box_rows == r / box_rows
                                         && sc / box_cols == c / box_cols)
                             });
+                            let sel_val = g.selected.map(|si| g.cells[si]).filter(|&v| v > 0);
+                            let same_num = val > 0 && sel_val == Some(val);
                             let bg = if selected {
                                 WARM_ORANGE
+                            } else if same_num {
+                                Color::srgb_u8(248, 212, 140)
                             } else if peer {
                                 Color::srgb_u8(252, 233, 197)
                             } else if box_alt {
@@ -901,16 +905,20 @@ fn spawn_sudoku_board(
                                         TextColor(fg),
                                     ));
                                 } else if g.notes[idx] != 0 {
-                                    let notes_txt: String = (1..=size as u8)
+                                    let picks: Vec<String> = (1..=size as u8)
                                         .filter(|&d| (g.notes[idx] & (1 << (d - 1))) != 0)
                                         .map(|d| d.to_string())
+                                        .collect();
+                                    let notes_txt = picks
+                                        .chunks(3)
+                                        .map(|chunk| chunk.join(""))
                                         .collect::<Vec<_>>()
-                                        .join("");
+                                        .join("\n");
                                     tile.spawn((
                                         Text::new(notes_txt),
                                         TextFont {
                                             font: art.font.clone(),
-                                            font_size: (cell * 0.28).clamp(8., 12.),
+                                            font_size: (cell * 0.25).clamp(7.5, 11.),
                                             ..default()
                                         },
                                         TextColor(WARM_MUTED),
@@ -996,6 +1004,7 @@ fn spawn_sudoku_controls(
         })
         .with_children(|r1| {
             for d in 1..=row1_end {
+                let done = g.cells.iter().filter(|&&v| v == d).count() >= g.size;
                 toy_button(
                     r1,
                     art,
@@ -1004,7 +1013,7 @@ fn spawn_sudoku_controls(
                     Val::Percent(18.6),
                     key_h,
                     key_fs,
-                    ToyTone::Cream,
+                    if done { ToyTone::Disabled } else { ToyTone::Cream },
                 );
             }
             if digits <= 4 {
@@ -1029,6 +1038,7 @@ fn spawn_sudoku_controls(
             })
             .with_children(|r2| {
                 for d in 6..=digits {
+                    let done = g.cells.iter().filter(|&&v| v == d).count() >= g.size;
                     toy_button(
                         r2,
                         art,
@@ -1037,7 +1047,7 @@ fn spawn_sudoku_controls(
                         Val::Percent(18.6),
                         key_h,
                         key_fs,
-                        ToyTone::Cream,
+                        if done { ToyTone::Disabled } else { ToyTone::Cream },
                     );
                 }
                 toy_button(
@@ -2778,7 +2788,19 @@ pub(super) fn magic_square_ui(
                             ..default()
                         })
                         .with_children(|strip| {
-                            toy_hint_strip(strip, art, g.feedback(), 12.5);
+                            let mut strip_text = g.feedback().to_owned();
+                            if !g.won() {
+                                if let Some(sel) = g.selected() {
+                                    let r = sel / 3;
+                                    let c = sel % 3;
+                                    let row_sum: u32 = (0..3).map(|cc| u32::from(g.cell(r * 3 + cc))).sum();
+                                    let col_sum: u32 = (0..3).map(|rr| u32::from(g.cell(rr * 3 + c))).sum();
+                                    if row_sum > 0 || col_sum > 0 {
+                                        strip_text = format!("当前行和 {} · 当前列和 {}", row_sum, col_sum);
+                                    }
+                                }
+                            }
+                            toy_hint_strip(strip, art, strip_text, 12.5);
                         });
                     });
                     main.spawn(Node {
@@ -2963,7 +2985,14 @@ pub(super) fn twenty_four_ui(
     let p = g.active();
     let clock = g.clock_label();
     let eval = p.eval();
-    let (res_bg, res_border, res_fg, res_text) = if p.solved {
+    let (res_bg, res_border, res_fg, res_text) = if g.feedback_priority {
+        (
+            Color::srgb_u8(255, 241, 222),
+            WARM_ORANGE,
+            WARM_ACCENT_TEXT,
+            g.feedback.clone(),
+        )
+    } else if p.solved {
         (
             Color::srgb_u8(227, 243, 231),
             Color::srgb_u8(130, 193, 151),
@@ -3242,6 +3271,268 @@ pub(super) fn twenty_four_ui(
                         14.,
                         ToyTone::Active,
                     );
+                });
+            });
+        });
+}
+
+// ============================================================================
+// 8. TANGRAM (Warm Storybook Wooden Tangram)
+// ============================================================================
+#[derive(Component)]
+pub(super) struct TangramBoard;
+
+pub(super) fn tangram_ui(
+    commands: &mut Commands,
+    s: &Session,
+    art: &Art,
+    _width: f32,
+    height: f32,
+) {
+    let g = &s.tangram;
+    let level = g.level();
+    let title_pill = format!(
+        "第 {} / {} 关 · {}",
+        g.level_idx + 1,
+        g.levels.len(),
+        level.name
+    );
+    let assist_label = if g.assist_lines {
+        "辅助线：开"
+    } else {
+        "辅助线：关"
+    };
+    let status_pill = format!("已通关 {}/{} · {}", g.solved_total(), g.levels.len(), g.clock_label());
+    let tip_text = if g.won {
+        g.feedback.clone()
+    } else {
+        format!(
+            "拖动木块放入剪影 · 靠近目标位置自动磁吸对齐（已归位 {} / 7 块）",
+            g.snapped_count()
+        )
+    };
+    let btn_h = (height * 0.115).clamp(36., 44.);
+
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                padding: UiRect::axes(Val::Px(14.), Val::Px(10.)),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::SpaceBetween,
+                row_gap: Val::Px(8.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(WARM_PAPER),
+        ))
+        .with_children(|root| {
+            // Top bar
+            root.spawn(Node {
+                width: Val::Percent(100.),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(8.),
+                ..row()
+            })
+            .with_children(|top| {
+                top.spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(7.),
+                    ..row()
+                })
+                .with_children(|left| {
+                    toy_back_button(left, art, false);
+                    toy_title_pill(left, art, "七巧板", 15.);
+                    toy_stat_pill(left, art, title_pill, 13., WARM_ACCENT_TEXT, false);
+                    toy_button(
+                        left,
+                        art,
+                        level.tier.label(),
+                        Some(Action::TangramJumpTier),
+                        Val::Px(84.),
+                        32.,
+                        12.5,
+                        ToyTone::Cream,
+                    );
+                });
+                top.spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(7.),
+                    ..row()
+                })
+                .with_children(|right| {
+                    toy_button(
+                        right,
+                        art,
+                        assist_label,
+                        Some(Action::TangramToggleAssist),
+                        Val::Px(96.),
+                        32.,
+                        12.5,
+                        if g.assist_lines { ToyTone::Primary } else { ToyTone::Cream },
+                    );
+                    toy_stat_pill(right, art, status_pill, 12.5, WARM_GREEN_TEXT, false);
+                });
+            });
+
+            // Main workspace (left board + right tray/controls)
+            root.spawn(Node {
+                width: Val::Percent(100.),
+                flex_grow: 1.,
+                min_height: Val::Px(0.),
+                column_gap: Val::Px(14.),
+                ..row()
+            })
+            .with_children(|ws| {
+                // Left board tray
+                ws.spawn((
+                    Node {
+                        flex_grow: 1.28,
+                        flex_basis: Val::Px(0.),
+                        height: Val::Percent(100.),
+                        padding: UiRect::all(Val::Px(10.)),
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::SpaceBetween,
+                        row_gap: Val::Px(6.),
+                        border: toy_tray_border(),
+                        ..default()
+                    },
+                    BackgroundColor(WARM_TRAY_BG),
+                    BorderColor(WARM_TRAY_BORDER),
+                    BorderRadius::all(Val::Px(20.)),
+                ))
+                .with_children(|tray| {
+                    tray.spawn((
+                        TangramBoard,
+                        Node {
+                            width: Val::Percent(100.),
+                            flex_grow: 1.,
+                            min_height: Val::Px(0.),
+                            border: UiRect::all(Val::Px(2.)),
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                        ImageNode::new(s.tangram_board_img.clone()),
+                        BorderColor(Color::srgb_u8(198, 164, 121)),
+                        BorderRadius::all(Val::Px(14.)),
+                    ));
+                    tray.spawn(Node {
+                        width: Val::Percent(100.),
+                        justify_content: JustifyContent::Center,
+                        ..row()
+                    })
+                    .with_children(|tip| {
+                        label(tip, art, tip_text, 12., WARM_INK);
+                    });
+                });
+
+                // Right panel: piece tray + 2x3 control buttons
+                ws.spawn(Node {
+                    flex_grow: 1.0,
+                    flex_basis: Val::Px(0.),
+                    height: Val::Percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    row_gap: Val::Px(8.),
+                    ..default()
+                })
+                .with_children(|side| {
+                    let remaining = g.pieces.iter().filter(|p| !p.on_board).count();
+                    side.spawn((
+                        Node {
+                            width: Val::Percent(100.),
+                            flex_grow: 1.,
+                            min_height: Val::Px(0.),
+                            padding: UiRect::axes(Val::Px(10.), Val::Px(8.)),
+                            flex_direction: FlexDirection::Column,
+                            justify_content: JustifyContent::SpaceBetween,
+                            row_gap: Val::Px(6.),
+                            border: UiRect::all(Val::Px(2.)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb_u8(239, 225, 202)),
+                        BorderColor(Color::srgb_u8(201, 173, 134)),
+                        BorderRadius::all(Val::Px(16.)),
+                    ))
+                    .with_children(|box_tray| {
+                        box_tray
+                            .spawn(Node {
+                                width: Val::Percent(100.),
+                                justify_content: JustifyContent::SpaceBetween,
+                                ..row()
+                            })
+                            .with_children(|hdr| {
+                                label(hdr, art, "待摆木块（点击放上画板）", 12., WARM_MUTED);
+                                label(hdr, art, format!("剩余 {} 块", remaining), 12., WARM_MUTED);
+                            });
+                        let icon_sz = (height * 0.145).clamp(44., 62.);
+                        for row_indices in [[0usize, 1, 2, 3], [4, 5, 6, 99]] {
+                            box_tray
+                                .spawn(Node {
+                                    width: Val::Percent(100.),
+                                    justify_content: JustifyContent::SpaceEvenly,
+                                    align_items: AlignItems::Center,
+                                    ..row()
+                                })
+                                .with_children(|r| {
+                                    for i in row_indices {
+                                        if i >= 7 {
+                                            r.spawn(Node {
+                                                width: Val::Px(icon_sz),
+                                                height: Val::Px(icon_sz),
+                                                ..default()
+                                            });
+                                            continue;
+                                        }
+                                        let is_sel = g.selected == Some(i);
+                                        r.spawn((
+                                            Button,
+                                            Action::TangramSelectPiece(i),
+                                            ButtonTone(Color::WHITE),
+                                            Node {
+                                                width: Val::Px(icon_sz),
+                                                height: Val::Px(icon_sz),
+                                                border: UiRect::all(Val::Px(if is_sel { 2.5 } else { 1.5 })),
+                                                overflow: Overflow::clip(),
+                                                ..default()
+                                            },
+                                            ImageNode::new(s.tangram_piece_imgs[i].clone()),
+                                            BorderColor(if is_sel {
+                                                WARM_ORANGE
+                                            } else {
+                                                Color::srgb_u8(212, 185, 148)
+                                            }),
+                                            BorderRadius::all(Val::Px(11.)),
+                                        ));
+                                    }
+                                });
+                        }
+                    });
+
+                    // 2x3 controls
+                    side.spawn(Node {
+                        width: Val::Percent(100.),
+                        column_gap: Val::Px(7.),
+                        ..row()
+                    })
+                    .with_children(|r1| {
+                        toy_button(r1, art, "左转 45°", Some(Action::TangramRotate(1)), Val::Percent(32.), btn_h, 13.5, ToyTone::Cream);
+                        toy_button(r1, art, "右转 45°", Some(Action::TangramRotate(-1)), Val::Percent(32.), btn_h, 13.5, ToyTone::Cream);
+                        toy_button(r1, art, "翻转", Some(Action::TangramFlip), Val::Percent(32.), btn_h, 13.5, ToyTone::Cream);
+                    });
+                    side.spawn(Node {
+                        width: Val::Percent(100.),
+                        column_gap: Val::Px(7.),
+                        ..row()
+                    })
+                    .with_children(|r2| {
+                        toy_button(r2, art, "提示一块", Some(Action::TangramHint), Val::Percent(32.), btn_h, 13.5, ToyTone::Primary);
+                        toy_button(r2, art, "重开本关", Some(Action::TangramReset), Val::Percent(32.), btn_h, 13.5, ToyTone::Danger);
+                        toy_button(r2, art, "下一关", Some(Action::TangramNext), Val::Percent(32.), btn_h, 13.5, ToyTone::Active);
+                    });
                 });
             });
         });

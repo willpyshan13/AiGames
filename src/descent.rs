@@ -288,9 +288,13 @@ impl DescentGame {
         }
         self.deepest = self.deepest.max(self.feet);
         self.floor = 1 + ((self.deepest - 376.).max(0.) / 140.) as u32;
-        if self.feet - self.camera - BODY <= 110.
-            || self.feet - self.camera > viewport_height + BODY
-        {
+        if self.feet - self.camera - BODY <= 110. {
+            self.damage();
+            self.feet = self.camera + BODY + 124.;
+            self.vy = self.vy.max(120.);
+            self.standing = None;
+        }
+        if self.feet - self.camera > viewport_height + BODY {
             self.state = DescentState::Over;
         }
         if self.floor >= 100 && !self.endless && self.state == DescentState::Playing {
@@ -1383,7 +1387,14 @@ mod tests {
     #[test]
     fn ceiling_and_bottom_end_run() {
         let mut g = playing();
+        let hearts_before = g.hearts;
         g.camera = 230.;
+        g.advance(0.01, 0);
+        assert_eq!(g.hearts, hearts_before - 1);
+        assert_eq!(g.state, DescentState::Playing);
+        g.hearts = 1;
+        g.immunity = 0.;
+        g.camera = g.feet - BODY - 100.;
         g.advance(0.01, 0);
         assert_eq!(g.state, DescentState::Over);
         let mut g = playing();

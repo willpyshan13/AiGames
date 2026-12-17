@@ -349,7 +349,7 @@ impl MinesweeperGame {
         if index >= self.mines.len() || self.lost || self.won {
             return;
         }
-        if self.flag_mode {
+        if self.flag_mode && !self.revealed[index] {
             self.toggle_flag(index);
             return;
         }
@@ -3755,30 +3755,44 @@ pub(super) fn classic_swipe_input(
         swipe.start = None;
         return;
     }
-    let end = if let Some(id) = id {
+    let current = if let Some(id) = id {
         touches
-            .iter_just_released()
+            .iter()
             .find(|touch| touch.id() == id)
             .map(|touch| touch.position() * scale)
-    } else if mouse.just_released(MouseButton::Left) {
+            .or_else(|| {
+                touches
+                    .iter_just_released()
+                    .find(|touch| touch.id() == id)
+                    .map(|touch| touch.position() * scale)
+            })
+    } else if mouse.pressed(MouseButton::Left) || mouse.just_released(MouseButton::Left) {
         window.cursor_position().map(|p| p * scale)
     } else {
         None
     };
-    if let Some(end) = end {
-        swipe.start = None;
+    let released = if let Some(id) = id {
+        touches.iter_just_released().any(|touch| touch.id() == id)
+    } else {
+        mouse.just_released(MouseButton::Left)
+    };
+    if let Some(end) = current {
         let delta = end - start;
-        if delta.length() < 30. * scale {
+        if delta.length() >= 28. * scale {
+            swipe.start = None;
+            let direction = if delta.x.abs() > delta.y.abs() {
+                (if delta.x > 0. { 1 } else { -1 }, 0)
+            } else {
+                (0, if delta.y > 0. { 1 } else { -1 })
+            };
+            if s.classic_2048.move_board(direction.0, direction.1) {
+                s.ui_dirty = true;
+            }
             return;
         }
-        let direction = if delta.x.abs() > delta.y.abs() {
-            (if delta.x > 0. { 1 } else { -1 }, 0)
-        } else {
-            (0, if delta.y > 0. { 1 } else { -1 })
-        };
-        if s.classic_2048.move_board(direction.0, direction.1) {
-            s.ui_dirty = true;
-        }
+    }
+    if released {
+        swipe.start = None;
     }
 }
 

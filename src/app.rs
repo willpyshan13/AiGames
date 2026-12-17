@@ -1,3 +1,6 @@
+#[path = "tangram.rs"]
+mod tangram;
+use tangram::*;
 #[path = "twenty_four.rs"]
 mod twenty_four;
 use twenty_four::*;
@@ -165,6 +168,7 @@ enum GameMode {
     Sudoku,
     MagicSquare,
     TwentyFour,
+    Tangram,
     Breakout,
     ElementLab,
     LightPath,
@@ -212,6 +216,7 @@ impl GameMode {
             Self::Sudoku => "数独乐园",
             Self::MagicSquare => "幻方",
             Self::TwentyFour => "24点挑战",
+            Self::Tangram => "七巧板",
             Self::Breakout => "霓虹打砖块",
             Self::ElementLab => "元素小实验室",
             Self::LightPath => "光路小侦探",
@@ -259,6 +264,7 @@ impl GameMode {
             Self::Sudoku => "4×4 入门、6×6 进阶与 9×9 经典数独",
             Self::MagicSquare => "高级幻方：让每行、每列与两条对角线的和相同",
             Self::TwentyFour => "一次生成 3 道题，用加减乘除拼出 24",
+            Self::Tangram => "120 个奇趣剪影关卡，拖拽磁吸拼出图形",
             Self::Breakout => "拖动挡板反弹小球，连击砖块收集道具",
             Self::ElementLab => "点亮元素周期表，拼出生活里的小配方",
             Self::LightPath => "旋转镜片，让光束反射并点亮水晶",
@@ -339,6 +345,9 @@ impl GameMode {
             }
             Self::TwentyFour => {
                 "一次生成 3 道必有解题目，点上方扑克牌和下方运算符拼出完整算式，凑出 24 即可过关。"
+            }
+            Self::Tangram => {
+                "点击右侧木块放上画板，单指拖动并旋转 45° 或翻转平行四边形，拼出目标剪影即可通关。"
             }
             Self::Breakout => "左右拖动挡板接球，打碎砖块，接住掉落的道具。",
             Self::ElementLab => "在元素周期表中找到需要的元素，拼出水、氧气等小配方。",
@@ -4173,6 +4182,9 @@ struct Session {
     sudoku: SudokuGame,
     magic_square: MagicSquareGame,
     twenty_four: TwentyFourGame,
+    tangram: TangramGame,
+    tangram_board_img: Handle<Image>,
+    tangram_piece_imgs: [Handle<Image>; 7],
     breakout: BreakoutGame,
     elements: ElementGame,
     light_path: LightPathGame,
@@ -4344,6 +4356,9 @@ impl Session {
             sudoku: load_sudoku(),
             magic_square: load_magic_square(),
             twenty_four: TwentyFourGame::new(),
+            tangram: TangramGame::new(),
+            tangram_board_img: Handle::default(),
+            tangram_piece_imgs: std::array::from_fn(|_| Handle::default()),
             breakout: BreakoutGame::new(),
             elements: load_elements(),
             light_path: LightPathGame::new(),
@@ -4500,6 +4515,7 @@ impl Session {
             Ok("sudoku") => Some(GameMode::Sudoku),
             Ok("magic-square") => Some(GameMode::MagicSquare),
             Ok("twenty-four") | Ok("24") => Some(GameMode::TwentyFour),
+            Ok("tangram") => Some(GameMode::Tangram),
             _ => None,
         } {
             select_game(&mut session, mode);
@@ -5020,6 +5036,7 @@ fn select_game(s: &mut Session, mode: GameMode) {
             | GameMode::Sudoku
             | GameMode::MagicSquare
             | GameMode::TwentyFour
+            | GameMode::Tangram
             | GameMode::RabbitHome => Work::default(),
             GameMode::Breakout => Work::default(),
             GameMode::ElementLab => Work::default(),
@@ -5344,6 +5361,14 @@ enum Action {
     TwentyFourHint,
     TwentyFourNext,
     TwentyFourNewRound,
+    TangramSelectPiece(usize),
+    TangramRotate(i8),
+    TangramFlip,
+    TangramHint,
+    TangramReset,
+    TangramNext,
+    TangramToggleAssist,
+    TangramJumpTier,
     LightRotate(usize),
     LightReset,
     LightNext,
@@ -6118,6 +6143,8 @@ pub fn run() {
                     .chain(),
                 update_builder_preview,
                 world_input,
+                tangram_drag_input,
+                sync_tangram_images,
                 (tick, game_sounds).chain(),
                 (sync_game_orientation, layout_camera).chain(),
                 (
@@ -6370,21 +6397,27 @@ fn ball_screen_input(
     // A press on either side still works, while dragging directly across the
     // ball changes lane as soon as the finger/mouse moves enough.
     let center = window.width() * 0.5;
-    let previous_x = s.ball.pointer_x.replace(position.x);
-    let delta = previous_x.map(|old| position.x - old).unwrap_or(0.);
-    let direction = if delta.abs() >= 14. {
-        Some(if delta < 0. { -1 } else { 1 })
-    } else if previous_x.is_none() {
-        let dead_zone = (window.width() * 0.12).max(48.0);
-        if position.x < center - dead_zone {
-            Some(-1)
-        } else if position.x > center + dead_zone {
-            Some(1)
-        } else {
-            None
+    let direction = match s.ball.pointer_x {
+        Some(old) => {
+            let delta = position.x - old;
+            if delta.abs() >= 22. {
+                s.ball.pointer_x = Some(position.x);
+                Some(if delta < 0. { -1 } else { 1 })
+            } else {
+                None
+            }
         }
-    } else {
-        None
+        None => {
+            s.ball.pointer_x = Some(position.x);
+            let dead_zone = (window.width() * 0.12).max(48.0);
+            if position.x < center - dead_zone {
+                Some(-1)
+            } else if position.x > center + dead_zone {
+                Some(1)
+            } else {
+                None
+            }
+        }
     };
     if let Some(direction) = direction {
         if move_ball_lane(&mut s.ball, direction) {
@@ -7371,6 +7404,7 @@ fn layout_camera(
             | GameMode::Sudoku
             | GameMode::MagicSquare
             | GameMode::TwentyFour
+            | GameMode::Tangram
             | GameMode::LightPath
     ) {
         camera.viewport = None;
@@ -7793,6 +7827,7 @@ fn rebuild_world(
                     | GameMode::Sudoku
                     | GameMode::MagicSquare
                     | GameMode::TwentyFour
+                    | GameMode::Tangram
                     | GameMode::FreeBuild
                     | GameMode::CrystalGarden
             ) {
@@ -7862,6 +7897,7 @@ fn rebuild_world(
             | GameMode::Sudoku
             | GameMode::MagicSquare
             | GameMode::TwentyFour
+            | GameMode::Tangram
     ) {
         return;
     }
@@ -8768,6 +8804,12 @@ fn tick(
         }
         return;
     }
+    if s.mode == GameMode::Tangram {
+        if s.tangram.tick(time.delta_secs()) {
+            s.ui_dirty = true;
+        }
+        return;
+    }
     if s.mode == GameMode::CloudBridge {
         return;
     }
@@ -9097,6 +9139,8 @@ fn tetris_hold_input(
         return;
     }
     let mut falling = keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown);
+    let mut left = keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft);
+    let mut right = keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight);
     if let Ok(window) = windows.single() {
         let physical = |point: Vec2| point * window.scale_factor();
         let held_points: Vec<Vec2> = touches
@@ -9111,29 +9155,39 @@ fn tetris_hold_input(
             )
             .collect();
         for (action, node, transform) in &controls {
-            if matches!(action, Action::TetrisDown) {
-                let rect = Rect::from_center_size(transform.translation().truncate(), node.size());
-                falling |= held_points.iter().any(|point| rect.contains(*point));
+            let rect = Rect::from_center_size(transform.translation().truncate(), node.size());
+            let hit = held_points.iter().any(|point| rect.contains(*point));
+            if hit {
+                match action {
+                    Action::TetrisDown => falling = true,
+                    Action::TetrisLeft => left = true,
+                    Action::TetrisRight => right = true,
+                    _ => {}
+                }
             }
         }
     }
-    if !falling {
+    let dir = i8::from(right) - i8::from(left);
+    if !falling && dir == 0 {
         *hold = TetrisHold::default();
         return;
     }
     if !hold.active {
-        // The tap action supplies the first step. Begin repeat shortly after,
-        // then fall fast enough to make holding feel distinct from a normal drop.
+        // The tap action supplies the first step. Begin repeat shortly after.
         hold.active = true;
-        hold.repeat_in = 0.22;
+        hold.repeat_in = 0.20;
         return;
     }
     hold.repeat_in -= time.delta_secs();
     if hold.repeat_in <= 0. {
-        s.tetris.soft_drop();
-        hold.repeat_in = 0.055;
+        if falling {
+            s.tetris.soft_drop();
+            hold.repeat_in = 0.055;
+        } else if dir != 0 {
+            s.tetris.move_by(dir, 0);
+            hold.repeat_in = 0.075;
+        }
         s.ui_dirty = true;
-        s.persist_tetris();
     }
 }
 
@@ -9711,8 +9765,12 @@ fn bubble_screen_input(
                 hold.0 = rect.contains(physical) && s.bubble.shot.is_none();
             }
             if hold.0 {
-                s.bubble.aim = ((physical - rect.min) / rect.size())
-                    .clamp(Vec2::new(0.06, 0.06), Vec2::new(0.94, 0.73));
+                let uv = (physical - rect.min) / rect.size();
+                if uv.y > 0.88 {
+                    hold.0 = false;
+                } else {
+                    s.bubble.aim = uv.clamp(Vec2::new(0.06, 0.06), Vec2::new(0.94, 0.73));
+                }
                 s.ui_dirty = true;
             }
         }
@@ -10064,7 +10122,10 @@ fn fruit_screen_input(
     };
     let current = Vec2::new(point.x / window.width(), point.y / window.height());
     if let Some(last) = slash.last {
-        s.fruit.slice_between(last, current);
+        // Ignore sudden multi-touch finger-ID jumps (> 35% of screen in 1 frame)
+        if last.distance(current) < 0.35 {
+            s.fruit.slice_between(last, current);
+        }
     }
     slash.last = Some(current);
     s.ui_dirty = true;
@@ -10284,6 +10345,8 @@ fn is_primary_game_action(action: &Action) -> bool {
             | Action::MagicSquareNew
             | Action::MagicSquareReset
             | Action::TwentyFourNewRound
+            | Action::TangramNext
+            | Action::TangramReset
             | Action::LightNext
             | Action::BallStart
             | Action::CloudWalk(CloudAction::Enter)
@@ -11395,6 +11458,46 @@ fn buttons(
                     s.twenty_four.new_round();
                 }
             }
+            Action::TangramSelectPiece(idx) => {
+                if s.mode == GameMode::Tangram {
+                    s.tangram.select_or_spawn_piece(idx);
+                }
+            }
+            Action::TangramRotate(delta) => {
+                if s.mode == GameMode::Tangram {
+                    s.tangram.rotate_selected(delta);
+                }
+            }
+            Action::TangramFlip => {
+                if s.mode == GameMode::Tangram {
+                    s.tangram.flip_selected();
+                }
+            }
+            Action::TangramHint => {
+                if s.mode == GameMode::Tangram {
+                    s.tangram.hint_one();
+                }
+            }
+            Action::TangramReset => {
+                if s.mode == GameMode::Tangram {
+                    s.tangram.reset_level();
+                }
+            }
+            Action::TangramNext => {
+                if s.mode == GameMode::Tangram {
+                    s.tangram.next_level();
+                }
+            }
+            Action::TangramToggleAssist => {
+                if s.mode == GameMode::Tangram {
+                    s.tangram.toggle_assist();
+                }
+            }
+            Action::TangramJumpTier => {
+                if s.mode == GameMode::Tangram {
+                    s.tangram.jump_tier();
+                }
+            }
             Action::LightRotate(index) => {
                 if s.mode == GameMode::LightPath {
                     s.light_path.rotate(index);
@@ -11969,6 +12072,109 @@ fn buttons(
         break;
     }
 }
+fn sync_tangram_images(mut s: ResMut<Session>, mut images: ResMut<Assets<Image>>) {
+    if s.tangram_board_img == Handle::default() {
+        s.tangram_board_img = images.add(tangram::render_board_image(&s.tangram));
+        for i in 0..7 {
+            s.tangram_piece_imgs[i] = images.add(tangram::render_piece_icon_image(
+                i,
+                128,
+                s.tangram.pieces[i].on_board,
+                s.tangram.selected == Some(i),
+            ));
+        }
+        s.tangram.render_dirty = false;
+        s.ui_dirty = true;
+        return;
+    }
+    if !s.tangram.render_dirty && !s.tangram.tray_dirty {
+        return;
+    }
+    if s.tangram.render_dirty {
+        s.tangram.render_dirty = false;
+        if let Some(img) = images.get_mut(&s.tangram_board_img) {
+            *img = tangram::render_board_image(&s.tangram);
+        }
+    }
+    if s.tangram.tray_dirty {
+        s.tangram.tray_dirty = false;
+        for i in 0..7 {
+            if let Some(img) = images.get_mut(&s.tangram_piece_imgs[i]) {
+                *img = tangram::render_piece_icon_image(
+                    i,
+                    128,
+                    s.tangram.pieces[i].on_board,
+                    s.tangram.selected == Some(i),
+                );
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct TangramDragState {
+    piece: Option<usize>,
+    offset: Vec2,
+}
+
+fn tangram_drag_input(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    touches: Res<Touches>,
+    boards: Query<(&ComputedNode, &GlobalTransform), With<warm_puzzle_ui::TangramBoard>>,
+    mut drag: Local<TangramDragState>,
+    mut s: ResMut<Session>,
+) {
+    if s.help_open || s.library_open || s.mode != GameMode::Tangram {
+        drag.piece = None;
+        return;
+    }
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let Ok((node, transform)) = boards.single() else {
+        return;
+    };
+    let rect = Rect::from_center_size(transform.translation().truncate(), node.size());
+    let active = mouse.pressed(MouseButton::Left) || touches.iter().next().is_some();
+    let point = touches
+        .iter()
+        .next()
+        .map(|t| t.position())
+        .or_else(|| window.cursor_position());
+    let began = mouse.just_pressed(MouseButton::Left) || touches.iter_just_pressed().next().is_some();
+
+    if began {
+        drag.piece = None;
+        if let Some(pt) = point {
+            let physical = pt * window.scale_factor();
+            if rect.contains(physical) {
+                let uv = (physical - rect.min) / rect.size();
+                let (wx, wy) = tangram::board_uv_to_world(uv.x, uv.y);
+                if let Some(idx) = s.tangram.pick_board_piece(wx, wy) {
+                    s.tangram.selected = Some(idx);
+                    s.tangram.render_dirty = true;
+                    drag.piece = Some(idx);
+                    drag.offset = Vec2::new(
+                        wx - s.tangram.pieces[idx].pose.x,
+                        wy - s.tangram.pieces[idx].pose.y,
+                    );
+                }
+            }
+        }
+    } else if active {
+        if let (Some(idx), Some(pt)) = (drag.piece, point) {
+            let physical = pt * window.scale_factor();
+            let uv = ((physical - rect.min) / rect.size()).clamp(Vec2::ZERO, Vec2::ONE);
+            let (wx, wy) = tangram::board_uv_to_world(uv.x, uv.y);
+            s.tangram.move_piece(idx, wx - drag.offset.x, wy - drag.offset.y);
+        }
+    } else if let Some(idx) = drag.piece.take() {
+        s.tangram.release_piece(idx);
+        s.ui_dirty = true;
+    }
+}
+
 fn world_input(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<GameCamera>>,
@@ -13237,6 +13443,16 @@ fn rebuild_ui(
         warm_puzzle_ui::twenty_four_ui(
             &mut commands,
             &s.twenty_four,
+            &art,
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::Tangram {
+        warm_puzzle_ui::tangram_ui(
+            &mut commands,
+            &s,
             &art,
             layout.width / ui_scale.0,
             layout.height / ui_scale.0,
@@ -27490,6 +27706,12 @@ fn library_icon(parent: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                     block(icon, 32., 19., 25., 36., 5., white);
                     block(icon, 37., 26., 15., 15., 4., Color::srgb(0.79, 0.27, 0.23));
                 }
+                GameMode::Tangram => {
+                    block(icon, 14., 14., 21., 21., 3., Color::srgb(0.89, 0.40, 0.36));
+                    block(icon, 37., 14., 21., 21., 3., Color::srgb(0.94, 0.58, 0.27));
+                    block(icon, 14., 37., 21., 21., 3., Color::srgb(0.95, 0.77, 0.30));
+                    block(icon, 37., 37., 21., 21., 3., Color::srgb(0.39, 0.66, 0.48));
+                }
                 GameMode::Classic2048 | GameMode::Klotski | GameMode::Sokoban => {
                     for (x, y) in [(13., 13.), (37., 13.), (13., 37.), (37., 37.)] {
                         block(icon, x, y, 21., 21., 4., white);
@@ -27836,6 +28058,7 @@ mod orientation_tests {
             GameMode::Sudoku,
             GameMode::MagicSquare,
             GameMode::TwentyFour,
+            GameMode::Tangram,
         ] {
             assert!(!game_wants_portrait(landscape_mode, true));
             assert!(!game_wants_portrait(landscape_mode, false));

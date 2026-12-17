@@ -420,16 +420,20 @@ impl FortuneGame {
         self.coin_age += dt;
         self.build_age += dt;
         self.timer += dt;
+        let is_bot = self.active != 0;
+        let roll_dur = if is_bot { 0.45 } else { 1.0 };
+        let step_dur = if is_bot { 0.14 } else { 0.24 };
+        let effect_dur = if is_bot { 0.50 } else { 1.15 };
         match self.phase {
-            Phase::Rolling if self.timer >= 1.35 => {
+            Phase::Rolling if self.timer >= roll_dur => {
                 self.phase = Phase::Moving;
                 self.steps = self.die;
                 self.timer = 0.;
                 self.message = format!("掷出 {} 点，出发！", self.die);
                 return true;
             }
-            Phase::Moving if self.timer >= 0.30 => {
-                self.timer -= 0.30;
+            Phase::Moving if self.timer >= step_dur => {
+                self.timer -= step_dur;
                 self.positions[self.active] = (self.positions[self.active] + 1) % N;
                 if self.positions[self.active] == 0 {
                     self.gain(200);
@@ -440,7 +444,7 @@ impl FortuneGame {
                 }
                 return true;
             }
-            Phase::Choice if (self.active != 0 || self.preview_autoplay) && self.timer >= 1.0 => {
+            Phase::Choice if (self.active != 0 || self.preview_autoplay) && self.timer >= 0.35 => {
                 let tile = self.positions[self.active];
                 let cost = if self.owners[tile].is_some() {
                     100
@@ -450,15 +454,15 @@ impl FortuneGame {
                 self.choose(self.cash[self.active] - cost >= 160);
                 return true;
             }
-            Phase::Effect if self.timer >= 1.6 => {
+            Phase::Effect if self.timer >= effect_dur => {
                 self.end_turn();
                 return true;
             }
-            Phase::Ready if self.preview_autoplay && self.timer >= 0.8 => {
+            Phase::Ready if self.preview_autoplay && self.timer >= 0.4 => {
                 self.start_roll();
                 return true;
             }
-            Phase::BotWait if self.timer >= 0.8 => {
+            Phase::BotWait if self.timer >= 0.25 => {
                 self.start_roll();
                 return true;
             }
