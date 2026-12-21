@@ -28,6 +28,552 @@ const WARM_GREEN_TEXT: Color = Color::srgb_u8(47, 125, 85);
 const WARM_SEG_BG: Color = Color::srgb_u8(233, 215, 186);
 const WARM_SEG_BORDER: Color = Color::srgb_u8(206, 176, 137);
 
+pub(super) struct PuzzleSciFiArt {
+    pub(super) backdrop_matrix: Handle<Image>,
+    pub(super) backdrop_arena: Handle<Image>,
+    pub(super) scanline: Handle<Image>,
+    pub(super) console_cyan: Handle<Image>,
+    pub(super) console_emerald: Handle<Image>,
+    pub(super) console_arena: Handle<Image>,
+    pub(super) plaque: Handle<Image>,
+    pub(super) track: Handle<Image>,
+    pub(super) key_titanium: Handle<Image>,
+    pub(super) key_slate: Handle<Image>,
+    pub(super) key_amber: Handle<Image>,
+    pub(super) key_emerald: Handle<Image>,
+    pub(super) key_crimson: Handle<Image>,
+    pub(super) key_indigo: Handle<Image>,
+    pub(super) key_locked_em: Handle<Image>,
+    pub(super) slot_socket: Handle<Image>,
+    pub(super) card_active_cyan: Handle<Image>,
+    pub(super) card_active_red: Handle<Image>,
+    pub(super) card_used: Handle<Image>,
+    pub(super) reticle_amber: Handle<Image>,
+    pub(super) conduit_h: Handle<Image>,
+    pub(super) conduit_v: Handle<Image>,
+    pub(super) ico_arrow_left: Handle<Image>,
+    pub(super) ico_arrow_right: Handle<Image>,
+    pub(super) ico_clock: Handle<Image>,
+    pub(super) ico_pencil: Handle<Image>,
+    pub(super) ico_eraser: Handle<Image>,
+    pub(super) ico_bulb: Handle<Image>,
+    pub(super) ico_reset: Handle<Image>,
+    pub(super) ico_refresh: Handle<Image>,
+    pub(super) ico_check: Handle<Image>,
+    pub(super) ico_backspace: Handle<Image>,
+    pub(super) ico_clear: Handle<Image>,
+    pub(super) emblem_sudoku: Handle<Image>,
+    pub(super) emblem_magic: Handle<Image>,
+    pub(super) emblem_cards: Handle<Image>,
+    pub(super) suits: [Handle<Image>; 4],
+}
+
+pub(super) fn load_puzzle_scifi_art(
+    assets: &AssetServer,
+    image_path: fn(&str) -> String,
+) -> PuzzleSciFiArt {
+    let load = |rel: &str| {
+        assets.load_with_settings(
+            image_path(rel),
+            |s: &mut bevy::image::ImageLoaderSettings| {
+                s.sampler = bevy::image::ImageSampler::linear();
+            },
+        )
+    };
+    PuzzleSciFiArt {
+        backdrop_matrix: load("puzzle_scifi/backdrop-matrix.png"),
+        backdrop_arena: load("puzzle_scifi/backdrop-arena.png"),
+        scanline: load("puzzle_scifi/scanline.png"),
+        console_cyan: load("puzzle_scifi/hud-console-cyan.png"),
+        console_emerald: load("puzzle_scifi/hud-console-emerald.png"),
+        console_arena: load("puzzle_scifi/hud-console-arena.png"),
+        plaque: load("puzzle_scifi/hud-plaque.png"),
+        track: load("puzzle_scifi/hud-track.png"),
+        key_titanium: load("puzzle_scifi/key-titanium.png"),
+        key_slate: load("puzzle_scifi/key-slate.png"),
+        key_amber: load("puzzle_scifi/key-amber.png"),
+        key_emerald: load("puzzle_scifi/key-emerald.png"),
+        key_crimson: load("puzzle_scifi/key-crimson.png"),
+        key_indigo: load("puzzle_scifi/key-indigo.png"),
+        key_locked_em: load("puzzle_scifi/key-locked-em.png"),
+        slot_socket: load("puzzle_scifi/slot-socket.png"),
+        card_active_cyan: load("puzzle_scifi/card-active-cyan.png"),
+        card_active_red: load("puzzle_scifi/card-active-red.png"),
+        card_used: load("puzzle_scifi/card-used.png"),
+        reticle_amber: load("puzzle_scifi/reticle-amber.png"),
+        conduit_h: load("puzzle_scifi/conduit-emerald.png"),
+        conduit_v: load("puzzle_scifi/conduit-emerald-v.png"),
+        ico_arrow_left: load("puzzle_scifi/ico-arrow-left.png"),
+        ico_arrow_right: load("puzzle_scifi/ico-arrow-right.png"),
+        ico_clock: load("puzzle_scifi/ico-clock.png"),
+        ico_pencil: load("puzzle_scifi/ico-pencil.png"),
+        ico_eraser: load("puzzle_scifi/ico-eraser.png"),
+        ico_bulb: load("puzzle_scifi/ico-bulb.png"),
+        ico_reset: load("puzzle_scifi/ico-reset.png"),
+        ico_refresh: load("puzzle_scifi/ico-refresh.png"),
+        ico_check: load("puzzle_scifi/ico-check.png"),
+        ico_backspace: load("puzzle_scifi/ico-backspace.png"),
+        ico_clear: load("puzzle_scifi/ico-clear.png"),
+        emblem_sudoku: load("puzzle_scifi/emblem-sudoku.png"),
+        emblem_magic: load("puzzle_scifi/emblem-magic.png"),
+        emblem_cards: load("puzzle_scifi/emblem-cards.png"),
+        suits: [
+            load("puzzle_scifi/suit-spade.png"),
+            load("puzzle_scifi/suit-heart.png"),
+            load("puzzle_scifi/suit-club.png"),
+            load("puzzle_scifi/suit-diamond.png"),
+        ],
+    }
+}
+
+#[derive(Component)]
+pub(super) struct SciFiScanline;
+
+#[derive(Component)]
+pub(super) struct SciFiPulse {
+    pub(super) base: f32,
+    pub(super) amp: f32,
+    pub(super) speed: f32,
+    pub(super) phase: f32,
+}
+
+#[derive(Component)]
+pub(super) struct SciFiCardFloat {
+    pub(super) phase: f32,
+}
+
+#[derive(Component)]
+pub(super) struct SciFiKeyTint;
+
+pub(super) fn animate_puzzle_scifi_ui(
+    time: Res<Time>,
+    mut scanlines: Query<&mut Node, With<SciFiScanline>>,
+    mut pulses: Query<(&SciFiPulse, Option<&mut ImageNode>, Option<&mut BackgroundColor>)>,
+    mut cards: Query<(&SciFiCardFloat, &mut Node), Without<SciFiScanline>>,
+) {
+    let t = time.elapsed_secs();
+    for mut node in &mut scanlines {
+        let p = (t * 0.22) % 1.25 - 0.12;
+        node.top = Val::Percent(p * 100.);
+    }
+    for (pulse, img, bg) in &mut pulses {
+        let a = (pulse.base + pulse.amp * (t * pulse.speed + pulse.phase).sin()).clamp(0.1, 1.0);
+        if let Some(mut img_node) = img {
+            img_node.color = Color::srgba(1., 1., 1., a);
+        } else if let Some(mut bg_node) = bg {
+            let c = bg_node.0.to_srgba();
+            bg_node.0 = Color::srgba(c.red, c.green, c.blue, a);
+        }
+    }
+    for (cf, mut node) in &mut cards {
+        let dy = ((t * 2.1 + cf.phase).sin() * 2.5).round();
+        node.margin = UiRect::top(Val::Px(dy));
+    }
+}
+
+pub(super) fn scifi_key_feedback(
+    mut keys: Query<(&Interaction, &mut ImageNode), (Changed<Interaction>, With<SciFiKeyTint>)>,
+) {
+    for (interaction, mut img) in &mut keys {
+        img.color = match interaction {
+            Interaction::Pressed => Color::srgb(0.82, 0.90, 0.98),
+            Interaction::Hovered => Color::srgb(1.12, 1.15, 1.18),
+            Interaction::None => Color::WHITE,
+        };
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SciFiTone {
+    Titanium,
+    Slate,
+    Amber,
+    Emerald,
+    Crimson,
+    Indigo,
+    LockedEm,
+}
+
+impl SciFiTone {
+    fn image(self, art: &Art) -> Handle<Image> {
+        let s = &art.puzzle_scifi;
+        match self {
+            Self::Titanium => s.key_titanium.clone(),
+            Self::Slate => s.key_slate.clone(),
+            Self::Amber => s.key_amber.clone(),
+            Self::Emerald => s.key_emerald.clone(),
+            Self::Crimson => s.key_crimson.clone(),
+            Self::Indigo => s.key_indigo.clone(),
+            Self::LockedEm => s.key_locked_em.clone(),
+        }
+    }
+
+    fn text_color(self) -> Color {
+        match self {
+            Self::Titanium | Self::Slate => Color::srgb_u8(240, 248, 255),
+            Self::Amber | Self::Emerald | Self::Crimson => Color::WHITE,
+            Self::Indigo => Color::srgb_u8(244, 246, 255),
+            Self::LockedEm => Color::srgb_u8(122, 224, 192),
+        }
+    }
+}
+
+const SCIFI_CYAN: Color = Color::srgb_u8(0, 229, 255);
+const SCIFI_EMERALD: Color = Color::srgb_u8(0, 245, 160);
+const SCIFI_AMBER: Color = Color::srgb_u8(255, 176, 32);
+const SCIFI_BG_DEEP: Color = Color::srgb_u8(5, 10, 20);
+
+fn sliced_image(img: Handle<Image>, border: BorderRect, max_corner_scale: f32) -> ImageNode {
+    ImageNode::new(img).with_mode(NodeImageMode::Sliced(TextureSlicer {
+        border,
+        max_corner_scale,
+        ..default()
+    }))
+}
+
+fn scifi_console_image(img: Handle<Image>) -> ImageNode {
+    sliced_image(img, BorderRect::all(38.), 0.5)
+}
+
+fn scifi_plaque_image(art: &Art) -> ImageNode {
+    sliced_image(art.puzzle_scifi.plaque.clone(), BorderRect::all(26.), 0.5)
+}
+
+fn scifi_track_image(art: &Art) -> ImageNode {
+    sliced_image(art.puzzle_scifi.track.clone(), BorderRect::all(18.), 0.5)
+}
+
+fn scifi_key_image(art: &Art, tone: SciFiTone) -> ImageNode {
+    sliced_image(
+        tone.image(art),
+        BorderRect {
+            left: 24.,
+            right: 24.,
+            top: 22.,
+            bottom: 28.,
+        },
+        0.5,
+    )
+}
+
+fn scifi_socket_image(art: &Art) -> ImageNode {
+    sliced_image(art.puzzle_scifi.slot_socket.clone(), BorderRect::all(34.), 0.5)
+}
+
+fn scifi_reticle_image(art: &Art) -> ImageNode {
+    sliced_image(art.puzzle_scifi.reticle_amber.clone(), BorderRect::all(34.), 0.45)
+}
+
+fn scifi_card_image(art: &Art, red: bool, used: bool) -> ImageNode {
+    let img = if used {
+        art.puzzle_scifi.card_used.clone()
+    } else if red {
+        art.puzzle_scifi.card_active_red.clone()
+    } else {
+        art.puzzle_scifi.card_active_cyan.clone()
+    };
+    sliced_image(
+        img,
+        BorderRect {
+            left: 34.,
+            right: 34.,
+            top: 34.,
+            bottom: 40.,
+        },
+        0.48,
+    )
+}
+
+fn spawn_scifi_backdrop(root: &mut ChildSpawnerCommands, art: &Art, card_arena: bool) {
+    let bg = if card_arena {
+        art.puzzle_scifi.backdrop_arena.clone()
+    } else {
+        art.puzzle_scifi.backdrop_matrix.clone()
+    };
+    root.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.),
+            top: Val::Px(0.),
+            width: Val::Percent(100.),
+            height: Val::Percent(100.),
+            ..default()
+        },
+        ImageNode::new(bg),
+    ));
+    root.spawn((
+        SciFiScanline,
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.),
+            top: Val::Percent(18.),
+            width: Val::Percent(100.),
+            height: Val::Px(10.),
+            ..default()
+        },
+        ImageNode::new(art.puzzle_scifi.scanline.clone()).with_color(Color::srgba(1., 1., 1., 0.55)),
+    ));
+}
+
+fn spawn_console_tag(parent: &mut ChildSpawnerCommands, art: &Art, text: &str) {
+    parent
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(26.),
+                top: Val::Px(0.),
+                padding: UiRect::axes(Val::Px(8.), Val::Px(1.5)),
+                border: UiRect::all(Val::Px(1.)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(5, 12, 26)),
+            BorderColor(SCIFI_CYAN.with_alpha(0.82)),
+        ))
+        .with_children(|t| {
+            label(t, art, text, 9.5, SCIFI_CYAN.with_alpha(0.98));
+        });
+}
+
+fn scifi_back_button(parent: &mut ChildSpawnerCommands, art: &Art, width: f32, height: f32) {
+    parent
+        .spawn((
+            Button,
+            Action::Library,
+            SciFiKeyTint,
+            Node {
+                width: Val::Px(width),
+                height: Val::Px(height),
+                padding: UiRect {
+                    left: Val::Px(8.),
+                    right: Val::Px(8.),
+                    top: Val::Px(0.),
+                    bottom: Val::Px(3.),
+                },
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                column_gap: Val::Px(5.),
+                flex_shrink: 0.,
+                ..row()
+            },
+            BackgroundColor(Color::NONE),
+            scifi_key_image(art, SciFiTone::Titanium),
+        ))
+        .with_children(|b| {
+            b.spawn((
+                Node {
+                    width: Val::Px(14.),
+                    height: Val::Px(14.),
+                    ..default()
+                },
+                ImageNode::new(art.puzzle_scifi.ico_arrow_left.clone()),
+            ));
+            label(b, art, "游戏库", 13., SciFiTone::Titanium.text_color());
+        });
+}
+
+fn scifi_title_console(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    title: &str,
+    emblem: Handle<Image>,
+    width: Val,
+    height: f32,
+    flank_bars: bool,
+) {
+    parent
+        .spawn((
+            Node {
+                width,
+                flex_grow: if width == Val::Auto { 1. } else { 0. },
+                height: Val::Px(height),
+                padding: UiRect {
+                    left: Val::Px(12.),
+                    right: Val::Px(12.),
+                    top: Val::Px(0.),
+                    bottom: Val::Px(3.),
+                },
+                align_items: AlignItems::Center,
+                justify_content: if flank_bars {
+                    JustifyContent::SpaceBetween
+                } else {
+                    JustifyContent::Center
+                },
+                column_gap: Val::Px(6.),
+                ..row()
+            },
+            scifi_key_image(art, SciFiTone::Slate),
+        ))
+        .with_children(|p| {
+            if flank_bars {
+                p.spawn((
+                    Node {
+                        width: Val::Px(18.),
+                        height: Val::Px(2.),
+                        ..default()
+                    },
+                    BackgroundColor(SCIFI_CYAN.with_alpha(0.65)),
+                ));
+            }
+            p.spawn(Node {
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(6.),
+                ..row()
+            })
+            .with_children(|mid| {
+                mid.spawn((
+                    Node {
+                        width: Val::Px(17.),
+                        height: Val::Px(17.),
+                        ..default()
+                    },
+                    ImageNode::new(emblem),
+                ));
+                label(mid, art, title, 14.5, SciFiTone::Slate.text_color());
+            });
+            if flank_bars {
+                p.spawn((
+                    Node {
+                        width: Val::Px(18.),
+                        height: Val::Px(2.),
+                        ..default()
+                    },
+                    BackgroundColor(SCIFI_CYAN.with_alpha(0.65)),
+                ));
+            }
+        });
+}
+
+fn scifi_clock_pill(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    clock_mmss: String,
+    width: f32,
+    height: f32,
+    is_sudoku_clock: bool,
+) {
+    parent
+        .spawn((
+            Node {
+                width: Val::Px(width),
+                height: Val::Px(height),
+                padding: UiRect {
+                    left: Val::Px(8.),
+                    right: Val::Px(8.),
+                    top: Val::Px(0.),
+                    bottom: Val::Px(3.),
+                },
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                column_gap: Val::Px(5.),
+                flex_shrink: 0.,
+                ..row()
+            },
+            scifi_key_image(art, SciFiTone::LockedEm),
+        ))
+        .with_children(|p| {
+            p.spawn((
+                Node {
+                    width: Val::Px(14.),
+                    height: Val::Px(14.),
+                    ..default()
+                },
+                ImageNode::new(art.puzzle_scifi.ico_clock.clone()),
+            ));
+            let bundle = (
+                Text::new(clock_mmss),
+                TextFont {
+                    font: art.font.clone(),
+                    font_size: 13.5,
+                    ..default()
+                },
+                TextColor(Color::srgb_u8(132, 255, 212)),
+            );
+            if is_sudoku_clock {
+                p.spawn((SudokuClockText, bundle));
+            } else {
+                p.spawn(bundle);
+            }
+        });
+}
+
+fn scifi_tool_button(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    label_txt: &str,
+    icon: Handle<Image>,
+    action: Action,
+    tone: SciFiTone,
+    height: f32,
+) {
+    parent
+        .spawn((
+            Button,
+            action,
+            SciFiKeyTint,
+            Node {
+                flex_grow: 1.,
+                flex_basis: Val::Px(0.),
+                height: Val::Px(height),
+                padding: UiRect::bottom(Val::Px(3.)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: Val::Px(2.),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            scifi_key_image(art, tone),
+        ))
+        .with_children(|b| {
+            let ico_sz = (height * 0.34).clamp(15., 22.);
+            b.spawn((
+                Node {
+                    width: Val::Px(ico_sz),
+                    height: Val::Px(ico_sz),
+                    ..default()
+                },
+                ImageNode::new(icon),
+            ));
+            label(b, art, label_txt, (height * 0.24).clamp(12., 15.5), tone.text_color());
+        });
+}
+
+fn scifi_seg_button(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    text: &str,
+    action: Action,
+    active: bool,
+    active_tone: SciFiTone,
+    height: f32,
+) {
+    let fg = if active {
+        active_tone.text_color()
+    } else {
+        Color::srgb_u8(126, 174, 212)
+    };
+    let mut cmd = parent.spawn((
+        Button,
+        action,
+        Node {
+            flex_grow: 1.,
+            flex_basis: Val::Px(0.),
+            height: Val::Px(height),
+            padding: UiRect::bottom(Val::Px(if active { 2. } else { 0. })),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        BackgroundColor(Color::NONE),
+    ));
+    if active {
+        cmd.insert((SciFiKeyTint, scifi_key_image(art, active_tone)));
+    }
+    cmd.with_children(|b| {
+        label(b, art, text, 12.5, fg);
+    });
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ToyTone {
     Cream,
@@ -785,7 +1331,7 @@ pub(super) fn minesweeper_ui(
 }
 
 // ============================================================================
-// 2. SUDOKU (Warm Storybook Toy)
+// 2. SUDOKU (Sci-Fi Tactical Holographic HUD)
 // ============================================================================
 fn spawn_sudoku_board(
     parent: &mut ChildSpawnerCommands,
@@ -795,29 +1341,33 @@ fn spawn_sudoku_board(
 ) {
     let size = g.size;
     let (box_rows, box_cols) = SudokuGame::box_dimensions(size);
-    let tray_pad = 8.;
-    let grid_pad = 3.;
-    let thin = 1.;
+    let pad = 16.;
+    let grid_pad = 2.;
+    let thin = 1.2;
     let thick = 2.5;
     let extra_x = (size / box_cols - 1) as f32 * thick;
     let extra_y = (size / box_rows - 1) as f32 * thick;
-    let avail = (board_side - tray_pad * 2. - grid_pad * 2. - 10.).max(40.);
+    let avail = (board_side - pad * 2. - grid_pad * 2.).max(40.);
     let cell = ((avail - (size - 1) as f32 * thin - extra_x.max(extra_y)) / size as f32).max(10.);
-    let font_size = (cell * 0.56).clamp(11., 28.);
+    let font_size = (cell * 0.54).clamp(11., 28.);
     let sel_rc = g.selected.map(|i| (i / size, i % size));
+    let tag_txt = format!("MATRIX // {}×{}", size, size);
 
     parent
         .spawn((
             Node {
-                padding: UiRect::all(Val::Px(tray_pad)),
-                border: toy_tray_border(),
+                width: Val::Px(board_side),
+                height: Val::Px(board_side),
+                padding: UiRect::all(Val::Px(pad)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                flex_shrink: 0.,
                 ..default()
             },
-            BackgroundColor(WARM_TRAY_BG),
-            BorderColor(WARM_TRAY_BORDER),
-            BorderRadius::all(Val::Px(18.)),
+            scifi_console_image(art.puzzle_scifi.console_cyan.clone()),
         ))
         .with_children(|tray| {
+            spawn_console_tag(tray, art, &tag_txt);
             tray.spawn((
                 Node {
                     padding: UiRect::all(Val::Px(grid_pad)),
@@ -825,8 +1375,8 @@ fn spawn_sudoku_board(
                     row_gap: Val::Px(thin),
                     ..default()
                 },
-                BackgroundColor(WARM_TRAY_BORDER),
-                BorderRadius::all(Val::Px(11.)),
+                BackgroundColor(Color::srgba_u8(0, 198, 232, 165)),
+                BorderRadius::all(Val::Px(3.)),
             ))
             .with_children(|grid| {
                 for r in 0..size {
@@ -854,24 +1404,46 @@ fn spawn_sudoku_board(
                                         && sc / box_cols == c / box_cols)
                             });
                             let sel_val = g.selected.map(|si| g.cells[si]).filter(|&v| v > 0);
-                            let same_num = val > 0 && sel_val == Some(val);
-                            let bg = if selected {
-                                WARM_ORANGE
+                            let same_num = !selected && val > 0 && sel_val == Some(val);
+                            let (bg, border_col, border_w) = if selected {
+                                (
+                                    Color::srgb_u8(218, 128, 20),
+                                    Color::srgb_u8(255, 226, 128),
+                                    1.5,
+                                )
                             } else if same_num {
-                                Color::srgb_u8(248, 212, 140)
+                                (
+                                    Color::srgb_u8(22, 54, 86),
+                                    Color::srgb_u8(255, 186, 48),
+                                    1.8,
+                                )
                             } else if peer {
-                                Color::srgb_u8(252, 233, 197)
+                                (
+                                    Color::srgb_u8(16, 42, 74),
+                                    Color::srgba_u8(0, 229, 255, 110),
+                                    1.,
+                                )
                             } else if box_alt {
-                                Color::srgb_u8(247, 236, 218)
+                                (
+                                    Color::srgb_u8(16, 32, 58),
+                                    Color::srgba_u8(48, 92, 142, 95),
+                                    0.5,
+                                )
                             } else {
-                                WARM_CARD
+                                (
+                                    Color::srgb_u8(10, 20, 38),
+                                    Color::srgba_u8(36, 72, 116, 95),
+                                    0.5,
+                                )
                             };
                             let fg = if selected {
                                 Color::WHITE
+                            } else if same_num {
+                                Color::srgb_u8(255, 222, 118)
                             } else if given {
-                                WARM_INK
+                                Color::srgb_u8(236, 245, 255)
                             } else {
-                                Color::srgb_u8(46, 110, 181)
+                                Color::srgb_u8(56, 242, 255)
                             };
                             let col_margin_r = if (c + 1) % box_cols == 0 && c + 1 < size {
                                 thick
@@ -888,12 +1460,33 @@ fn spawn_sudoku_board(
                                     margin: UiRect::right(Val::Px(col_margin_r)),
                                     align_items: AlignItems::Center,
                                     justify_content: JustifyContent::Center,
+                                    border: UiRect::all(Val::Px(border_w)),
                                     ..default()
                                 },
                                 BackgroundColor(bg),
-                                BorderRadius::all(Val::Px(if selected { 5. } else { 2. })),
+                                BorderColor(border_col),
+                                BorderRadius::all(Val::Px(2.)),
                             ))
                             .with_children(|tile| {
+                                if selected {
+                                    tile.spawn((
+                                        SciFiPulse {
+                                            base: 0.85,
+                                            amp: 0.15,
+                                            speed: 4.2,
+                                            phase: 0.,
+                                        },
+                                        Node {
+                                            position_type: PositionType::Absolute,
+                                            left: Val::Px(-2.),
+                                            right: Val::Px(-2.),
+                                            top: Val::Px(-2.),
+                                            bottom: Val::Px(-2.),
+                                            ..default()
+                                        },
+                                        scifi_reticle_image(art),
+                                    ));
+                                }
                                 if val > 0 {
                                     tile.spawn((
                                         Text::new(val.to_string()),
@@ -911,17 +1504,18 @@ fn spawn_sudoku_board(
                                         .collect();
                                     let notes_txt = picks
                                         .chunks(3)
-                                        .map(|chunk| chunk.join(""))
+                                        .map(|chunk| chunk.join(" "))
                                         .collect::<Vec<_>>()
                                         .join("\n");
                                     tile.spawn((
                                         Text::new(notes_txt),
                                         TextFont {
                                             font: art.font.clone(),
-                                            font_size: (cell * 0.25).clamp(7.5, 11.),
+                                            font_size: (cell * 0.23).clamp(7.0, 10.5),
                                             ..default()
                                         },
-                                        TextColor(WARM_MUTED),
+                                        TextColor(Color::srgb_u8(78, 226, 255)),
+                                        TextLayout::new_with_justify(JustifyText::Center),
                                     ));
                                 }
                             });
@@ -932,6 +1526,197 @@ fn spawn_sudoku_board(
         });
 }
 
+fn spawn_sudoku_digit_key(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    d: u8,
+    remaining: usize,
+    height: f32,
+) {
+    let done = remaining == 0;
+    let tone = if done {
+        SciFiTone::LockedEm
+    } else {
+        SciFiTone::Titanium
+    };
+    parent
+        .spawn((
+            Button,
+            Action::SudokuDigit(d),
+            SciFiKeyTint,
+            Node {
+                flex_grow: 1.,
+                flex_basis: Val::Px(0.),
+                height: Val::Px(height),
+                padding: UiRect::bottom(Val::Px(3.)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            scifi_key_image(art, tone),
+        ))
+        .with_children(|k| {
+            k.spawn((
+                Text::new(d.to_string()),
+                TextFont {
+                    font: art.font.clone(),
+                    font_size: (height * 0.36).clamp(20., 30.),
+                    ..default()
+                },
+                TextColor(tone.text_color()),
+            ));
+            if done {
+                k.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(11.),
+                        bottom: Val::Px(10.),
+                        width: Val::Px(13.),
+                        height: Val::Px(13.),
+                        ..default()
+                    },
+                    ImageNode::new(art.puzzle_scifi.ico_check.clone()).with_color(SCIFI_EMERALD),
+                ));
+            } else {
+                k.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(12.),
+                        bottom: Val::Px(9.),
+                        ..default()
+                    },
+                    Text::new(remaining.to_string()),
+                    TextFont {
+                        font: art.font.clone(),
+                        font_size: 11.5,
+                        ..default()
+                    },
+                    TextColor(SCIFI_CYAN),
+                ));
+            }
+        });
+}
+
+fn spawn_sudoku_new_key(parent: &mut ChildSpawnerCommands, art: &Art, height: f32) {
+    parent
+        .spawn((
+            Button,
+            Action::SudokuNew,
+            SciFiKeyTint,
+            Node {
+                flex_grow: 1.,
+                flex_basis: Val::Px(0.),
+                height: Val::Px(height),
+                padding: UiRect::bottom(Val::Px(3.)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: Val::Px(3.),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            scifi_key_image(art, SciFiTone::Amber),
+        ))
+        .with_children(|k| {
+            k.spawn((
+                Node {
+                    width: Val::Px(20.),
+                    height: Val::Px(20.),
+                    ..default()
+                },
+                ImageNode::new(art.puzzle_scifi.ico_refresh.clone()),
+            ));
+            label(k, art, "换题", 15.5, Color::WHITE);
+        });
+}
+
+fn spawn_sudoku_progress_bar(parent: &mut ChildSpawnerCommands, g: &SudokuGame, art: &Art) {
+    let total = g.size * g.size;
+    let filled = g.cells[..total].iter().filter(|&&v| v != 0).count();
+    let pct = if total > 0 { (filled * 100) / total } else { 0 };
+    let n_segs = 20usize;
+    let lit = if total > 0 {
+        ((filled * n_segs) + total / 2) / total
+    } else {
+        0
+    };
+    parent
+        .spawn(Node {
+            width: Val::Percent(100.),
+            height: Val::Px(26.),
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(10.),
+            ..row()
+        })
+        .with_children(|bar| {
+            label(
+                bar,
+                art,
+                format!("解谜进度  {filled} / {total}"),
+                12.5,
+                Color::srgb_u8(156, 232, 255),
+            );
+            bar.spawn(Node {
+                flex_grow: 1.,
+                height: Val::Px(18.),
+                column_gap: Val::Px(4.),
+                align_items: AlignItems::Center,
+                ..row()
+            })
+            .with_children(|segs| {
+                for i in 0..n_segs {
+                    let is_tip = lit > 0 && i == lit.saturating_sub(1);
+                    let is_on = i + 1 < lit;
+                    if is_tip {
+                        segs.spawn((
+                            SciFiPulse {
+                                base: 0.80,
+                                amp: 0.20,
+                                speed: 5.0,
+                                phase: 0.,
+                            },
+                            Node {
+                                flex_grow: 1.,
+                                height: Val::Px(18.),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb_u8(255, 210, 78)),
+                            BorderRadius::all(Val::Px(4.)),
+                        ));
+                    } else if is_on {
+                        let t = i as f32 / (lit.max(2) - 1) as f32;
+                        let r = (0. * (1. - t) + 0. * t) as u8;
+                        let gr = (220. * (1. - t) + 245. * t) as u8;
+                        let b = (255. * (1. - t) + 160. * t) as u8;
+                        segs.spawn((
+                            Node {
+                                flex_grow: 1.,
+                                height: Val::Px(16.),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb_u8(r, gr, b)),
+                            BorderRadius::all(Val::Px(4.)),
+                        ));
+                    } else {
+                        segs.spawn((
+                            Node {
+                                flex_grow: 1.,
+                                height: Val::Px(15.),
+                                border: UiRect::all(Val::Px(1.5)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba_u8(20, 44, 72, 235)),
+                            BorderColor(Color::srgba_u8(126, 182, 218, 170)),
+                            BorderRadius::all(Val::Px(3.5)),
+                        ));
+                    }
+                }
+            });
+            label(bar, art, format!("{pct}%"), 13., SCIFI_EMERALD);
+        });
+}
+
 fn spawn_sudoku_controls(
     parent: &mut ChildSpawnerCommands,
     g: &SudokuGame,
@@ -939,127 +1724,88 @@ fn spawn_sudoku_controls(
     key_h: f32,
     tool_h: f32,
 ) {
-    let tool_fs = 15.;
-    let key_fs = 22.;
-    let new_fs = 15.5;
     parent
         .spawn(Node {
             width: Val::Percent(100.),
-            column_gap: Val::Px(8.),
+            column_gap: Val::Px(7.),
             ..row()
         })
         .with_children(|tools| {
-            toy_button(
+            scifi_tool_button(
                 tools,
                 art,
                 "笔记",
-                Some(Action::SudokuToggleNotes),
-                Val::Percent(23.5),
-                tool_h,
-                tool_fs,
+                art.puzzle_scifi.ico_pencil.clone(),
+                Action::SudokuToggleNotes,
                 if g.note_mode {
-                    ToyTone::Active
+                    SciFiTone::Emerald
                 } else {
-                    ToyTone::Cream
+                    SciFiTone::Titanium
                 },
+                tool_h,
             );
-            toy_button(
+            scifi_tool_button(
                 tools,
                 art,
                 "清除",
-                Some(Action::SudokuClear),
-                Val::Percent(23.5),
+                art.puzzle_scifi.ico_eraser.clone(),
+                Action::SudokuClear,
+                SciFiTone::Titanium,
                 tool_h,
-                tool_fs,
-                ToyTone::Cream,
             );
-            toy_button(
+            scifi_tool_button(
                 tools,
                 art,
                 "提示",
-                Some(Action::SudokuHint),
-                Val::Percent(23.5),
+                art.puzzle_scifi.ico_bulb.clone(),
+                Action::SudokuHint,
+                SciFiTone::Titanium,
                 tool_h,
-                tool_fs,
-                ToyTone::Cream,
             );
-            toy_button(
+            scifi_tool_button(
                 tools,
                 art,
                 "重开",
-                Some(Action::SudokuReset),
-                Val::Percent(23.5),
+                art.puzzle_scifi.ico_reset.clone(),
+                Action::SudokuReset,
+                SciFiTone::Crimson,
                 tool_h,
-                tool_fs,
-                ToyTone::Danger,
             );
         });
+
+    let total_cells = g.size * g.size;
+    let remaining_for = |d: u8| -> usize {
+        let count = g.cells[..total_cells].iter().filter(|&&v| v == d).count();
+        g.size.saturating_sub(count)
+    };
     let digits = g.size as u8;
     let row1_end = digits.min(5);
     parent
         .spawn(Node {
             width: Val::Percent(100.),
-            column_gap: Val::Px(8.),
+            column_gap: Val::Px(7.),
             ..row()
         })
         .with_children(|r1| {
             for d in 1..=row1_end {
-                let done = g.cells.iter().filter(|&&v| v == d).count() >= g.size;
-                toy_button(
-                    r1,
-                    art,
-                    d.to_string(),
-                    Some(Action::SudokuDigit(d)),
-                    Val::Percent(18.6),
-                    key_h,
-                    key_fs,
-                    if done { ToyTone::Disabled } else { ToyTone::Cream },
-                );
+                spawn_sudoku_digit_key(r1, art, d, remaining_for(d), key_h);
             }
             if digits <= 4 {
-                toy_button(
-                    r1,
-                    art,
-                    "换题",
-                    Some(Action::SudokuNew),
-                    Val::Percent(18.6),
-                    key_h,
-                    new_fs,
-                    ToyTone::Primary,
-                );
+                spawn_sudoku_new_key(r1, art, key_h);
             }
         });
     if digits > 5 {
         parent
             .spawn(Node {
                 width: Val::Percent(100.),
-                column_gap: Val::Px(8.),
+                column_gap: Val::Px(7.),
                 ..row()
             })
             .with_children(|r2| {
                 for d in 6..=digits {
-                    let done = g.cells.iter().filter(|&&v| v == d).count() >= g.size;
-                    toy_button(
-                        r2,
-                        art,
-                        d.to_string(),
-                        Some(Action::SudokuDigit(d)),
-                        Val::Percent(18.6),
-                        key_h,
-                        key_fs,
-                        if done { ToyTone::Disabled } else { ToyTone::Cream },
-                    );
+                    spawn_sudoku_digit_key(r2, art, d, remaining_for(d), key_h);
                 }
-                toy_button(
-                    r2,
-                    art,
-                    "换题",
-                    Some(Action::SudokuNew),
-                    Val::Percent(18.6),
-                    key_h,
-                    new_fs,
-                    ToyTone::Primary,
-                );
+                spawn_sudoku_new_key(r2, art, key_h);
             });
     }
 }
@@ -1073,22 +1819,23 @@ pub(super) fn sudoku_ui(
 ) {
     let g = &s.sudoku;
     let portrait = width <= height;
-    let clock = g.clock_label();
+    let clock_mmss = g.clock_mmss();
     commands
         .spawn((
             UiRoot,
             Node {
                 width: Val::Percent(100.),
                 height: Val::Percent(100.),
-                padding: UiRect::all(Val::Px(if portrait { 12. } else { 14. })),
+                padding: UiRect::all(Val::Px(if portrait { 12. } else { 13. })),
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(9.),
+                row_gap: Val::Px(8.),
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(WARM_PAPER),
+            BackgroundColor(SCIFI_BG_DEEP),
         ))
         .with_children(|root| {
+            spawn_scifi_backdrop(root, art, false);
             if portrait {
                 root.spawn(Node {
                     width: Val::Percent(100.),
@@ -1098,67 +1845,17 @@ pub(super) fn sudoku_ui(
                     ..row()
                 })
                 .with_children(|top| {
-                    toy_back_button(top, art, true);
-                    toy_title_pill(top, art, "数独乐园", 16.);
-                    toy_stat_pill(top, art, clock.clone(), 13., WARM_GREEN_TEXT, true);
-                });
-                root.spawn(Node {
-                    width: Val::Percent(100.),
-                    column_gap: Val::Px(8.),
-                    ..row()
-                })
-                .with_children(|bar| {
-                    bar.spawn((
-                        Node {
-                            flex_grow: 1.2,
-                            flex_basis: Val::Px(0.),
-                            padding: UiRect::all(Val::Px(3.)),
-                            column_gap: Val::Px(3.),
-                            border: UiRect::all(Val::Px(2.)),
-                            ..row()
-                        },
-                        BackgroundColor(WARM_SEG_BG),
-                        BorderColor(WARM_SEG_BORDER),
-                        BorderRadius::all(Val::Px(13.)),
-                    ))
-                    .with_children(|seg| {
-                        for (sz, txt) in [(4, "4×4"), (6, "6×6"), (9, "9×9")] {
-                            seg_button(seg, art, txt, Action::SudokuSize(sz), g.size == sz, 28., 12.5);
-                        }
-                    });
-                    bar.spawn((
-                        Node {
-                            flex_grow: 1.,
-                            flex_basis: Val::Px(0.),
-                            padding: UiRect::all(Val::Px(3.)),
-                            column_gap: Val::Px(3.),
-                            border: UiRect::all(Val::Px(2.)),
-                            ..row()
-                        },
-                        BackgroundColor(WARM_SEG_BG),
-                        BorderColor(WARM_SEG_BORDER),
-                        BorderRadius::all(Val::Px(13.)),
-                    ))
-                    .with_children(|seg| {
-                        seg_button(
-                            seg,
-                            art,
-                            "标准",
-                            Action::SudokuDifficulty(SudokuDifficulty::Medium),
-                            g.difficulty == SudokuDifficulty::Medium,
-                            28.,
-                            12.5,
-                        );
-                        seg_button(
-                            seg,
-                            art,
-                            "进阶",
-                            Action::SudokuDifficulty(SudokuDifficulty::Advanced),
-                            g.difficulty == SudokuDifficulty::Advanced,
-                            28.,
-                            12.5,
-                        );
-                    });
+                    scifi_back_button(top, art, 90., 36.);
+                    scifi_title_console(
+                        top,
+                        art,
+                        "数独乐园",
+                        art.puzzle_scifi.emblem_sudoku.clone(),
+                        Val::Auto,
+                        36.,
+                        false,
+                    );
+                    scifi_clock_pill(top, art, clock_mmss.clone(), 88., 36., true);
                 });
                 let side = (width - 28.).min(height - 320.).max(160.);
                 root.spawn(Node {
@@ -1169,20 +1866,18 @@ pub(super) fn sudoku_ui(
                     ..default()
                 })
                 .with_children(|center| spawn_sudoku_board(center, g, art, side));
-                if g.won || g.failed {
-                    toy_hint_strip(root, art, g.progress_label(), 13.);
-                }
                 let p_key_h = ((height - 460.) * 0.16).clamp(48., 58.);
                 let p_tool_h = (p_key_h - 8.).clamp(42., 48.);
                 spawn_sudoku_controls(root, g, art, p_key_h, p_tool_h);
             } else {
                 let side = (height - 26.).min(width * 0.45).max(160.);
+                let top_h = (side * 0.095).clamp(36., 46.);
                 root.spawn(Node {
                     width: Val::Percent(100.),
                     flex_grow: 1.,
                     align_items: AlignItems::Center,
                     justify_content: JustifyContent::Center,
-                    column_gap: Val::Px(18.),
+                    column_gap: Val::Px(15.),
                     ..row()
                 })
                 .with_children(|main| {
@@ -1194,7 +1889,7 @@ pub(super) fn sudoku_ui(
                         height: Val::Px(side),
                         flex_direction: FlexDirection::Column,
                         justify_content: JustifyContent::SpaceBetween,
-                        row_gap: Val::Px(8.),
+                        row_gap: Val::Px(9.),
                         ..default()
                     })
                     .with_children(|right| {
@@ -1203,87 +1898,126 @@ pub(super) fn sudoku_ui(
                                 width: Val::Percent(100.),
                                 justify_content: JustifyContent::SpaceBetween,
                                 align_items: AlignItems::Center,
-                                column_gap: Val::Px(8.),
+                                column_gap: Val::Px(7.),
                                 ..row()
                             })
                             .with_children(|top| {
-                                toy_back_button(top, art, false);
-                                toy_title_pill(top, art, "数独乐园", 16.);
-                                toy_stat_pill(top, art, clock.clone(), 13., WARM_GREEN_TEXT, true);
+                                scifi_back_button(top, art, 98., top_h);
+                                scifi_title_console(
+                                    top,
+                                    art,
+                                    "数独乐园",
+                                    art.puzzle_scifi.emblem_sudoku.clone(),
+                                    Val::Auto,
+                                    top_h,
+                                    true,
+                                );
+                                scifi_clock_pill(top, art, clock_mmss.clone(), 92., top_h, true);
                             });
+
+                        let dock_h = (side - top_h - 9.).max(200.);
+                        let seg_h = (dock_h * 0.115).clamp(34., 46.);
+                        let inner_h = (dock_h - 32. - 22. - seg_h - 36.).max(150.);
+                        let tool_h = (inner_h * 0.25).clamp(42., 72.);
+                        let key_h = ((inner_h - tool_h) * 0.49).clamp(52., 108.);
+
                         right
-                            .spawn(Node {
-                                width: Val::Percent(100.),
-                                column_gap: Val::Px(8.),
-                                ..row()
-                            })
-                            .with_children(|bar| {
-                                bar.spawn((
-                                    Node {
-                                        flex_grow: 1.2,
-                                        flex_basis: Val::Px(0.),
-                                        padding: UiRect::all(Val::Px(3.)),
-                                        column_gap: Val::Px(3.),
-                                        border: UiRect::all(Val::Px(2.)),
-                                        ..row()
+                            .spawn((
+                                Node {
+                                    width: Val::Percent(100.),
+                                    flex_grow: 1.,
+                                    padding: UiRect {
+                                        left: Val::Px(16.),
+                                        right: Val::Px(16.),
+                                        top: Val::Px(15.),
+                                        bottom: Val::Px(16.),
                                     },
-                                    BackgroundColor(WARM_SEG_BG),
-                                    BorderColor(WARM_SEG_BORDER),
-                                    BorderRadius::all(Val::Px(13.)),
-                                ))
-                                .with_children(|seg| {
-                                    for (sz, txt) in [(4, "4×4"), (6, "6×6"), (9, "9×9")] {
-                                        seg_button(
+                                    flex_direction: FlexDirection::Column,
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    row_gap: Val::Px(8.),
+                                    ..default()
+                                },
+                                scifi_console_image(art.puzzle_scifi.console_emerald.clone()),
+                            ))
+                            .with_children(|dock| {
+                                spawn_console_tag(dock, art, "CONTROL // HUD");
+                                spawn_sudoku_progress_bar(dock, g, art);
+                                dock.spawn(Node {
+                                    width: Val::Percent(100.),
+                                    column_gap: Val::Px(8.),
+                                    ..row()
+                                })
+                                .with_children(|bar| {
+                                    bar.spawn((
+                                        Node {
+                                            flex_grow: 1.35,
+                                            flex_basis: Val::Px(0.),
+                                            height: Val::Px(seg_h),
+                                            padding: UiRect::all(Val::Px(3.)),
+                                            column_gap: Val::Px(2.),
+                                            align_items: AlignItems::Center,
+                                            ..row()
+                                        },
+                                        scifi_track_image(art),
+                                    ))
+                                    .with_children(|seg| {
+                                        for (sz, txt) in [(4, "4×4"), (6, "6×6"), (9, "9×9")] {
+                                            scifi_seg_button(
+                                                seg,
+                                                art,
+                                                txt,
+                                                Action::SudokuSize(sz),
+                                                g.size == sz,
+                                                SciFiTone::Amber,
+                                                seg_h - 6.,
+                                            );
+                                        }
+                                    });
+                                    bar.spawn((
+                                        Node {
+                                            flex_grow: 1.,
+                                            flex_basis: Val::Px(0.),
+                                            height: Val::Px(seg_h),
+                                            padding: UiRect::all(Val::Px(3.)),
+                                            column_gap: Val::Px(2.),
+                                            align_items: AlignItems::Center,
+                                            ..row()
+                                        },
+                                        scifi_track_image(art),
+                                    ))
+                                    .with_children(|seg| {
+                                        scifi_seg_button(
                                             seg,
                                             art,
-                                            txt,
-                                            Action::SudokuSize(sz),
-                                            g.size == sz,
-                                            28.,
-                                            12.5,
+                                            "标准",
+                                            Action::SudokuDifficulty(SudokuDifficulty::Medium),
+                                            g.difficulty == SudokuDifficulty::Medium,
+                                            SciFiTone::Emerald,
+                                            seg_h - 6.,
                                         );
-                                    }
+                                        scifi_seg_button(
+                                            seg,
+                                            art,
+                                            "进阶",
+                                            Action::SudokuDifficulty(SudokuDifficulty::Advanced),
+                                            g.difficulty == SudokuDifficulty::Advanced,
+                                            SciFiTone::Emerald,
+                                            seg_h - 6.,
+                                        );
+                                    });
                                 });
-                                bar.spawn((
-                                    Node {
-                                        flex_grow: 1.,
-                                        flex_basis: Val::Px(0.),
-                                        padding: UiRect::all(Val::Px(3.)),
-                                        column_gap: Val::Px(3.),
-                                        border: UiRect::all(Val::Px(2.)),
-                                        ..row()
-                                    },
-                                    BackgroundColor(WARM_SEG_BG),
-                                    BorderColor(WARM_SEG_BORDER),
-                                    BorderRadius::all(Val::Px(13.)),
-                                ))
-                                .with_children(|seg| {
-                                    seg_button(
-                                        seg,
-                                        art,
-                                        "标准",
-                                        Action::SudokuDifficulty(SudokuDifficulty::Medium),
-                                        g.difficulty == SudokuDifficulty::Medium,
-                                        28.,
-                                        12.5,
-                                    );
-                                    seg_button(
-                                        seg,
-                                        art,
-                                        "进阶",
-                                        Action::SudokuDifficulty(SudokuDifficulty::Advanced),
-                                        g.difficulty == SudokuDifficulty::Advanced,
-                                        28.,
-                                        12.5,
-                                    );
-                                });
+
+                                spawn_sudoku_controls(dock, g, art, key_h, tool_h);
+                                if g.won || g.failed {
+                                    let msg_col = if g.won { SCIFI_EMERALD } else { SCIFI_AMBER };
+                                    dock.spawn(Node {
+                                        width: Val::Percent(100.),
+                                        justify_content: JustifyContent::Center,
+                                        ..default()
+                                    })
+                                    .with_children(|m| label(m, art, g.progress_label(), 12.5, msg_col));
+                                }
                             });
-                        let l_key_h = ((side - 160.) / 3.1).clamp(44., 56.);
-                        let l_tool_h = (l_key_h - 8.).clamp(38., 46.);
-                        spawn_sudoku_controls(right, g, art, l_key_h, l_tool_h);
-                        if g.won || g.failed {
-                            toy_hint_strip(right, art, g.progress_label(), 12.5);
-                        }
                     });
                 });
             }
@@ -2495,7 +3229,7 @@ pub(super) fn sokoban_ui(
 }
 
 // ============================================================================
-// 6. MAGIC SQUARE (Warm Storybook Toy)
+// 6. MAGIC SQUARE (Sci-Fi Quantum Core Matrix)
 // ============================================================================
 fn spawn_magic_square_board(
     parent: &mut ChildSpawnerCommands,
@@ -2503,25 +3237,87 @@ fn spawn_magic_square_board(
     art: &Art,
     board_side: f32,
 ) {
-    let pad = 10.;
-    let gap = 8.;
-    let cell = ((board_side - pad * 2. - gap * 2. - 8.) / 3.).max(32.);
-    let fs = (cell * 0.36).clamp(16., 36.);
+    let target = g.target_sum();
+    let row_matched: [bool; 3] = std::array::from_fn(|r| {
+        let full = (0..3).all(|c| g.cell(r * 3 + c) > 0);
+        let sum: u32 = (0..3).map(|c| u32::from(g.cell(r * 3 + c))).sum();
+        full && sum == target
+    });
+    let col_matched: [bool; 3] = std::array::from_fn(|c| {
+        let full = (0..3).all(|r| g.cell(r * 3 + c) > 0);
+        let sum: u32 = (0..3).map(|r| u32::from(g.cell(r * 3 + c))).sum();
+        full && sum == target
+    });
+
+    let pad = 17.;
+    let gap = 9.;
+    let cell = ((board_side - pad * 2. - gap * 2.) / 3.).max(32.);
+    let fs = (cell * 0.37).clamp(16., 36.);
 
     parent
         .spawn((
             Node {
+                width: Val::Px(board_side),
+                height: Val::Px(board_side),
                 padding: UiRect::all(Val::Px(pad)),
                 flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
                 row_gap: Val::Px(gap),
-                border: toy_tray_border(),
+                flex_shrink: 0.,
                 ..default()
             },
-            BackgroundColor(WARM_TRAY_BG),
-            BorderColor(WARM_TRAY_BORDER),
-            BorderRadius::all(Val::Px(20.)),
+            scifi_console_image(art.puzzle_scifi.console_emerald.clone()),
         ))
         .with_children(|tray| {
+            spawn_console_tag(tray, art, "CORE // 3×3");
+            // Twin-rail emerald laser conduits behind completed rows
+            for r in 0..3 {
+                if row_matched[r] {
+                    let cy = pad + (r as f32) * (cell + gap) + cell * 0.5 - 12.;
+                    tray.spawn((
+                        SciFiPulse {
+                            base: 0.78,
+                            amp: 0.22,
+                            speed: 3.6,
+                            phase: r as f32,
+                        },
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(8.),
+                            right: Val::Px(8.),
+                            top: Val::Px(cy),
+                            height: Val::Px(24.),
+                            ..default()
+                        },
+                        ImageNode::new(art.puzzle_scifi.conduit_h.clone()),
+                    ));
+                }
+            }
+            // Twin-rail emerald laser conduits behind completed columns
+            for c in 0..3 {
+                if col_matched[c] {
+                    let cx = pad + (c as f32) * (cell + gap) + cell * 0.5 - 12.;
+                    tray.spawn((
+                        SciFiPulse {
+                            base: 0.78,
+                            amp: 0.22,
+                            speed: 3.6,
+                            phase: (c + 2) as f32,
+                        },
+                        Node {
+                            position_type: PositionType::Absolute,
+                            top: Val::Px(8.),
+                            bottom: Val::Px(8.),
+                            left: Val::Px(cx),
+                            width: Val::Px(24.),
+                            ..default()
+                        },
+                        ImageNode::new(art.puzzle_scifi.conduit_v.clone()),
+                    ));
+                }
+            }
+
             for r in 0..3 {
                 tray.spawn(Node {
                     column_gap: Val::Px(gap),
@@ -2534,43 +3330,106 @@ fn spawn_magic_square_board(
                         let given = g.is_given(idx);
                         let selected = g.selected() == Some(idx);
                         let notes = g.note_mask(idx);
-                        let (bg, border, fg) = if selected {
-                            (WARM_ORANGE, WARM_ORANGE_DARK, Color::WHITE)
+                        let empty = val == 0 && !selected;
+                        let beam_hit = row_matched[r] || col_matched[c];
+
+                        let img = if selected {
+                            scifi_key_image(art, SciFiTone::Amber)
                         } else if given {
-                            (
-                                Color::srgb_u8(239, 224, 198),
-                                Color::srgb_u8(198, 167, 125),
-                                WARM_INK,
-                            )
+                            scifi_key_image(art, SciFiTone::Slate)
+                        } else if empty {
+                            scifi_socket_image(art)
                         } else {
-                            (
-                                WARM_CARD,
-                                Color::srgb_u8(212, 181, 141),
-                                Color::srgb_u8(46, 110, 181),
-                            )
+                            scifi_key_image(art, SciFiTone::Titanium)
                         };
-                        line.spawn((
+                        let fg = if selected {
+                            Color::WHITE
+                        } else if given {
+                            Color::srgb_u8(242, 248, 255)
+                        } else {
+                            Color::srgb_u8(64, 242, 255)
+                        };
+
+                        let mut cmd = line.spawn((
                             Button,
                             Action::MagicSquareSelect(idx),
-                            ButtonTone(bg),
                             Node {
                                 width: Val::Px(cell),
                                 height: Val::Px(cell),
+                                padding: UiRect::bottom(Val::Px(if empty { 0. } else { 3. })),
                                 align_items: AlignItems::Center,
                                 justify_content: JustifyContent::Center,
-                                border: UiRect {
-                                    left: Val::Px(2.),
-                                    right: Val::Px(2.),
-                                    top: Val::Px(2.),
-                                    bottom: Val::Px(4.5),
-                                },
                                 ..default()
                             },
-                            BackgroundColor(bg),
-                            BorderColor(border),
-                            BorderRadius::all(Val::Px(14.)),
-                        ))
-                        .with_children(|tile| {
+                            BackgroundColor(Color::NONE),
+                            img,
+                        ));
+                        if !empty {
+                            cmd.insert(SciFiKeyTint);
+                        }
+                        cmd.with_children(|tile| {
+                            if beam_hit && !selected {
+                                tile.spawn((
+                                    SciFiPulse {
+                                        base: 0.72,
+                                        amp: 0.28,
+                                        speed: 4.0,
+                                        phase: idx as f32 * 0.3,
+                                    },
+                                    Node {
+                                        position_type: PositionType::Absolute,
+                                        left: Val::Px(1.),
+                                        right: Val::Px(1.),
+                                        top: Val::Px(1.),
+                                        bottom: Val::Px(3.),
+                                        border: UiRect::all(Val::Px(2.)),
+                                        ..default()
+                                    },
+                                    BorderColor(SCIFI_EMERALD),
+                                    BorderRadius::all(Val::Px(6.)),
+                                ));
+                            }
+                            if selected {
+                                tile.spawn((
+                                    SciFiPulse {
+                                        base: 0.85,
+                                        amp: 0.15,
+                                        speed: 4.2,
+                                        phase: 0.,
+                                    },
+                                    Node {
+                                        position_type: PositionType::Absolute,
+                                        left: Val::Px(-2.),
+                                        right: Val::Px(-2.),
+                                        top: Val::Px(-2.),
+                                        bottom: Val::Px(-1.),
+                                        ..default()
+                                    },
+                                    scifi_reticle_image(art),
+                                ));
+                            }
+                            if given && !selected {
+                                for (l, r_in, t, b) in [
+                                    (Some(11.), None, Some(11.), None),
+                                    (None, Some(11.), Some(11.), None),
+                                    (Some(11.), None, None, Some(13.)),
+                                    (None, Some(11.), None, Some(13.)),
+                                ] {
+                                    tile.spawn((
+                                        Node {
+                                            position_type: PositionType::Absolute,
+                                            left: l.map(Val::Px).unwrap_or(Val::Auto),
+                                            right: r_in.map(Val::Px).unwrap_or(Val::Auto),
+                                            top: t.map(Val::Px).unwrap_or(Val::Auto),
+                                            bottom: b.map(Val::Px).unwrap_or(Val::Auto),
+                                            width: Val::Px(4.),
+                                            height: Val::Px(4.),
+                                            ..default()
+                                        },
+                                        BackgroundColor(SCIFI_CYAN.with_alpha(0.88)),
+                                    ));
+                                }
+                            }
                             if val > 0 {
                                 tile.spawn((
                                     Text::new(val.to_string()),
@@ -2591,10 +3450,15 @@ fn spawn_magic_square_board(
                                     Text::new(notes_txt),
                                     TextFont {
                                         font: art.font.clone(),
-                                        font_size: (cell * 0.22).clamp(9., 14.),
+                                        font_size: (cell * 0.21).clamp(9., 13.),
                                         ..default()
                                     },
-                                    TextColor(if selected { Color::WHITE } else { WARM_MUTED }),
+                                    TextColor(if selected {
+                                        Color::WHITE
+                                    } else {
+                                        Color::srgb_u8(78, 226, 255)
+                                    }),
+                                    TextLayout::new_with_justify(JustifyText::Center),
                                 ));
                             }
                         });
@@ -2615,104 +3479,204 @@ fn spawn_magic_square_controls(
     parent
         .spawn(Node {
             width: Val::Percent(100.),
-            column_gap: Val::Px(8.),
+            column_gap: Val::Px(7.),
             ..row()
         })
         .with_children(|tools| {
-            toy_button(
+            scifi_tool_button(
                 tools,
                 art,
                 "笔记",
-                Some(Action::MagicSquareNotes),
-                Val::Percent(23.5),
-                tool_h,
-                15.,
+                art.puzzle_scifi.ico_pencil.clone(),
+                Action::MagicSquareNotes,
                 if g.note_mode() {
-                    ToyTone::Active
+                    SciFiTone::Emerald
                 } else {
-                    ToyTone::Cream
+                    SciFiTone::Titanium
                 },
+                tool_h,
             );
-            toy_button(
+            scifi_tool_button(
                 tools,
                 art,
                 "清除",
-                Some(Action::MagicSquareClear),
-                Val::Percent(23.5),
+                art.puzzle_scifi.ico_eraser.clone(),
+                Action::MagicSquareClear,
+                SciFiTone::Titanium,
                 tool_h,
-                15.,
-                ToyTone::Cream,
             );
-            toy_button(
+            scifi_tool_button(
                 tools,
                 art,
                 "提示",
-                Some(Action::MagicSquareHint),
-                Val::Percent(23.5),
+                art.puzzle_scifi.ico_bulb.clone(),
+                Action::MagicSquareHint,
+                SciFiTone::Titanium,
                 tool_h,
-                15.,
-                ToyTone::Cream,
             );
-            toy_button(
+            scifi_tool_button(
                 tools,
                 art,
                 "重开",
-                Some(Action::MagicSquareReset),
-                Val::Percent(23.5),
+                art.puzzle_scifi.ico_reset.clone(),
+                Action::MagicSquareReset,
+                SciFiTone::Crimson,
                 tool_h,
-                15.,
-                ToyTone::Danger,
             );
         });
     for row_digits in [[1u8, 2, 3, 4, 5], [6, 7, 8, 9, 0]] {
         parent
             .spawn(Node {
                 width: Val::Percent(100.),
-                column_gap: Val::Px(8.),
+                column_gap: Val::Px(7.),
                 ..row()
             })
             .with_children(|r| {
                 for d in row_digits {
-                    toy_button(
-                        r,
-                        art,
-                        d.to_string(),
-                        Some(Action::MagicSquareDigit(d)),
-                        Val::Percent(18.6),
-                        key_h,
-                        22.,
-                        ToyTone::Cream,
-                    );
+                    r.spawn((
+                        Button,
+                        Action::MagicSquareDigit(d),
+                        SciFiKeyTint,
+                        Node {
+                            flex_grow: 1.,
+                            flex_basis: Val::Px(0.),
+                            height: Val::Px(key_h),
+                            padding: UiRect::bottom(Val::Px(3.)),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                        BackgroundColor(Color::NONE),
+                        scifi_key_image(art, SciFiTone::Titanium),
+                    ))
+                    .with_children(|k| {
+                        label(
+                            k,
+                            art,
+                            d.to_string(),
+                            (key_h * 0.36).clamp(20., 30.),
+                            SciFiTone::Titanium.text_color(),
+                        );
+                    });
                 }
             });
     }
     parent
         .spawn(Node {
             width: Val::Percent(100.),
-            column_gap: Val::Px(10.),
+            column_gap: Val::Px(8.),
             ..row()
         })
         .with_children(|bottom| {
-            toy_button(
-                bottom,
-                art,
-                "换题",
-                Some(Action::MagicSquareNew),
-                Val::Percent(37.),
-                action_h,
-                15.5,
-                ToyTone::Primary,
-            );
-            toy_button(
-                bottom,
-                art,
-                "检查答案",
-                Some(Action::MagicSquareCheck),
-                Val::Percent(60.),
-                action_h,
-                15.5,
-                ToyTone::Active,
-            );
+            bottom
+                .spawn((
+                    Button,
+                    Action::MagicSquareNew,
+                    SciFiKeyTint,
+                    Node {
+                        flex_grow: 0.37,
+                        flex_basis: Val::Px(0.),
+                        height: Val::Px(action_h),
+                        padding: UiRect::bottom(Val::Px(3.)),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        column_gap: Val::Px(6.),
+                        ..row()
+                    },
+                    BackgroundColor(Color::NONE),
+                    scifi_key_image(art, SciFiTone::Amber),
+                ))
+                .with_children(|b| {
+                    b.spawn((
+                        Node {
+                            width: Val::Px(17.),
+                            height: Val::Px(17.),
+                            ..default()
+                        },
+                        ImageNode::new(art.puzzle_scifi.ico_refresh.clone()),
+                    ));
+                    label(b, art, "换题", 15.5, Color::WHITE);
+                });
+
+            bottom
+                .spawn((
+                    Button,
+                    Action::MagicSquareCheck,
+                    SciFiKeyTint,
+                    Node {
+                        flex_grow: 0.63,
+                        flex_basis: Val::Px(0.),
+                        height: Val::Px(action_h),
+                        padding: UiRect::bottom(Val::Px(3.)),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        column_gap: Val::Px(6.),
+                        ..row()
+                    },
+                    BackgroundColor(Color::NONE),
+                    scifi_key_image(art, SciFiTone::Emerald),
+                ))
+                .with_children(|b| {
+                    b.spawn((
+                        Node {
+                            width: Val::Px(17.),
+                            height: Val::Px(17.),
+                            ..default()
+                        },
+                        ImageNode::new(art.puzzle_scifi.ico_check.clone()),
+                    ));
+                    label(b, art, "检查答案", 15.5, Color::WHITE);
+                });
+        });
+}
+
+fn spawn_magic_sum_chip(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    text: String,
+    matched: bool,
+) {
+    let (bg, border, fg) = if matched {
+        (
+            Color::srgba_u8(8, 56, 44, 240),
+            SCIFI_EMERALD,
+            Color::srgb_u8(132, 255, 212),
+        )
+    } else {
+        (
+            Color::srgba_u8(58, 36, 14, 238),
+            SCIFI_AMBER,
+            Color::srgb_u8(255, 220, 128),
+        )
+    };
+    parent
+        .spawn((
+            Node {
+                height: Val::Px(29.),
+                padding: UiRect::horizontal(Val::Px(11.)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                column_gap: Val::Px(5.),
+                border: UiRect::all(Val::Px(1.2)),
+                flex_shrink: 0.,
+                ..row()
+            },
+            BackgroundColor(bg),
+            BorderColor(border),
+            BorderRadius::all(Val::Px(4.)),
+        ))
+        .with_children(|c| {
+            label(c, art, text, 12.5, fg);
+            if matched {
+                c.spawn((
+                    Node {
+                        width: Val::Px(10.),
+                        height: Val::Px(10.),
+                        ..default()
+                    },
+                    ImageNode::new(art.puzzle_scifi.ico_check.clone()).with_color(SCIFI_EMERALD),
+                ));
+            }
         });
 }
 
@@ -2724,22 +3688,24 @@ pub(super) fn magic_square_ui(
     height: f32,
 ) {
     let portrait = width <= height;
-    let clock = g.clock_label();
+    let clock_mmss = g.clock_mmss();
+    let target = g.target_sum();
     commands
         .spawn((
             UiRoot,
             Node {
                 width: Val::Percent(100.),
                 height: Val::Percent(100.),
-                padding: UiRect::all(Val::Px(if portrait { 12. } else { 14. })),
+                padding: UiRect::all(Val::Px(if portrait { 12. } else { 13. })),
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(9.),
+                row_gap: Val::Px(8.),
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(WARM_PAPER),
+            BackgroundColor(SCIFI_BG_DEEP),
         ))
         .with_children(|root| {
+            spawn_scifi_backdrop(root, art, false);
             if portrait {
                 root.spawn(Node {
                     width: Val::Percent(100.),
@@ -2749,11 +3715,18 @@ pub(super) fn magic_square_ui(
                     ..row()
                 })
                 .with_children(|top| {
-                    toy_back_button(top, art, true);
-                    toy_title_pill(top, art, "幻方", 16.);
-                    toy_stat_pill(top, art, clock.clone(), 13., WARM_GREEN_TEXT, false);
+                    scifi_back_button(top, art, 90., 36.);
+                    scifi_title_console(
+                        top,
+                        art,
+                        "幻方",
+                        art.puzzle_scifi.emblem_magic.clone(),
+                        Val::Auto,
+                        36.,
+                        false,
+                    );
+                    scifi_clock_pill(top, art, clock_mmss.clone(), 88., 36., false);
                 });
-                toy_hint_strip(root, art, g.feedback(), 12.5);
                 let side = (width - 36.).min(height - 350.).max(150.);
                 root.spawn(Node {
                     width: Val::Percent(100.),
@@ -2765,52 +3738,108 @@ pub(super) fn magic_square_ui(
                 .with_children(|center| spawn_magic_square_board(center, g, art, side));
                 spawn_magic_square_controls(root, g, art, 46., 54., 48.);
             } else {
-                let side = (height - 76.).min(width * 0.42).max(160.);
+                let plaque_h = 50.;
+                let side = (height - 26. - plaque_h - 8.).min(width * 0.41).max(160.);
+                let right_h = side + plaque_h + 8.;
+                let top_h = (right_h * 0.095).clamp(36., 46.);
                 root.spawn(Node {
                     width: Val::Percent(100.),
                     flex_grow: 1.,
                     align_items: AlignItems::Center,
                     justify_content: JustifyContent::Center,
-                    column_gap: Val::Px(20.),
+                    column_gap: Val::Px(18.),
                     ..row()
                 })
                 .with_children(|main| {
                     main.spawn(Node {
                         flex_direction: FlexDirection::Column,
                         align_items: AlignItems::Center,
-                        row_gap: Val::Px(10.),
+                        row_gap: Val::Px(8.),
                         ..default()
                     })
                     .with_children(|left| {
                         spawn_magic_square_board(left, g, art, side);
-                        left.spawn(Node {
-                            width: Val::Px(side),
-                            ..default()
-                        })
-                        .with_children(|strip| {
-                            let mut strip_text = g.feedback().to_owned();
-                            if !g.won() {
-                                if let Some(sel) = g.selected() {
-                                    let r = sel / 3;
-                                    let c = sel % 3;
-                                    let row_sum: u32 = (0..3).map(|cc| u32::from(g.cell(r * 3 + cc))).sum();
-                                    let col_sum: u32 = (0..3).map(|rr| u32::from(g.cell(rr * 3 + c))).sum();
-                                    if row_sum > 0 || col_sum > 0 {
-                                        strip_text = format!("当前行和 {} · 当前列和 {}", row_sum, col_sum);
-                                    }
-                                }
+                        left.spawn((
+                            Node {
+                                width: Val::Px(side),
+                                height: Val::Px(plaque_h),
+                                padding: UiRect::horizontal(Val::Px(11.)),
+                                justify_content: JustifyContent::SpaceBetween,
+                                align_items: AlignItems::Center,
+                                column_gap: Val::Px(6.),
+                                ..row()
+                            },
+                            scifi_plaque_image(art),
+                        ))
+                        .with_children(|plaque| {
+                            if g.won()
+                                || g.feedback().contains("不正确")
+                                || g.feedback().contains("空格")
+                            {
+                                let msg_color = if g.won() {
+                                    SCIFI_EMERALD
+                                } else {
+                                    Color::srgb_u8(255, 118, 138)
+                                };
+                                plaque
+                                    .spawn(Node {
+                                        width: Val::Percent(100.),
+                                        justify_content: JustifyContent::Center,
+                                        ..default()
+                                    })
+                                    .with_children(|c| {
+                                        label(c, art, g.feedback(), 12., msg_color)
+                                    });
+                            } else {
+                                plaque
+                                    .spawn(Node {
+                                        column_gap: Val::Px(6.),
+                                        align_items: AlignItems::Center,
+                                        ..row()
+                                    })
+                                    .with_children(|sums| {
+                                        let (r, c) = g
+                                            .selected()
+                                            .map(|sel| (sel / 3, sel % 3))
+                                            .unwrap_or((0, 0));
+                                        let row_full = (0..3).all(|cc| g.cell(r * 3 + cc) > 0);
+                                        let col_full = (0..3).all(|rr| g.cell(rr * 3 + c) > 0);
+                                        let row_sum: u32 =
+                                            (0..3).map(|cc| u32::from(g.cell(r * 3 + cc))).sum();
+                                        let col_sum: u32 =
+                                            (0..3).map(|rr| u32::from(g.cell(rr * 3 + c))).sum();
+                                        spawn_magic_sum_chip(
+                                            sums,
+                                            art,
+                                            format!("行和 {row_sum}"),
+                                            row_full && row_sum == target,
+                                        );
+                                        spawn_magic_sum_chip(
+                                            sums,
+                                            art,
+                                            format!("列和 {col_sum}"),
+                                            col_full && col_sum == target,
+                                        );
+                                    });
+                                label(
+                                    plaque,
+                                    art,
+                                    "各行·列·对角线同和",
+                                    11.,
+                                    Color::srgb_u8(156, 210, 242),
+                                );
                             }
-                            toy_hint_strip(strip, art, strip_text, 12.5);
                         });
                     });
+
                     main.spawn(Node {
                         flex_grow: 1.,
                         flex_basis: Val::Px(0.),
                         min_width: Val::Px(0.),
-                        height: Val::Px((height - 28.).min(340.).max(side)),
+                        height: Val::Px(right_h),
                         flex_direction: FlexDirection::Column,
                         justify_content: JustifyContent::SpaceBetween,
-                        row_gap: Val::Px(8.),
+                        row_gap: Val::Px(9.),
                         ..default()
                     })
                     .with_children(|right| {
@@ -2819,19 +3848,51 @@ pub(super) fn magic_square_ui(
                                 width: Val::Percent(100.),
                                 justify_content: JustifyContent::SpaceBetween,
                                 align_items: AlignItems::Center,
-                                column_gap: Val::Px(8.),
+                                column_gap: Val::Px(7.),
                                 ..row()
                             })
                             .with_children(|top| {
-                                toy_back_button(top, art, false);
-                                toy_title_pill(top, art, "幻方", 16.);
-                                toy_stat_pill(top, art, clock.clone(), 13., WARM_GREEN_TEXT, false);
+                                scifi_back_button(top, art, 98., top_h);
+                                scifi_title_console(
+                                    top,
+                                    art,
+                                    "幻方",
+                                    art.puzzle_scifi.emblem_magic.clone(),
+                                    Val::Auto,
+                                    top_h,
+                                    true,
+                                );
+                                scifi_clock_pill(top, art, clock_mmss.clone(), 92., top_h, false);
                             });
-                        let avail = (height - 28.).max(260.);
-                        let key_h = ((avail - 165.) / 3.2).clamp(40., 54.);
-                        let tool_h = (key_h - 6.).clamp(36., 46.);
-                        let action_h = (key_h - 4.).clamp(38., 48.);
-                        spawn_magic_square_controls(right, g, art, tool_h, key_h, action_h);
+
+                        let dock_h = (right_h - top_h - 9.).max(200.);
+                        let inner_h = (dock_h - 32. - 32.).max(160.);
+                        let tool_h = (inner_h * 0.21).clamp(42., 74.);
+                        let action_h = (inner_h * 0.22).clamp(46., 78.);
+                        let key_h = ((inner_h - tool_h - action_h) * 0.50).clamp(52., 104.);
+
+                        right
+                            .spawn((
+                                Node {
+                                    width: Val::Percent(100.),
+                                    flex_grow: 1.,
+                                    padding: UiRect {
+                                        left: Val::Px(16.),
+                                        right: Val::Px(16.),
+                                        top: Val::Px(15.),
+                                        bottom: Val::Px(16.),
+                                    },
+                                    flex_direction: FlexDirection::Column,
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    row_gap: Val::Px(7.),
+                                    ..default()
+                                },
+                                scifi_console_image(art.puzzle_scifi.console_emerald.clone()),
+                            ))
+                            .with_children(|dock| {
+                                spawn_console_tag(dock, art, "CONTROL // HUD");
+                                spawn_magic_square_controls(dock, g, art, tool_h, key_h, action_h);
+                            });
                     });
                 });
             }
@@ -2839,7 +3900,7 @@ pub(super) fn magic_square_ui(
 }
 
 // ============================================================================
-// 7. TWENTY-FOUR (Warm Storybook Poker Tabletop)
+// 7. TWENTY-FOUR (Sci-Fi Holographic Data-Card Arena)
 // ============================================================================
 fn spawn_poker_card(
     parent: &mut ChildSpawnerCommands,
@@ -2851,64 +3912,123 @@ fn spawn_poker_card(
     card_w: f32,
     card_h: f32,
 ) {
-    let suit_sym = match suit % 4 {
-        0 => "♠",
-        1 => "♥",
-        2 => "♣",
-        _ => "♦",
-    };
-    let is_red = matches!(suit % 4, 1 | 3);
+    let suit_idx = (suit % 4) as usize;
+    let is_red = matches!(suit_idx, 1 | 3);
     let ink = if used {
         if is_red {
-            Color::srgb_u8(194, 134, 126)
+            Color::srgb_u8(255, 118, 146)
         } else {
-            Color::srgb_u8(134, 118, 102)
+            Color::srgb_u8(112, 206, 232)
         }
     } else if is_red {
-        Color::srgb_u8(201, 69, 59)
+        Color::srgb_u8(224, 34, 72)
     } else {
-        Color::srgb_u8(46, 36, 28)
+        Color::srgb_u8(12, 32, 68)
     };
-    let (bg, border, bottom_b) = if used {
-        (Color::srgb_u8(239, 228, 210), Color::srgb_u8(199, 174, 139), 2.5)
-    } else {
-        (Color::srgb_u8(255, 253, 249), Color::srgb_u8(212, 181, 141), 5.5)
-    };
-    let corner_fs = (card_h * 0.115).clamp(11., 16.);
-    let center_fs = (card_h * 0.34).clamp(28., 44.);
+    let wm_color = ink.with_alpha(if used { 0.10 } else { 0.11 });
+    let corner_fs = (card_h * 0.115).clamp(13., 24.);
+    let center_fs = (card_h * 0.36).clamp(36., 72.);
+    let pip_sz = (card_h * 0.105).clamp(12., 21.);
+    let wm_sz = (card_w * 0.58).clamp(52., 96.);
+    let suit_handle = art.puzzle_scifi.suits[suit_idx].clone();
 
-    parent
-        .spawn((
+    let mut wrapper = parent.spawn(Node {
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        margin: UiRect::top(Val::Px(if used { 8. } else { 0. })),
+        ..default()
+    });
+    if !used {
+        wrapper.insert(SciFiCardFloat {
+            phase: idx as f32 * 0.9,
+        });
+    }
+    wrapper.with_children(|slot| {
+        slot.spawn((
             Button,
             Action::TwentyFourCard(idx),
-            ButtonTone(bg),
+            SciFiKeyTint,
             Node {
                 width: Val::Px(card_w),
                 height: Val::Px(card_h),
-                padding: UiRect::axes(Val::Px(9.), Val::Px(7.)),
+                padding: UiRect {
+                    left: Val::Px(13.),
+                    right: Val::Px(13.),
+                    top: Val::Px(10.),
+                    bottom: Val::Px(13.),
+                },
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::SpaceBetween,
-                border: UiRect {
-                    left: Val::Px(2.),
-                    right: Val::Px(2.),
-                    top: Val::Px(2.),
-                    bottom: Val::Px(bottom_b),
-                },
                 ..default()
             },
-            BackgroundColor(bg),
-            BorderColor(border),
-            BorderRadius::all(Val::Px(15.)),
+            BackgroundColor(Color::NONE),
+            scifi_card_image(art, is_red, used),
         ))
         .with_children(|card| {
-            card.spawn(Node {
-                width: Val::Percent(100.),
-                justify_content: JustifyContent::FlexStart,
-                ..row()
-            })
-            .with_children(|top| {
-                label(top, art, format!("{value} {suit_sym}"), corner_fs, ink);
+            // Centered suit watermark
+            card.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.),
+                    right: Val::Px(0.),
+                    top: Val::Px(0.),
+                    bottom: Val::Px(0.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ))
+            .with_children(|wm| {
+                wm.spawn((
+                    Node {
+                        width: Val::Px(wm_sz),
+                        height: Val::Px(wm_sz),
+                        ..default()
+                    },
+                    ImageNode::new(suit_handle.clone()).with_color(wm_color),
+                ));
             });
+
+            if used {
+                card.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(11.),
+                        top: Val::Px(11.),
+                        padding: UiRect::axes(Val::Px(6.), Val::Px(1.5)),
+                        border: UiRect::all(Val::Px(1.)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba_u8(8, 68, 52, 240)),
+                    BorderColor(SCIFI_EMERALD),
+                    BorderRadius::all(Val::Px(3.)),
+                ))
+                .with_children(|badge| {
+                    label(badge, art, "已用", 9.5, Color::srgb_u8(156, 255, 224));
+                });
+            }
+
+            // Top-left corner pip
+            card.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                align_self: AlignSelf::FlexStart,
+                row_gap: Val::Px(1.),
+                ..default()
+            })
+            .with_children(|tl| {
+                label(tl, art, value.to_string(), corner_fs, ink);
+                tl.spawn((
+                    Node {
+                        width: Val::Px(pip_sz),
+                        height: Val::Px(pip_sz),
+                        ..default()
+                    },
+                    ImageNode::new(suit_handle.clone()).with_color(ink),
+                ));
+            });
+
+            // Center numeral
             card.spawn(Node {
                 width: Val::Percent(100.),
                 flex_grow: 1.,
@@ -2919,15 +4039,47 @@ fn spawn_poker_card(
             .with_children(|mid| {
                 label(mid, art, value.to_string(), center_fs, ink);
             });
+
+            // Bottom-right corner pip
             card.spawn(Node {
-                width: Val::Percent(100.),
-                justify_content: JustifyContent::FlexEnd,
-                ..row()
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                align_self: AlignSelf::FlexEnd,
+                row_gap: Val::Px(1.),
+                ..default()
             })
-            .with_children(|bot| {
-                label(bot, art, format!("{suit_sym} {value}"), corner_fs, ink);
+            .with_children(|br| {
+                br.spawn((
+                    Node {
+                        width: Val::Px(pip_sz),
+                        height: Val::Px(pip_sz),
+                        ..default()
+                    },
+                    ImageNode::new(suit_handle).with_color(ink),
+                ));
+                label(br, art, value.to_string(), corner_fs, ink);
             });
         });
+
+        // Dotted laser data-feed tick under used cards pointing to the formula console
+        if used {
+            slot.spawn((
+                SciFiPulse {
+                    base: 0.45,
+                    amp: 0.45,
+                    speed: 5.0,
+                    phase: idx as f32,
+                },
+                Node {
+                    width: Val::Px(2.),
+                    height: Val::Px(12.),
+                    margin: UiRect::top(Val::Px(2.)),
+                    ..default()
+                },
+                BackgroundColor(SCIFI_EMERALD),
+            ));
+        }
+    });
 }
 
 fn spawn_twenty_four_tab(
@@ -2937,41 +4089,143 @@ fn spawn_twenty_four_tab(
     active: bool,
     solved: bool,
 ) {
-    let text = if solved {
-        format!("第 {} 题 ✓", idx + 1)
-    } else {
-        format!("第 {} 题", idx + 1)
-    };
-    let (bg, border, fg) = if active {
-        (WARM_ORANGE, WARM_ORANGE_DARK, Color::WHITE)
+    let text = format!("第 {} 题", idx + 1);
+    let tone = if active {
+        Some(SciFiTone::Amber)
     } else if solved {
-        (
-            Color::srgb_u8(227, 243, 231),
-            Color::srgb_u8(130, 193, 151),
-            Color::srgb_u8(45, 122, 77),
-        )
+        Some(SciFiTone::Emerald)
     } else {
-        (Color::NONE, Color::NONE, WARM_MUTED)
+        None
     };
+    let fg = tone
+        .map(SciFiTone::text_color)
+        .unwrap_or(Color::srgb_u8(132, 182, 222));
+    let mut cmd = parent.spawn((
+        Button,
+        Action::TwentyFourSelectPuzzle(idx),
+        Node {
+            flex_grow: 1.,
+            flex_basis: Val::Px(0.),
+            height: Val::Px(32.),
+            padding: UiRect {
+                left: Val::Px(8.),
+                right: Val::Px(8.),
+                top: Val::Px(0.),
+                bottom: Val::Px(if tone.is_some() { 2. } else { 0. }),
+            },
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            column_gap: Val::Px(4.),
+            ..row()
+        },
+        BackgroundColor(Color::NONE),
+    ));
+    if let Some(t) = tone {
+        cmd.insert((SciFiKeyTint, scifi_key_image(art, t)));
+    }
+    cmd.with_children(|btn| {
+        label(btn, art, text, 12.5, fg);
+        if solved {
+            btn.spawn((
+                Node {
+                    width: Val::Px(11.),
+                    height: Val::Px(11.),
+                    ..default()
+                },
+                ImageNode::new(art.puzzle_scifi.ico_check.clone()),
+            ));
+        }
+    });
+}
+
+fn spawn_tf_op_key(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    sym: &str,
+    action: Action,
+    tone: SciFiTone,
+    width: f32,
+    height: f32,
+) {
     parent
         .spawn((
             Button,
-            Action::TwentyFourSelectPuzzle(idx),
-            ButtonTone(bg),
+            action,
+            SciFiKeyTint,
             Node {
-                height: Val::Px(30.),
-                padding: UiRect::horizontal(Val::Px(12.)),
+                width: Val::Px(width),
+                height: Val::Px(height),
+                padding: UiRect::bottom(Val::Px(3.)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                border: UiRect::all(Val::Px(if active || solved { 1.5 } else { 0. })),
                 ..default()
             },
-            BackgroundColor(bg),
-            BorderColor(border),
-            BorderRadius::all(Val::Px(9.)),
+            BackgroundColor(Color::NONE),
+            scifi_key_image(art, tone),
         ))
-        .with_children(|btn| {
-            label(btn, art, text, 13., fg);
+        .with_children(|k| {
+            label(k, art, sym, (height * 0.42).clamp(20., 28.), tone.text_color());
+        });
+}
+
+fn spawn_tf_action_key(
+    parent: &mut ChildSpawnerCommands,
+    art: &Art,
+    lbl: String,
+    icon: Handle<Image>,
+    action: Action,
+    tone: SciFiTone,
+    width: Val,
+    height: f32,
+    icon_after: bool,
+) {
+    parent
+        .spawn((
+            Button,
+            action,
+            SciFiKeyTint,
+            Node {
+                width,
+                flex_grow: if width == Val::Auto { 1. } else { 0. },
+                height: Val::Px(height),
+                padding: UiRect {
+                    left: Val::Px(8.),
+                    right: Val::Px(8.),
+                    top: Val::Px(0.),
+                    bottom: Val::Px(3.),
+                },
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                column_gap: Val::Px(5.),
+                ..row()
+            },
+            BackgroundColor(Color::NONE),
+            scifi_key_image(art, tone),
+        ))
+        .with_children(|b| {
+            if !icon_after {
+                let ico_sz = (height * 0.32).clamp(15., 20.);
+                b.spawn((
+                    Node {
+                        width: Val::Px(ico_sz),
+                        height: Val::Px(ico_sz),
+                        ..default()
+                    },
+                    ImageNode::new(icon.clone()),
+                ));
+            }
+            label(b, art, lbl, (height * 0.28).clamp(13., 17.), tone.text_color());
+            if icon_after {
+                let ico_sz = (height * 0.30).clamp(14., 19.);
+                b.spawn((
+                    Node {
+                        width: Val::Px(ico_sz),
+                        height: Val::Px(ico_sz),
+                        ..default()
+                    },
+                    ImageNode::new(icon),
+                ));
+            }
         });
 }
 
@@ -2987,39 +4241,47 @@ pub(super) fn twenty_four_ui(
     let eval = p.eval();
     let (res_bg, res_border, res_fg, res_text) = if g.feedback_priority {
         (
-            Color::srgb_u8(255, 241, 222),
-            WARM_ORANGE,
-            WARM_ACCENT_TEXT,
+            Color::srgba_u8(64, 34, 12, 240),
+            SCIFI_AMBER,
+            Color::srgb_u8(255, 226, 132),
             g.feedback.clone(),
         )
     } else if p.solved {
         (
-            Color::srgb_u8(227, 243, 231),
-            Color::srgb_u8(130, 193, 151),
-            Color::srgb_u8(45, 122, 77),
+            Color::srgba_u8(8, 56, 44, 242),
+            SCIFI_EMERALD,
+            Color::srgb_u8(132, 255, 212),
             "= 24 ✓".to_owned(),
         )
     } else if let Some(val) = eval {
         (
-            Color::srgb_u8(250, 238, 218),
-            Color::srgb_u8(214, 184, 140),
-            WARM_INK,
-            format!("= {}", val.format_value()),
+            Color::srgba_u8(64, 34, 12, 242),
+            SCIFI_AMBER,
+            Color::srgb_u8(255, 226, 132),
+            format!("当前 = {}", val.format_value()),
+        )
+    } else if !p.tokens.is_empty() {
+        (
+            Color::srgba_u8(18, 42, 74, 235),
+            SCIFI_CYAN,
+            Color::srgb_u8(148, 236, 255),
+            "待补全".to_owned(),
         )
     } else {
         (
-            Color::srgb_u8(250, 244, 234),
-            Color::srgb_u8(223, 203, 176),
-            WARM_MUTED,
-            g.feedback.clone(),
+            Color::srgba_u8(12, 34, 62, 235),
+            SCIFI_CYAN.with_alpha(0.75),
+            Color::srgb_u8(148, 236, 255),
+            "拼出 24".to_owned(),
         )
     };
 
-    let card_h = (height - 196.).clamp(104., 152.);
-    let card_w = (card_h * 0.74).clamp(78., 112.);
-    let card_gap = ((width - 120. - card_w * 4.) / 3.).clamp(12., 28.);
-    let btn_h = (height * 0.12).clamp(40., 48.);
-    let op_w = ((width - 420.) / 6.8).clamp(42., 56.);
+    let card_h = (height - 216.).clamp(112., 224.);
+    let card_w = (card_h * 0.78).clamp(86., 174.);
+    let card_gap = ((width - 140. - card_w * 4.) / 3.).clamp(16., 38.);
+    let btn_h = (height * 0.13).clamp(42., 62.);
+    let op_w = ((width - 420.) / 7.2).clamp(44., 76.);
+    let act_sm_w = ((width - 120. - op_w * 6. - 60.) * 0.215).clamp(72., 112.);
     let next_label = if g.all_solved() {
         "再来 3 题".to_owned()
     } else {
@@ -3032,17 +4294,243 @@ pub(super) fn twenty_four_ui(
             Node {
                 width: Val::Percent(100.),
                 height: Val::Percent(100.),
-                padding: UiRect::axes(Val::Px(16.), Val::Px(12.)),
+                padding: UiRect::axes(Val::Px(13.), Val::Px(11.)),
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::SpaceBetween,
-                row_gap: Val::Px(10.),
+                row_gap: Val::Px(8.),
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(WARM_PAPER),
+            BackgroundColor(SCIFI_BG_DEEP),
         ))
         .with_children(|root| {
-            // Top bar
+            spawn_scifi_backdrop(root, art, true);
+
+            // Top HUD Bar
+            root.spawn(Node {
+                width: Val::Percent(100.),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(7.),
+                ..row()
+            })
+            .with_children(|top| {
+                scifi_back_button(top, art, 92., 38.);
+                scifi_title_console(
+                    top,
+                    art,
+                    "24点挑战",
+                    art.puzzle_scifi.emblem_cards.clone(),
+                    Val::Px(118.),
+                    38.,
+                    false,
+                );
+                top.spawn((
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: Val::Px(0.),
+                        height: Val::Px(38.),
+                        padding: UiRect::all(Val::Px(2.5)),
+                        column_gap: Val::Px(3.),
+                        align_items: AlignItems::Center,
+                        ..row()
+                    },
+                    scifi_track_image(art),
+                ))
+                .with_children(|tabs| {
+                    for idx in 0..3 {
+                        spawn_twenty_four_tab(
+                            tabs,
+                            art,
+                            idx,
+                            g.active_idx == idx,
+                            g.puzzles[idx].solved,
+                        );
+                    }
+                });
+                scifi_clock_pill(top, art, clock, 86., 38., false);
+                top.spawn((
+                    Button,
+                    Action::TwentyFourNewRound,
+                    SciFiKeyTint,
+                    Node {
+                        width: Val::Px(96.),
+                        height: Val::Px(38.),
+                        padding: UiRect {
+                            left: Val::Px(8.),
+                            right: Val::Px(8.),
+                            top: Val::Px(0.),
+                            bottom: Val::Px(3.),
+                        },
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        column_gap: Val::Px(4.),
+                        flex_shrink: 0.,
+                        ..row()
+                    },
+                    BackgroundColor(Color::NONE),
+                    scifi_key_image(art, SciFiTone::Amber),
+                ))
+                .with_children(|b| {
+                    b.spawn((
+                        Node {
+                            width: Val::Px(14.),
+                            height: Val::Px(14.),
+                            ..default()
+                        },
+                        ImageNode::new(art.puzzle_scifi.ico_refresh.clone()),
+                    ));
+                    label(b, art, "换 3 题", 13., Color::WHITE);
+                });
+            });
+
+            // Holographic Tactical Card Viewport
+            root.spawn((
+                Node {
+                    width: Val::Percent(100.),
+                    flex_grow: 1.,
+                    padding: UiRect {
+                        left: Val::Px(18.),
+                        right: Val::Px(18.),
+                        top: Val::Px(14.),
+                        bottom: Val::Px(14.),
+                    },
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    row_gap: Val::Px(8.),
+                    ..default()
+                },
+                scifi_console_image(art.puzzle_scifi.console_arena.clone()),
+            ))
+            .with_children(|arena| {
+                spawn_console_tag(arena, art, "ARENA // TARGET 24");
+
+                // 4 Floating Chamfered Holographic Data-Cards
+                arena
+                    .spawn(Node {
+                        width: Val::Percent(100.),
+                        flex_grow: 1.,
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(card_gap),
+                        ..row()
+                    })
+                    .with_children(|cards| {
+                        for idx in 0..4 {
+                            spawn_poker_card(
+                                cards,
+                                art,
+                                idx,
+                                p.cards[idx],
+                                p.suits[idx],
+                                p.is_card_used(idx),
+                                card_w,
+                                card_h,
+                            );
+                        }
+                    });
+
+                // Formula Processor Console
+                arena
+                    .spawn((
+                        Node {
+                            width: Val::Percent(100.),
+                            height: Val::Px(56.),
+                            padding: UiRect::horizontal(Val::Px(16.)),
+                            justify_content: JustifyContent::SpaceBetween,
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(10.),
+                            ..row()
+                        },
+                        scifi_plaque_image(art),
+                    ))
+                    .with_children(|expr| {
+                        expr.spawn(Node {
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(8.),
+                            ..row()
+                        })
+                        .with_children(|left| {
+                            let expr_fs = if p.tokens.is_empty() { 15. } else { 22. };
+                            let expr_color = if p.tokens.is_empty() {
+                                Color::srgb_u8(148, 204, 236)
+                            } else {
+                                Color::srgb_u8(238, 248, 255)
+                            };
+                            label(left, art, p.expr_text(), expr_fs, expr_color);
+                            if !p.solved && !p.tokens.is_empty() && p.used_cards_count() < 4 {
+                                left.spawn((
+                                    SciFiPulse {
+                                        base: 0.72,
+                                        amp: 0.28,
+                                        speed: 4.5,
+                                        phase: 0.,
+                                    },
+                                    Node {
+                                        width: Val::Px(34.),
+                                        height: Val::Px(28.),
+                                        align_items: AlignItems::Center,
+                                        justify_content: JustifyContent::Center,
+                                        border: UiRect::all(Val::Px(1.5)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(Color::srgba_u8(68, 38, 12, 230)),
+                                    BorderColor(SCIFI_AMBER),
+                                    BorderRadius::all(Val::Px(3.)),
+                                ))
+                                .with_children(|slot| {
+                                    label(slot, art, "?", 15.5, Color::srgb_u8(255, 226, 132));
+                                });
+                            }
+                        });
+
+                        expr.spawn(Node {
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(8.),
+                            ..row()
+                        })
+                        .with_children(|right| {
+                            right
+                                .spawn((
+                                    Node {
+                                        height: Val::Px(34.),
+                                        padding: UiRect::horizontal(Val::Px(12.)),
+                                        align_items: AlignItems::Center,
+                                        justify_content: JustifyContent::Center,
+                                        border: UiRect::all(Val::Px(1.2)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(Color::srgba_u8(12, 34, 62, 238)),
+                                    BorderColor(SCIFI_CYAN.with_alpha(0.85)),
+                                    BorderRadius::all(Val::Px(4.)),
+                                ))
+                                .with_children(|t| {
+                                    label(t, art, "目标 24", 13., Color::srgb_u8(132, 238, 255));
+                                });
+
+                            right
+                                .spawn((
+                                    Node {
+                                        height: Val::Px(36.),
+                                        padding: UiRect::horizontal(Val::Px(14.)),
+                                        align_items: AlignItems::Center,
+                                        justify_content: JustifyContent::Center,
+                                        border: UiRect::all(Val::Px(1.5)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(res_bg),
+                                    BorderColor(res_border),
+                                    BorderRadius::all(Val::Px(4.)),
+                                ))
+                                .with_children(|res| {
+                                    label(res, art, res_text, 14.5, res_fg);
+                                });
+                        });
+                    });
+            });
+
+            // Bottom Tactical Operator & Action Bar
             root.spawn(Node {
                 width: Val::Percent(100.),
                 justify_content: JustifyContent::SpaceBetween,
@@ -3050,226 +4538,93 @@ pub(super) fn twenty_four_ui(
                 column_gap: Val::Px(8.),
                 ..row()
             })
-            .with_children(|top| {
-                top.spawn(Node {
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(8.),
-                    ..row()
-                })
-                .with_children(|left| {
-                    toy_back_button(left, art, false);
-                    toy_title_pill(left, art, "24点挑战", 15.);
-                    left.spawn((
-                        Node {
-                            padding: UiRect::all(Val::Px(3.)),
-                            column_gap: Val::Px(4.),
-                            border: UiRect::all(Val::Px(2.)),
-                            ..row()
-                        },
-                        BackgroundColor(WARM_SEG_BG),
-                        BorderColor(WARM_SEG_BORDER),
-                        BorderRadius::all(Val::Px(13.)),
-                    ))
-                    .with_children(|tabs| {
-                        for idx in 0..3 {
-                            spawn_twenty_four_tab(
-                                tabs,
-                                art,
-                                idx,
-                                g.active_idx == idx,
-                                g.puzzles[idx].solved,
-                            );
-                        }
-                    });
-                });
-                top.spawn(Node {
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(8.),
-                    ..row()
-                })
-                .with_children(|right| {
-                    toy_stat_pill(right, art, clock, 13., WARM_GREEN_TEXT, false);
-                    toy_button(
-                        right,
-                        art,
-                        "换 3 题",
-                        Some(Action::TwentyFourNewRound),
-                        Val::Px(82.),
-                        34.,
-                        13.5,
-                        ToyTone::Primary,
-                    );
-                });
-            });
-
-            // Oak tabletop mat
-            root.spawn((
-                Node {
-                    width: Val::Percent(100.),
-                    flex_grow: 1.,
-                    padding: UiRect::axes(Val::Px(18.), Val::Px(12.)),
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Center,
-                    row_gap: Val::Px(10.),
-                    border: toy_tray_border(),
-                    ..default()
-                },
-                BackgroundColor(WARM_TRAY_BG),
-                BorderColor(WARM_TRAY_BORDER),
-                BorderRadius::all(Val::Px(22.)),
-            ))
-            .with_children(|mat| {
-                mat.spawn(Node {
-                    width: Val::Percent(100.),
-                    flex_grow: 1.,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(card_gap),
-                    ..row()
-                })
-                .with_children(|cards| {
-                    for idx in 0..4 {
-                        spawn_poker_card(
-                            cards,
-                            art,
-                            idx,
-                            p.cards[idx],
-                            p.suits[idx],
-                            p.is_card_used(idx),
-                            card_w,
-                            card_h,
-                        );
-                    }
-                });
-
-                mat.spawn((
-                    Node {
-                        width: Val::Percent(100.),
-                        height: Val::Px(46.),
-                        padding: UiRect::horizontal(Val::Px(14.)),
-                        justify_content: JustifyContent::SpaceBetween,
-                        align_items: AlignItems::Center,
-                        column_gap: Val::Px(10.),
-                        border: UiRect::all(Val::Px(2.)),
-                        ..row()
-                    },
-                    BackgroundColor(WARM_CARD),
-                    BorderColor(Color::srgb_u8(201, 173, 134)),
-                    BorderRadius::all(Val::Px(14.)),
-                ))
-                .with_children(|expr| {
-                    let expr_fs = if p.tokens.is_empty() { 13.5 } else { 20. };
-                    let expr_color = if p.tokens.is_empty() { WARM_MUTED } else { WARM_INK };
-                    label(expr, art, p.expr_text(), expr_fs, expr_color);
-                    expr.spawn((
-                        Node {
-                            padding: UiRect::axes(Val::Px(12.), Val::Px(5.)),
-                            border: UiRect::all(Val::Px(1.5)),
-                            ..default()
-                        },
-                        BackgroundColor(res_bg),
-                        BorderColor(res_border),
-                        BorderRadius::all(Val::Px(10.)),
-                    ))
-                    .with_children(|res| {
-                        label(res, art, res_text, 14., res_fg);
-                    });
-                });
-            });
-
-            // Bottom controls bar
-            root.spawn(Node {
-                width: Val::Percent(100.),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(10.),
-                ..row()
-            })
             .with_children(|bar| {
                 bar.spawn(Node {
-                    column_gap: Val::Px(7.),
+                    column_gap: Val::Px(6.5),
                     ..row()
                 })
                 .with_children(|ops| {
                     for op in [OpKind::Add, OpKind::Sub, OpKind::Mul, OpKind::Div] {
-                        toy_button(
+                        spawn_tf_op_key(
                             ops,
                             art,
                             op.symbol(),
-                            Some(Action::TwentyFourOp(op)),
-                            Val::Px(op_w),
+                            Action::TwentyFourOp(op),
+                            SciFiTone::Titanium,
+                            op_w,
                             btn_h,
-                            22.,
-                            ToyTone::Cream,
                         );
                     }
-                    toy_button(
+                    spawn_tf_op_key(
                         ops,
                         art,
                         "(",
-                        Some(Action::TwentyFourParen(true)),
-                        Val::Px(op_w),
+                        Action::TwentyFourParen(true),
+                        SciFiTone::Indigo,
+                        op_w,
                         btn_h,
-                        20.,
-                        ToyTone::Cream,
                     );
-                    toy_button(
+                    spawn_tf_op_key(
                         ops,
                         art,
                         ")",
-                        Some(Action::TwentyFourParen(false)),
-                        Val::Px(op_w),
+                        Action::TwentyFourParen(false),
+                        SciFiTone::Indigo,
+                        op_w,
                         btn_h,
-                        20.,
-                        ToyTone::Cream,
                     );
                 });
 
                 bar.spawn(Node {
-                    column_gap: Val::Px(7.),
+                    flex_grow: 1.,
+                    justify_content: JustifyContent::FlexEnd,
+                    column_gap: Val::Px(6.5),
                     ..row()
                 })
                 .with_children(|tools| {
-                    toy_button(
+                    spawn_tf_action_key(
                         tools,
                         art,
-                        "退格",
-                        Some(Action::TwentyFourBackspace),
-                        Val::Px(64.),
+                        "退格".to_owned(),
+                        art.puzzle_scifi.ico_backspace.clone(),
+                        Action::TwentyFourBackspace,
+                        SciFiTone::Titanium,
+                        Val::Px(act_sm_w),
                         btn_h,
-                        14.,
-                        ToyTone::Cream,
+                        false,
                     );
-                    toy_button(
+                    spawn_tf_action_key(
                         tools,
                         art,
-                        "提示",
-                        Some(Action::TwentyFourHint),
-                        Val::Px(64.),
+                        "提示".to_owned(),
+                        art.puzzle_scifi.ico_bulb.clone(),
+                        Action::TwentyFourHint,
+                        SciFiTone::Titanium,
+                        Val::Px(act_sm_w),
                         btn_h,
-                        14.,
-                        ToyTone::Cream,
+                        false,
                     );
-                    toy_button(
+                    spawn_tf_action_key(
                         tools,
                         art,
-                        "清空",
-                        Some(Action::TwentyFourClear),
-                        Val::Px(64.),
+                        "清空".to_owned(),
+                        art.puzzle_scifi.ico_clear.clone(),
+                        Action::TwentyFourClear,
+                        SciFiTone::Crimson,
+                        Val::Px(act_sm_w),
                         btn_h,
-                        14.,
-                        ToyTone::Danger,
+                        false,
                     );
-                    toy_button(
+                    spawn_tf_action_key(
                         tools,
                         art,
                         next_label,
-                        Some(Action::TwentyFourNext),
-                        Val::Px(116.),
+                        art.puzzle_scifi.ico_arrow_right.clone(),
+                        Action::TwentyFourNext,
+                        SciFiTone::Emerald,
+                        Val::Auto,
                         btn_h,
-                        14.,
-                        ToyTone::Active,
+                        true,
                     );
                 });
             });

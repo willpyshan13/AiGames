@@ -471,6 +471,94 @@ impl Puzzle {
         self.selected = None;
         self.message = "指令已清空；桥梁保留。".into();
     }
+    pub fn backspace(&mut self) {
+        self.reset_run();
+        if let Some(i) = self.selected.take().filter(|&i| i < self.plan.cards.len()) {
+            self.plan.cards.remove(i);
+            self.message = "已删除选中的指令卡。".into();
+        } else if self.plan.cards.pop().is_some() {
+            self.message = "已退格删除最后一张指令卡。".into();
+        } else {
+            self.message = "还没有可退格的指令。".into();
+        }
+    }
+    /// Direct tap-to-build/remove wood bridge without requiring a mode switch.
+    pub fn toggle_gap(&mut self, node: usize) -> bool {
+        if !self.level.active(node) || !self.level.cells[node].gap {
+            return false;
+        }
+        if self.plan.bridges.contains_key(&node) {
+            self.reset_run();
+            self.undo.push(self.plan.bridges.clone());
+            self.plan.bridges.remove(&node);
+            self.message = "已收回一块木桥，材料已退回。".into();
+            true
+        } else {
+            let prev_erase = self.erase;
+            self.erase = false;
+            self.material = Bridge::Wood;
+            let ok = self.place(node);
+            self.erase = prev_erase;
+            ok
+        }
+    }
+    /// Non-mutating dry-run of queued robot cards to render the golden trajectory preview.
+    pub fn preview_path(&self) -> Vec<usize> {
+        if self.kind != Kind::Robot || self.plan.cards.is_empty() {
+            return vec![];
+        }
+        let mut at = self.level.start;
+        let mut facing = self.level.start_facing;
+        let mut gate_open = false;
+        let mut out = vec![at];
+        for card in &self.plan.cards {
+            for _ in 0..card.repeats {
+                match card.op {
+                    Op::Left => facing = (facing + 3) % 4,
+                    Op::Right => facing = (facing + 1) % 4,
+                    Op::Wait => {}
+                    Op::Forward => {
+                        let [dx, dy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][facing];
+                        let [x, y] = self.level.cells[at].grid;
+                        let Some(next) = self
+                            .level
+                            .cells
+                            .iter()
+                            .enumerate()
+                            .find(|(i, c)| {
+                                self.level.active(*i) && c.grid == [x + dx, y + dy]
+                            })
+                            .map(|(i, _)| i)
+                        else {
+                            return out;
+                        };
+                        if !self
+                            .level
+                            .edges
+                            .iter()
+                            .any(|&(a, b)| (a == at && b == next) || (a == next && b == at))
+                        {
+                            return out;
+                        }
+                        if self.level.cells[next].gap && !self.plan.bridges.contains_key(&next) {
+                            out.push(next);
+                            return out;
+                        }
+                        if self.level.gate == Some(next) && !gate_open {
+                            out.push(next);
+                            return out;
+                        }
+                        at = next;
+                        out.push(at);
+                        if self.level.pad == Some(at) {
+                            gate_open = true;
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
     pub fn path(&self) -> Option<VecDeque<usize>> {
         let mut queue = VecDeque::from([self.robot]);
         let mut prev = BTreeMap::from([(self.robot, self.robot)]);

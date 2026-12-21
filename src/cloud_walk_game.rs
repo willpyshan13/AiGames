@@ -1,7 +1,7 @@
 //! Six authored island graphs expanded into one orthogonal, walkable grid.
 use crate::puzzle_game::Bridge;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::OnceLock;
 
 pub const COUNT: usize = 6;
@@ -153,6 +153,9 @@ pub struct CloudWalk {
     pub won: bool,
     pub face_left: bool,
     pub message: String,
+    pub auto_queue: VecDeque<usize>,
+    pub auto_clock: f32,
+    pub blocked_notice: Option<(usize, bool)>,
     undo: Vec<Plan>,
 }
 impl Default for CloudWalk {
@@ -178,7 +181,10 @@ impl CloudWalk {
             gem_taken: false,
             won: false,
             face_left: false,
-            message: "选建材，点蓝色缺口搭桥；搭好后亲自过桥。".into(),
+            message: "点发光缺口直接搭桥 · 风口用石桥 · 搭好后一键出发自动过桥".into(),
+            auto_queue: VecDeque::new(),
+            auto_clock: 0.,
+            blocked_notice: None,
             undo: vec![],
         }
     }
@@ -210,7 +216,10 @@ impl CloudWalk {
         self.won = false;
         self.face_left = false;
         self.erase = false;
-        self.message = "已回到起点，桥梁保留，可以继续调整。".into();
+        self.auto_queue.clear();
+        self.auto_clock = 0.;
+        self.blocked_notice = None;
+        self.message = "点发光缺口直接搭桥 · 风口用石桥 · 搭好后一键出发自动过桥".into();
     }
     pub fn enter(&mut self) {
         self.walking = true;
@@ -219,7 +228,165 @@ impl CloudWalk {
         self.won = false;
         self.erase = false;
         self.face_left = false;
+        self.auto_queue.clear();
+        self.auto_clock = 0.;
+        self.blocked_notice = None;
         self.message = "点四个方向键移动，也可以用WASD或键盘方向键。".into();
+    }
+    fn bfs_passable(&self, from: usize, to: usize) -> Option<Vec<usize>> {
+        let mut q = VecDeque::from([from]);
+        let mut prev = BTreeMap::from([(from, from)]);
+        while let Some(at) = q.pop_front() {
+            if at == to {
+                let mut path = vec![];
+                let mut n = at;
+                while n != from {
+                    path.push(n);
+                    n = prev[&n];
+                }
+                path.reverse();
+                return Some(path);
+            }
+            let [x, z] = self.map.cells[at].at;
+            for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+                if let Some(n) = self.map.id([x + dx, z + dz]) {
+                    if self.passable(n) && !prev.contains_key(&n) {
+                        prev.insert(n, at);
+                        q.push_back(n);
+                    }
+                }
+            }
+        }
+        None
+    }
+    /// Shortest path over map topology (ignoring missing bridges) to show the exact first blocker.
+    fn bfs_topology(&self, from: usize, to: usize) -> Option<Vec<usize>> {
+        let mut q = VecDeque::from([from]);
+        let mut prev = BTreeMap::from([(from, from)]);
+        while let Some(at) = q.pop_front() {
+            if at == to {
+                let mut path = vec![];
+                let mut n = at;
+                while n != from {
+                    path.push(n);
+                    n = prev[&n];
+                }
+                path.reverse();
+                return Some(path);
+            }
+            let [x, z] = self.map.cells[at].at;
+            for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+                if let Some(n) = self.map.id([x + dx, z + dz]) {
+                    if !prev.contains_key(&n) {
+                        prev.insert(n, at);
+                        q.push_back(n);
+                    }
+                }
+            }
+        }
+        None
+    }
+    /// One-tap auto-crossing: picks optimal built route (including side Star Crystal when reachable),
+    /// or runs up to the exact gap / windy wooden plank that needs fixing.
+    pub fn start_auto_walk(&mut self) -> bool {
+        if self.won {
+            self.to_build();
+            return false;
+        }
+        self.walking = true;
+        self.robot = self.map.start;
+        self.gem_taken = false;
+        self.won = false;
+        self.erase = false;
+        self.face_left = false;
+        self.auto_queue.clear();
+        self.auto_clock = 0.;
+        self.blocked_notice = None;
+
+        // 1. Prefer start -> gem -> goal when crystal exists & is reachable
+        if let Some(gem) = self.map.gem {
+            if let (Some(p1), Some(p2)) = (
+                self.bfs_passable(self.map.start, gem),
+                self.bfs_passable(gem, self.map.goal),
+            ) {
+                self.auto_queue.extend(p1);
+                self.auto_queue.extend(p2);
+                self.message = "出发！顺路拾取星晶并前往终点！".into();
+                return true;
+            }
+        }
+        // 2. Otherwise start -> goal directly if allowed
+        if !self.map.spec.required {
+            if let Some(p) = self.bfs_passable(self.map.start, self.map.goal) {
+                self.auto_queue.extend(p);
+                self.message = "出发过桥！向金色终点前进~".into();
+                return true;
+            }
+        }
+        // 3. Partial path: walk right up to the first missing bridge or windy wood plank
+        let target = if self.map.spec.required {
+            self.map.gem.unwrap_or(self.map.goal)
+        } else {
+            self.map.goal
+        };
+        if let Some(topo) = self.bfs_topology(self.map.start, target) {
+            for cell in topo {
+                if self.passable(cell) {
+                    self.auto_queue.push_back(cell);
+                } else {
+                    let wind_wood =
+                        self.map.cells[cell].wind && self.plan.bridges.contains_key(&cell);
+                    self.blocked_notice = Some((cell, wind_wood));
+                    break;
+                }
+            }
+        }
+        if self.auto_queue.is_empty() {
+            let msg = if let Some((_, true)) = self.blocked_notice {
+                "风口木桥挡不住大风，请换成石桥再出发！"
+            } else {
+                "前方还缺桥块，先点发光缺口补齐再出发！"
+            };
+            self.walking = false;
+            self.message = msg.into();
+            return false;
+        }
+        self.message = "出发试走中，看看桥搭稳了没有…".into();
+        true
+    }
+    pub fn tick_auto_walk(&mut self, dt: f32) -> bool {
+        if !self.walking || self.auto_queue.is_empty() || self.won {
+            return false;
+        }
+        self.auto_clock += dt;
+        if self.auto_clock < 0.145 {
+            return false;
+        }
+        self.auto_clock -= 0.145;
+        if let Some(next) = self.auto_queue.pop_front() {
+            let a = self.map.cells[self.robot].at;
+            let b = self.map.cells[next].at;
+            let dx = b[0] - a[0];
+            let dz = b[1] - a[1];
+            let moved = self.move_dir(dx, dz);
+            if !moved || self.auto_queue.is_empty() {
+                if !self.won {
+                    if let Some((_, wind_wood)) = self.blocked_notice {
+                        self.walking = false;
+                        self.robot = self.map.start;
+                        self.gem_taken = false;
+                        self.message = if wind_wood {
+                            "风口木桥被吹晃啦！换成石桥就能稳稳通过。"
+                        } else {
+                            "前方断桥未补齐！再点发光缺口接上桥吧。"
+                        }
+                        .into();
+                    }
+                }
+            }
+            return true;
+        }
+        false
     }
     pub fn place(&mut self, id: usize) -> bool {
         if self.walking {
@@ -573,5 +740,22 @@ mod tests {
         let mut p = g.snapshot();
         p.plans[0].bridges.insert(g.map.start, Bridge::Wood);
         assert!(!p.valid());
+    }
+    #[test]
+    fn auto_walk_completes_all_six_maps_with_three_stars() {
+        for i in 0..COUNT {
+            let mut g = CloudWalk::default();
+            g.choose(i);
+            build(&mut g);
+            assert!(g.start_auto_walk());
+            for _ in 0..200 {
+                g.tick_auto_walk(0.16);
+                if g.won {
+                    break;
+                }
+            }
+            assert!(g.won, "stage {i} should auto-complete: {}", g.message);
+            assert_eq!(g.progress.stars[i], 3);
+        }
     }
 }

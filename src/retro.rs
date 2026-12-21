@@ -999,6 +999,11 @@ impl SudokuGame {
         format!("用时  {:02}:{:02}", seconds / 60, seconds % 60)
     }
 
+    pub(super) fn clock_mmss(&self) -> String {
+        let seconds = self.elapsed.unwrap_or_default().as_secs();
+        format!("{:02}:{:02}", seconds / 60, seconds % 60)
+    }
+
     fn start_clock(&mut self) {
         if self.size == 6 {
             self.elapsed.get_or_insert(Duration::ZERO);
@@ -1261,6 +1266,15 @@ impl MagicSquareGame {
     pub(super) fn clock_label(&self) -> String {
         let secs = self.elapsed.as_secs();
         format!("用时  {:02}:{:02}", secs / 60, secs % 60)
+    }
+
+    pub(super) fn clock_mmss(&self) -> String {
+        let secs = self.elapsed.as_secs();
+        format!("{:02}:{:02}", secs / 60, secs % 60)
+    }
+
+    pub(super) fn target_sum(&self) -> u32 {
+        u32::from(self.solution[0]) + u32::from(self.solution[1]) + u32::from(self.solution[2])
     }
 
     pub(super) fn elapsed_secs(&self) -> u64 {

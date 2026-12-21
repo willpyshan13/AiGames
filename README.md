@@ -8,7 +8,7 @@ Rust + Bevy 制作的小游戏合集，以立体磁力方块编程世界为主�
 
 此接入不包含本地 NES 模拟器或 ROM，也不重新绘制游戏画面。原生坦克逻辑暂保留用于既有开发场景。安卓脚本会先编译 `android/java` 下的小型 WebView 容器为 DEX，再与原生库一起打包；使用 Android SDK 35、JDK 和构建工具中的 D8，不需要新增 Gradle 项目。
 
-当前安卓安装包版本为 **0.1.20**。本版新增**「七巧板」**（120 个不重复必有解剪影关卡、入门/进阶/大师三档难度、拖拽磁吸、45° 旋转与翻转、本地进度存档），并对多款热门游戏进行了全面手感与体验优化：数独同数字高亮/9×9 笔记分行/填满数字变灰、幻方实时行/列和提示、24点提示防遮挡与点牌一键撤回、2048/推箱子滑屏连移、扫雷标记模式兼容快开、光路小侦探 3.5× 提速，以及 2048 球球换道、Tetris 左右连移、水果忍者防多指跳点、打砖块松手发球、泡泡岛取消发射、下楼挑战防碰顶秒杀、大富翁 AI 回合提速。安装包仅包含 ARM64 架构，采用 Release 构建并剥离原生调试符号。
+当前安卓安装包版本为 **0.1.21**。本版重做**「泡泡爆破王 → 1:1 复刻《泡泡堂》」**（宝宝/皮蛋/黑妞/葱头/海盗船长 Boss 5 位手绘 Q 版角色、经典闯关 12 关 / 1v3 乱斗 / 2v2 组队、经典小区/海盗船/极地冰川/糖果工坊 4 张主题地图、Q 弹三段倒计时水泡、翻涌浪花十字爆炸、困泡 4 秒踩破 KO / 按针自救 / 2v2 队友解救、踢泡鞋/飞镖/护盾/飞碟坐骑）；同步包含**磁力方块 3D 四件套**全面重做（磁力云桥、磁力极性岛、磁力蓝图、磁力方块沙盒，支持双指/滚轮/`+`/`-`/`回正`缩放），以及数独/幻方/24 点科技风界面与飞机大战、花园守卫升级；并移除了「识字小岛」以精简安装包体积。安装包仅包含 ARM64 架构，采用 Release 构建并剥离原生调试符号。
 
 ## 游戏库排序
 
@@ -25,7 +25,7 @@ Rust + Bevy 制作的小游戏合集，以立体磁力方块编程世界为主�
 | **识字小岛**<br><a href="docs/screenshots/literacy.jpg"><img src="docs/screenshots/literacy.jpg" width="360" alt="识字小岛游戏画面"></a><br>看图认字、组词闯关，答题后会得到即时提示。 | **小小消防队**<br><a href="docs/screenshots/fire-live-v2.png"><img src="docs/screenshots/fire-live-v2.png" width="360" alt="小小消防队实机画面"></a><br>判断火场情况，选工具、绕开路障，把小猫送到安全区。 |
 | **神秘博物馆侦探**<br><a href="docs/screenshots/detective-live-v2.png"><img src="docs/screenshots/detective-live-v2.png" width="360" alt="神秘博物馆侦探实机画面"></a><br>跟随脚印和羽毛线索，在博物馆里找回展品。 | **太空种植园**<br><a href="docs/screenshots/farm-live-v2.png"><img src="docs/screenshots/farm-live-v2.png" width="360" alt="太空种植园实机画面"></a><br>照顾太空番茄，浇水、观察成熟颜色并制作补给。 |
 | **彩虹钢琴派对**<br><a href="docs/screenshots/piano.jpg"><img src="docs/screenshots/piano.jpg" width="360" alt="彩虹钢琴派对游戏画面"></a><br>看着彩色音符落到琴键，跟着节奏弹奏。 | **迷你坦克大战**<br><a href="docs/screenshots/tank.jpg"><img src="docs/screenshots/tank.jpg" width="360" alt="迷你坦克大战游戏画面"></a><br>在砖墙迷宫中移动、躲避炮弹并守住基地。 |
-| **彩虹泡泡岛**<br><a href="docs/screenshots/bubble.jpg"><img src="docs/screenshots/bubble.jpg" width="360" alt="彩虹泡泡岛游戏画面"></a><br>沿着瞄准线发射泡泡，连接同色泡泡将它们消除。 | **泡泡爆破王**<br><a href="docs/screenshots/bomber.jpg"><img src="docs/screenshots/bomber.jpg" width="360" alt="泡泡爆破王游戏画面"></a><br>在方格迷宫中放下水泡，避开水柱并追击怪物。 |
+| **彩虹泡泡岛**<br><a href="docs/screenshots/bubble.jpg"><img src="docs/screenshots/bubble.jpg" width="360" alt="彩虹泡泡岛游戏画面"></a><br>沿着瞄准线发射泡泡，连接同色泡泡将它们消除。 | **泡泡爆破王 · 泡泡堂**<br><a href="docs/screenshots/bomber.jpg"><img src="docs/screenshots/bomber.jpg" width="360" alt="泡泡爆破王游戏画面"></a><br>宝宝/皮蛋/黑妞/葱头与海盗船长 Boss 对决，困泡 4 秒踩破 KO、按针自救与 2v2 救援。 |
 | **水果忍者派对**<br><a href="docs/screenshots/fruit.jpg"><img src="docs/screenshots/fruit.jpg" width="360" alt="水果忍者派对游戏画面"></a><br>划开飞起的水果获取分数，小心混在其中的炸弹。 | **口袋大富翁**<br><a href="docs/screenshots/fortune.jpg"><img src="docs/screenshots/fortune.jpg" width="360" alt="口袋大富翁游戏画面"></a><br>沿着彩色小镇棋盘掷骰前进，购买地块并建起房屋。 |
 | **水果转转乐**<br><a href="docs/screenshots/slots.jpg"><img src="docs/screenshots/slots.jpg" width="360" alt="水果转转乐游戏画面"></a><br>每局五次免费转动，可锁一列收集水果。 | **经典水果机**<br><a href="docs/screenshots/arcade.jpg"><img src="docs/screenshots/arcade.jpg" width="360" alt="经典水果机游戏画面"></a><br>记住目标组合，逐列停轮，三次机会内完成挑战。 |
 | **捕鱼达人**<br><a href="docs/screenshots/fishing.jpg"><img src="docs/screenshots/fishing.jpg" width="360" alt="捕鱼达人游戏画面"></a><br>向游动的鱼群撒网，捕获不同鱼种获得金币。 | **小熊寻蜜**<br><a href="docs/screenshots/honey.jpg"><img src="docs/screenshots/honey.jpg" width="360" alt="小熊寻蜜游戏画面"></a><br>等摇摆抓钩对准蜂蜜罐，再放下抓钩把蜂蜜带回小熊身边。 |
@@ -105,7 +105,7 @@ Rust + Bevy 制作的小游戏合集，以立体磁力方块编程世界为主�
 - 小小消防队、神秘博物馆侦探、太空种植园：每款游戏有四步任务，逐关呈现对应的救援、寻物或种植场景。选错会给提示，答对后点“下一步”继续。
 - 彩虹钢琴派对：练习模式的音符慢慢下落并等待，不因超时跳过；目标琴键亮起，按键有颜色反馈。
 - 彩虹泡泡岛：方形棋盘统一显示和碰撞比例，按住看真实轨迹、松手发射；消除有散开碎粒。首关两种颜色且不会下压，后续连续八次未消除才下压，普通弹药选自场上颜色。
-- 泡泡爆破王：按住方向可连续走，角色平滑移动；水泡约两秒（2.2 秒）后爆开、危险格闪烁、水花扩散；初始三条命和复活护盾，准备好移动后敌人才开始行动。 怪物会绕墙追踪且不会挤在同一格，前几关追击节奏更宽松；持续水柱也能击中后来进入的怪物。花盆必掉强化道具，受伤时优先掉爱心；每关均等待有效移动或放泡泡后再计时，键盘转向优先响应新按下的方向。
+- 泡泡爆破王（1:1 《泡泡堂》）：选角大厅提供宝宝、皮蛋、黑妞、葱头 4 位经典角色与经典闯关（12 关含第 6/12 关海盗船长 Boss）、1v3 乱斗、2v2 组队，涵盖经典小区、海盗船、极地冰川、糖果工坊 4 张主题地图；放置 Q 弹三段倒计时水泡、翻涌浪花十字连环爆破、困泡 4 秒踩破 KO / 按针自救 / 2v2 队友碰触解救，以及踢泡鞋、飞镖、护盾、飞碟坐骑等道具。
 
 历史动画截图使用 `MAGNET_CAPTURE*` 环境变量。桌面窗口 QA 仍关闭；当前运行时采图仅通过 `designs/game-overhaul-v2/capture-runtime.sh` 的离屏路径进行，设置 `MAGNET_OFFSCREEN_CAPTURE=1` 后会禁用 Winit、将相机输出到内存图像，并在运行前断言未加载 Winit。单独组合 `MAGNET_CAPTURE` 启动会被拒绝。正常 `MAGNET_START_GAME=...` 会打开可见游戏窗口。
 

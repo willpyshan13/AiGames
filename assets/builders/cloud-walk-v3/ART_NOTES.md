@@ -4,6 +4,8 @@ Approved 2026-10-29 after displaying `designs/cloudbridge-map-variety-v3/six-map
 
 Generated with the built-in imagegen tool (`image_gen__imagegen`), native image editing, transparent background. Runtime cropping/scaling uses Bevy ImageNode; original generated files are preserved here without pixel edits. The clean sky and yellow robot reuse the existing v1 assets. `maps.json` mirrors the approved map definitions.
 
+The reused sky source is `assets/builders/cloud-bridge-sky-v1.png` (1672×941). Portrait gameplay preserves this source ratio and center-crops to the phone viewport rather than stretching the panoramic sky; peripheral floating islands may be cropped at narrow aspect ratios.
+
 ## island.png
 
 Generated source: `exec-c09c7cae-86aa-4cc1-8b8e-bd4ff829ed24.png`, 1254 × 1254. Reference images: approved toy island style and `designs/cloudbridge-map-variety-v3/production/island-guide.png` geometry.

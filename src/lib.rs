@@ -1,7 +1,8 @@
 mod app;
+pub mod bnb_game;
 pub mod cloud_walk_game;
 pub mod game;
-mod literacy;
+pub mod magcube_game;
 mod math;
 pub mod puzzle_game;
 

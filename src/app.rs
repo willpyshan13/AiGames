@@ -44,6 +44,9 @@ use storybook::*;
 mod retro;
 #[path = "warm_puzzle_ui.rs"]
 mod warm_puzzle_ui;
+#[path = "sky_raid.rs"]
+mod sky_raid;
+use sky_raid::*;
 #[path = "sudoku_six.rs"]
 mod sudoku_six;
 use retro::*;
@@ -74,6 +77,8 @@ use courier::*;
 #[path = "builder_redesign.rs"]
 mod builder_redesign;
 use builder_redesign::*;
+#[path = "builder_v3_kit.rs"]
+mod builder_v3_kit;
 #[path = "builder_puzzle_ui.rs"]
 mod builder_puzzle_ui;
 use builder_puzzle_ui::*;
@@ -81,6 +86,14 @@ use builder_puzzle_ui::*;
 mod cloud_walk_ui;
 use crate::puzzle_game::{Kind as PuzzleKind, Puzzle};
 use cloud_walk_ui::*;
+#[path = "freebuild_v2.rs"]
+mod freebuild_v2;
+#[path = "magcube_ui.rs"]
+mod magcube_ui;
+use crate::magcube_game;
+#[path = "bnb_ui.rs"]
+mod bnb_ui;
+use crate::bnb_game;
 #[cfg(debug_assertions)]
 #[path = "qa.rs"]
 mod qa;
@@ -90,6 +103,7 @@ use bevy::{
     audio::Volume,
     core_pipeline::tonemapping::Tonemapping,
     input::mouse::{MouseScrollUnit, MouseWheel},
+    pbr::{DistanceFog, FogFalloff},
     prelude::*,
     render::{
         camera::{RenderTarget, ScalingMode, Viewport},
@@ -142,7 +156,6 @@ enum GameMode {
     Ball2048,
     Tetris,
     Math,
-    Literacy,
     Firefighters,
     Detective,
     SpaceFarm,
@@ -183,14 +196,13 @@ impl GameMode {
             Self::ForestTrain => "森林小火车",
             Self::GoldRunner => "遗迹淘金者",
             Self::Descent => "勇闯地下100层",
-            Self::Island => "小小建造师",
-            Self::CloudBridge => "云桥工程师",
-            Self::CrystalGarden => "小小动物餐厅",
-            Self::FreeBuild => "自由搭建工坊",
+            Self::Island => "磁力极性岛",
+            Self::CloudBridge => "磁力云桥",
+            Self::CrystalGarden => "磁力蓝图",
+            Self::FreeBuild => "磁力方块沙盒",
             Self::Ball2048 => "2048球球游戏",
             Self::Tetris => "方块消消乐",
             Self::Math => "数学游乐岛",
-            Self::Literacy => "识字小岛",
             Self::Firefighters => "小小消防队",
             Self::Detective => "神秘博物馆侦探",
             Self::SpaceFarm => "太空种植园",
@@ -231,14 +243,13 @@ impl GameMode {
             Self::ForestTrain => "切换岔道、交替过桥，完成六次送达",
             Self::GoldRunner => "爬梯攀绳、挖坑困敌，收齐黄金逃出遗迹",
             Self::Descent => "左右移动穿越矿井，挑战地下100层",
-            Self::Island => "有限积木与行动卡，带机器人解开机关",
-            Self::CloudBridge => "规划两条路线，用有限建材跨过云海",
-            Self::CrystalGarden => "摆好桌椅和厨房，让顾客与员工都能顺利通行",
-            Self::FreeBuild => "从小屋、桥梁或街区示范开始，拆改后继续自由创作",
+            Self::Island => "利用 N/S 磁极相吸相斥，3D 隔空拉桥解开机关",
+            Self::CloudBridge => "3D 磁力方块搭桥过风口，让小机器人安全抵达终点",
+            Self::CrystalGarden => "3D 分层全息蓝图照图磁吸，拼出奶油小猫咖啡屋等 12 款模型",
+            Self::FreeBuild => "3D 六面自由磁吸拼搭、昼夜点灯与震散一键吸回",
             Self::Ball2048 => "从空道练习到陷阱挑战，12 道闸门合成更大的球",
             Self::Tetris => "横竖屏都能畅玩的下落方块，拼满一行就会消除",
             Self::Math => "一年级冒险，从数数到竞赛思维",
-            Self::Literacy => "每天一小关，认识汉字好朋友",
             Self::Firefighters => "规划救援路线，帮助方块城的小动物",
             Self::Detective => "收集线索，找回走失的展品",
             Self::SpaceFarm => "调节光水温，培育星球植物",
@@ -246,11 +257,11 @@ impl GameMode {
             Self::PixelAssault => "左右移动并跳跃；在战场上下滑切换路线，按住开火击退机械敌人。",
             Self::MushroomRun => "横版跑跳、踩小怪、收集金币，抵达终点旗帜",
             Self::TankBattle => "在砖墙迷宫里移动、开火，守住蓝色基地",
-            Self::SkyRaid => "驾驶战机穿越五段星域，击落敌机并挑战首领母舰",
+            Self::SkyRaid => "全屏 2D 拖飞、子弹时间、肉鸽强化与多阶段 Boss 决战",
             Self::BubbleIsland => "瞄准发射彩色泡泡，连成三个就会爆开",
-            Self::BubbleBomber => "放下水泡、炸开砖块，在迷宫里追击小怪",
+            Self::BubbleBomber => "1:1 复刻《泡泡堂》：宝宝/皮蛋/黑妞/葱头、困泡踩破KO、按针自救与海盗船长Boss",
             Self::FruitNinja => "连切水果完成逐轮目标，躲开后期出现的炸弹",
-            Self::Fortune => "掷骰子逛小镇，买地盖房，和小狐狸比资产",
+            Self::Fortune => "大富翁4五城联游：买地建房、遥控骰子、路障转向与2×加速",
             Self::Slots => "五次免费转动，锁一列收集三连水果",
             Self::FruitArcade => "复古三列水果机，逐列停轮挑战目标组合",
             Self::Fishing => "瞄准游动的鱼群，撒网收获金币",
@@ -268,9 +279,9 @@ impl GameMode {
             Self::Breakout => "拖动挡板反弹小球，连击砖块收集道具",
             Self::ElementLab => "点亮元素周期表，拼出生活里的小配方",
             Self::LightPath => "旋转镜片，让光束反射并点亮水晶",
-            Self::GardenDefense => "从两路教学开始，收集阳光并逐步守住五路花园",
+            Self::GardenDefense => "10种植物×9种僵尸×18关三大章节：同格融合★2、能量豆大招与倍速守卫",
             Self::SpaceCourier => "规划航线、送完六件包裹、破解终点谜题",
-            Self::RabbitHome => "穿越森林、果园与雪山三张长地图，收集胡萝卜，跑跳回家",
+            Self::RabbitHome => "真 3D 追尾森林长赛道，自动向前奔跑，跳跃与翻滚冲刺回蘑菇树屋",
         }
     }
 
@@ -285,18 +296,13 @@ impl GameMode {
             Self::Descent => {
                 "按住左右方向键或A/D移动，自然下落。避开尖刺，碎裂平台会塌陷，弹簧反弹，传送带推动角色。空格开始或暂停，P暂停，R重开。"
             }
-            Self::Island => "先搭桥，再编排行动；踩机关开门，走到星星身边。",
-            Self::CloudBridge => "近路省建材，绕路拿星晶；风口需要石桥。",
-            Self::CrystalGarden => {
-                "选择桌椅、厨房台面、隔断和盆栽；摆放家具后点击试营业，检查入口到厨房的通道是否畅通。"
-            }
-            Self::FreeBuild => {
-                "点击右上角示范轮换小屋、桥梁和街区；选材料继续搭建，拖动转视角，右下角俯瞰，作品自动保存。"
-            }
+            Self::Island => "拖拽旋转视角，双指或 +/- 缩放；摆放 N/S 磁块并释放磁力脉冲搭桥。",
+            Self::CloudBridge => "点击发光虚影磁吸方块，风口需抗风石或强磁；点试跑过桥！",
+            Self::CrystalGarden => "点选分层全息蓝图虚影，一块块磁吸飞入拼出 3D 模型！",
+            Self::FreeBuild => "点击任意方块面 6 向磁吸；切换晴空/晚霞/星夜，随时震散再吸回！",
             Self::Ball2048 => "左右换道寻找相同数字；先通过两条数字球路线，再应对提速和陷阱。",
             Self::Tetris => "左右移动、旋转和快速下落；可切换自由模式或消除 8 行的挑战模式。",
             Self::Math => "点亮五颗数学星球，每一步都有新发现。",
-            Self::Literacy => "看图、认字、组词，一起点亮识字小路。",
             Self::Firefighters => "先救出小猫和小狗，再绕开浓烟把它们送到备用集合点。",
             Self::Detective => "收集脚印、展厅和羽毛三条证据，再推理展品的归位位置。",
             Self::SpaceFarm => "逐步调节光照和水分，观察番茄成熟，再与生菜并种完成补给。",
@@ -309,16 +315,18 @@ impl GameMode {
             }
             Self::TankBattle => "绕开砖墙和炮弹，消灭所有敌方坦克。",
             Self::SkyRaid => {
-                "左右移动躲开陨石与敌方弹幕，战机自动发射能量弹。五段星域逐步提速，首领来袭时集中躲弹并持续攻击；战败后查看击落数和首领战绩。"
+                "全屏任意拖动战机 2D 自由飞行，松开手指自动进入子弹时间 (0.3×)。贴近敌弹擦弹可为暴走充能；清空星区可 3 选 1 强化散射、追踪导弹与双翼僚机，点击右下角释放 EMP 清屏或黄金暴走光束，挑战可破坏双翼炮台的毁灭者母舰。"
             }
             Self::BubbleIsland => "点战场瞄准，凑齐三个同色泡泡，让整串掉下来。",
             Self::BubbleBomber => {
-                "放置水泡后有 2 秒引线；蓝色闪烁格是爆炸范围，立刻走到范围外。水柱会被砖块挡住，花盆可炸开，接触另一颗水泡还能连锁引爆。"
+                "经典《泡泡堂》玩法：放置 Q 弹水泡 → 十字水浪连环爆破 → 命中困泡 4 秒 → 踩破 KO、按「针」自救或 2v2 队友碰触解救！支持经典闯关（含海盗船长 Boss）、1v3 乱斗与 2v2 组队。"
             }
             Self::FruitNinja => {
                 "手指划过水果就能切开；每轮目标和飞行速度逐步提高，后期会混入炸弹。尽量一笔连切多颗水果，战败后查看轮次和最长连击。"
             }
-            Self::Fortune => "骰子滚动，角色跳格，盖起属于你的彩色小镇。",
+            Self::Fortune => {
+                "小美、钱多多、阿土伯与小绿探在阳光海湾、樱花温泉、雪国童话、热带珊瑚、盛唐灯火五城联游！善用遥控骰子、路障卡、转向卡与跨城火车，盖满三层豪宅成为世界首富。"
+            }
             Self::Slots => "每局可免费转动五次，从第二次起可锁一列。三个同样的水果可收入图鉴。",
             Self::FruitArcade => "看清目标组合，启动后逐列停轮；三列全中即完成本轮。",
             Self::Fishing => {
@@ -361,7 +369,7 @@ impl GameMode {
                 "在三颗行星间规划航线和补给，每颗星球送达两件包裹；完成六件后破解终点谜题。"
             }
             Self::RabbitHome => {
-                "小兔自动前进，镜头沿长地图跟随。森林、溪谷果园与雪山三张地图依次轮换，每张地图约21屏，失败重试当前地图。方向键或A/D控制跑速，右键或Shift加速，W、↑、空格跳跃；沿途收集胡萝卜、越过河流和障碍，最后到达兔屋。每关约3至6分钟，限时8分钟；点击左上标题返回游戏库。"
+                "小兔在真 3D 森林木桥与草坡上自动向前奔跑。左下方向键或左右滑动控制走位，避开滚落的橡果与河水；右下角「跳跃」支持二段跳，「翻滚」可前空翻加速并撞碎木箱，一路收集胡萝卜回到山顶发光蘑菇树屋！"
             }
         }
     }
@@ -2399,348 +2407,6 @@ impl TankGame {
     }
 }
 
-#[derive(Clone)]
-struct SkyEnemy {
-    x: f32,
-    y: f32,
-    hp: u8,
-    heavy: bool,
-}
-
-#[derive(Clone)]
-struct SkyShot {
-    x: f32,
-    y: f32,
-    dy: f32,
-    friendly: bool,
-}
-
-#[derive(Clone)]
-struct SkyRock {
-    x: f32,
-    y: f32,
-    size: f32,
-}
-
-#[derive(Clone)]
-struct SkyBoss {
-    x: f32,
-    y: f32,
-    hp: u16,
-    max_hp: u16,
-    phase: f32,
-}
-
-struct SkyGame {
-    x: f32,
-    score: u32,
-    lives: u8,
-    combo: u32,
-    stage: u32,
-    cooldown: f32,
-    invuln: f32,
-    spawn_clock: f32,
-    enemy_fire: f32,
-    redraw: f32,
-    star_scroll: f32,
-    wave: u32,
-    enemies: Vec<SkyEnemy>,
-    shots: Vec<SkyShot>,
-    rocks: Vec<SkyRock>,
-    boss: Option<SkyBoss>,
-    boss_round: u32,
-    enemies_defeated: u32,
-    bosses_defeated: u32,
-    next_boss_score: u32,
-    feedback: String,
-    failed: bool,
-}
-
-impl SkyGame {
-    fn new() -> Self {
-        let mut game = Self {
-            x: 0.5,
-            score: 0,
-            lives: 3,
-            combo: 0,
-            stage: 1,
-            cooldown: 0.,
-            invuln: 0.,
-            spawn_clock: 0.35,
-            enemy_fire: 1.1,
-            redraw: 0.,
-            star_scroll: 0.,
-            wave: 0,
-            enemies: vec![],
-            shots: vec![],
-            rocks: vec![
-                SkyRock {
-                    x: 0.18,
-                    y: 0.22,
-                    size: 0.07,
-                },
-                SkyRock {
-                    x: 0.76,
-                    y: 0.48,
-                    size: 0.10,
-                },
-                SkyRock {
-                    x: 0.42,
-                    y: 0.66,
-                    size: 0.06,
-                },
-            ],
-            boss: None,
-            boss_round: 0,
-            enemies_defeated: 0,
-            bosses_defeated: 0,
-            next_boss_score: 300,
-            feedback: "星云前方有敌机！按住战机左右侧移动，能量炮会自动开火。".into(),
-            failed: false,
-        };
-        game.spawn_enemy();
-        game
-    }
-
-    fn reset(&mut self) {
-        *self = Self::new();
-    }
-
-    fn move_x(&mut self, delta: f32) {
-        if !self.failed {
-            self.x = (self.x + delta).clamp(0.08, 0.92);
-        }
-    }
-
-    fn fire(&mut self) {
-        if self.failed || self.cooldown > 0. {
-            return;
-        }
-        self.shots.extend([
-            SkyShot {
-                x: self.x - 0.025,
-                y: 0.71,
-                dy: -0.92,
-                friendly: true,
-            },
-            SkyShot {
-                x: self.x + 0.025,
-                y: 0.71,
-                dy: -0.92,
-                friendly: true,
-            },
-        ]);
-        self.cooldown = 0.16;
-        self.feedback = "双发能量弹！".into();
-    }
-
-    fn spawn_enemy(&mut self) {
-        let heavy = self.wave > 0 && self.wave % 6 == 0;
-        let x = 0.12 + ((self.wave * 37 % 73) as f32 / 100.);
-        self.enemies.push(SkyEnemy {
-            x,
-            y: -0.08,
-            hp: if heavy { 2 } else { 1 },
-            heavy,
-        });
-        if self.wave % 3 == 2 {
-            self.rocks.push(SkyRock {
-                x: 0.12 + ((self.wave * 23 % 75) as f32 / 100.),
-                y: -0.12,
-                size: if self.wave % 2 == 0 { 0.075 } else { 0.10 },
-            });
-        }
-        self.wave += 1;
-    }
-
-    fn maybe_spawn_boss(&mut self) {
-        if self.boss.is_some() || self.score < self.next_boss_score {
-            return;
-        }
-        self.boss_round += 1;
-        let hp = 14 + self.boss_round as u16 * 4;
-        self.boss = Some(SkyBoss {
-            x: 0.5,
-            y: 0.24,
-            hp,
-            max_hp: hp,
-            phase: 0.,
-        });
-        // Each victory creates a much longer runway before the next mothership.
-        self.next_boss_score += 800;
-        self.feedback = format!("警报！第 {} 艘首领母舰正在接近。", self.boss_round);
-    }
-
-    fn lose_life(&mut self, message: &'static str) {
-        self.lives = self.lives.saturating_sub(1);
-        self.combo = 0;
-        if self.lives == 0 {
-            self.failed = true;
-            self.feedback = "战机受损坠落！点重新起飞继续。".into();
-        } else {
-            self.feedback = format!("{} 还剩 {} 架战机。", message, self.lives);
-        }
-    }
-
-    fn advance(&mut self, dt: f32) -> bool {
-        if self.failed {
-            return false;
-        }
-        self.star_scroll = (self.star_scroll + dt * 0.16) % 1.;
-        self.cooldown = (self.cooldown - dt).max(0.);
-        // Firing is automatic: steering is the only control needed in play.
-        if self.cooldown <= f32::EPSILON {
-            self.fire();
-        }
-        self.spawn_clock -= dt;
-        if self.spawn_clock <= 0. && self.boss.is_none() {
-            self.spawn_enemy();
-            self.spawn_clock = (1.0 - self.stage as f32 * 0.035).max(0.48);
-        }
-        for enemy in &mut self.enemies {
-            enemy.y += dt * (0.16 + self.stage as f32 * 0.012);
-        }
-        self.invuln = (self.invuln - dt).max(0.);
-        for rock in &mut self.rocks {
-            rock.y += dt * 0.045;
-        }
-        self.rocks.retain(|rock| rock.y <= 1.14);
-        if let Some(boss) = &mut self.boss {
-            boss.phase += dt * (0.95 + self.boss_round as f32 * 0.12);
-            boss.x = 0.5 + boss.phase.sin() * 0.29;
-        }
-        for shot in &mut self.shots {
-            shot.y += shot.dy * dt;
-        }
-        self.enemy_fire -= dt;
-        if self.enemy_fire <= 0. {
-            self.enemy_fire = (1.15 - self.stage as f32 * 0.025).max(0.58);
-            if let Some(boss) = &self.boss {
-                for offset in [-0.10, 0., 0.10] {
-                    self.shots.push(SkyShot {
-                        x: boss.x + offset,
-                        y: boss.y + 0.11,
-                        dy: 0.48,
-                        friendly: false,
-                    });
-                }
-            } else {
-                for enemy in self
-                    .enemies
-                    .iter()
-                    .filter(|enemy| enemy.y > 0.08 && enemy.y < 0.74)
-                {
-                    self.shots.push(SkyShot {
-                        x: enemy.x,
-                        y: enemy.y + 0.06,
-                        dy: 0.42,
-                        friendly: false,
-                    });
-                }
-            }
-        }
-
-        let mut remove_shots = vec![false; self.shots.len()];
-        let mut defeated = vec![];
-        let mut boss_defeated = false;
-        let mut player_hit = false;
-        for (shot_index, shot) in self.shots.iter().enumerate() {
-            if shot.y < -0.08 || shot.y > 1.08 {
-                remove_shots[shot_index] = true;
-                continue;
-            }
-            if shot.friendly {
-                if let Some(boss) = &mut self.boss
-                    && (boss.x - shot.x).abs() < 0.14
-                    && (boss.y - shot.y).abs() < 0.10
-                {
-                    remove_shots[shot_index] = true;
-                    boss.hp = boss.hp.saturating_sub(1);
-                    boss_defeated = boss.hp == 0;
-                } else if let Some(enemy_index) = self.enemies.iter().position(|enemy| {
-                    (enemy.x - shot.x).abs() < 0.065 && (enemy.y - shot.y).abs() < 0.075
-                }) {
-                    remove_shots[shot_index] = true;
-                    if self.enemies[enemy_index].hp > 0 {
-                        self.enemies[enemy_index].hp -= 1;
-                        if self.enemies[enemy_index].hp == 0 {
-                            defeated.push(enemy_index);
-                        }
-                    }
-                }
-            } else if (shot.x - self.x).abs() < 0.065 && shot.y > 0.76 {
-                remove_shots[shot_index] = true;
-                player_hit = true;
-            }
-        }
-        defeated.sort_unstable();
-        defeated.dedup();
-        self.enemies_defeated += defeated.len() as u32;
-        for index in defeated.into_iter().rev() {
-            let enemy = self.enemies.remove(index);
-            self.combo += 1;
-            self.score += if enemy.heavy { 80 } else { 30 } + self.combo.min(10) * 3;
-            self.feedback = format!("敌机击落！{} 连击。", self.combo);
-        }
-        if boss_defeated {
-            self.bosses_defeated += 1;
-            let boss = self
-                .boss
-                .take()
-                .expect("boss should exist while taking damage");
-            let reward = 420 + self.boss_round * 90;
-            self.score += reward;
-            self.combo += 5;
-            self.feedback = format!("首领母舰击毁！获得 {} 分。", reward);
-            // A cleared boss releases the remaining airspace for the next wave.
-            self.enemies.clear();
-            self.shots.retain(|shot| shot.friendly);
-            let _ = boss;
-        }
-        self.shots = self
-            .shots
-            .drain(..)
-            .enumerate()
-            .filter_map(|(index, shot)| (!remove_shots[index]).then_some(shot))
-            .collect();
-        self.enemies.retain(|enemy| {
-            if enemy.y > 1.04 {
-                if (enemy.x - self.x).abs() < 0.13 {
-                    player_hit = true;
-                }
-                false
-            } else {
-                true
-            }
-        });
-        if self
-            .rocks
-            .iter()
-            .any(|rock| (rock.x - self.x).abs() < rock.size && (rock.y - 0.84).abs() < rock.size)
-        {
-            player_hit = true;
-        }
-        if player_hit && self.invuln <= 0. {
-            self.invuln = 1.5;
-            self.lose_life("撞上敌方火力！");
-            self.rocks.retain(|rock| (rock.y - 0.84).abs() > rock.size);
-        }
-        let next_stage = (self.score / 300 + 1).min(5);
-        if next_stage > self.stage {
-            self.stage = next_stage;
-            self.feedback = format!("进入第 {} 星区，敌机速度提升！", self.stage);
-        }
-        self.maybe_spawn_boss();
-        self.redraw += dt;
-        if self.redraw >= 0.04 {
-            self.redraw = 0.;
-            true
-        } else {
-            player_hit
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BubbleKind {
     Coral,
@@ -4159,7 +3825,6 @@ struct Session {
     ball: BallGame,
     tetris: TetrisGame,
     math: crate::math::MathGame,
-    literacy: crate::literacy::Literacy,
     piano: PianoGame,
     assault: AssaultGame,
     platform: PlatformGame,
@@ -4167,6 +3832,7 @@ struct Session {
     sky: SkyGame,
     bubble: BubbleGame,
     bomber: BomberGame,
+    bnb: bnb_game::BnbGame,
     fruit: FruitGame,
     fortune: FortuneGame,
     slots: SlotsGame,
@@ -4213,6 +3879,8 @@ struct Session {
     cloud_bridge_campaign: CloudBridgeCampaign,
     builder_puzzles: [Puzzle; 2],
     cloud_walk: crate::cloud_walk_game::CloudWalk,
+    freebuild_v2: freebuild_v2::FreeBuildV2,
+    magcube: magcube_game::MagCubeState,
     work: Work,
     runner: Option<Runner>,
     material: Material,
@@ -4333,7 +4001,6 @@ impl Session {
             ball: BallGame::new(),
             tetris: load_tetris(),
             math: crate::math::MathGame::default(),
-            literacy: crate::literacy::Literacy::default(),
             piano: PianoGame::new(),
             assault: AssaultGame::new(),
             platform: PlatformGame::new(),
@@ -4341,6 +4008,7 @@ impl Session {
             sky: SkyGame::new(),
             bubble: BubbleGame::new(),
             bomber: BomberGame::new(),
+            bnb: bnb_game::BnbGame::new(),
             fruit: FruitGame::new(),
             fortune: FortuneGame::new(),
             slots: SlotsGame::new(),
@@ -4393,6 +4061,8 @@ impl Session {
                 load_puzzle(PuzzleKind::Robot),
             ],
             cloud_walk: load_cloud_walk(),
+            freebuild_v2: freebuild_v2::FreeBuildV2::load(),
+            magcube: magcube_game::MagCubeState::default(),
             work,
             runner: None,
             material: Material::Wood,
@@ -4456,6 +4126,9 @@ impl Session {
         }
         if std::env::var("MAGNET_START_GAME").as_deref() == Ok("garden") {
             select_game(&mut session, GameMode::GardenDefense);
+            if let Ok(demo) = std::env::var("MAGNET_GARDEN_DEMO") {
+                session.garden.apply_demo_state(&demo);
+            }
         }
         if std::env::var("MAGNET_START_GAME").as_deref() == Ok("elements") {
             select_game(&mut session, GameMode::ElementLab);
@@ -4572,7 +4245,9 @@ impl Session {
         }
         if std::env::var("MAGNET_START_GAME").as_deref() == Ok("sky") {
             select_game(&mut session, GameMode::SkyRaid);
-            if std::env::var_os("MAGNET_SKY_BOSS").is_some() {
+            if let Ok(demo) = std::env::var("MAGNET_SKY_DEMO") {
+                session.sky.apply_demo_state(&demo);
+            } else if std::env::var_os("MAGNET_SKY_BOSS").is_some() {
                 session.sky.score = session.sky.next_boss_score;
                 session.sky.maybe_spawn_boss();
             }
@@ -4582,6 +4257,9 @@ impl Session {
         }
         if std::env::var("MAGNET_START_GAME").as_deref() == Ok("bomber") {
             select_game(&mut session, GameMode::BubbleBomber);
+            if let Ok(scene) = std::env::var("MAGNET_CAPTURE_BOMBER_SCENE") {
+                session.bnb.prepare_preview_scene(&scene);
+            }
         }
         if std::env::var("MAGNET_START_GAME").as_deref() == Ok("fruit") {
             select_game(&mut session, GameMode::FruitNinja);
@@ -4610,11 +4288,6 @@ impl Session {
         ) {
             select_game(&mut session, GameMode::FreeBuild);
         }
-        if let Ok(bytes) = fs::read(save_directory().join("literacy-v1.json")) {
-            if let Ok(progress) = serde_json::from_slice(&bytes) {
-                session.literacy.progress = progress;
-            }
-        }
         if let Ok(bytes) = fs::read(save_directory().join("math-v1.json")) {
             if let Ok(math) = serde_json::from_slice(&bytes) {
                 session.math = math;
@@ -4636,15 +4309,6 @@ impl Session {
         if session.mode == GameMode::Ball2048 {
             session.ball.running = true;
         }
-        if std::env::var("MAGNET_START_GAME").as_deref() == Ok("literacy") {
-            select_game(&mut session, GameMode::Literacy);
-            if std::env::var_os("MAGNET_CAPTURE").is_some()
-                && std::env::var_os("MAGNET_LITERACY_LESSON").is_some()
-            {
-                session.literacy.start(0);
-                session.literacy.stage = 2;
-            }
-        }
         if std::env::var_os("MAGNET_CAPTURE").is_some()
             && std::env::var_os("MAGNET_PREVIEW_SUCCESS").is_some()
         {
@@ -4663,12 +4327,6 @@ impl Session {
                 let answer = session.math.question().answer;
                 session.math.placed = answer;
                 session.math.answer(answer);
-            }
-            if session.mode == GameMode::Literacy {
-                session.literacy.start(0);
-                session.literacy.next();
-                session.literacy.selected = Some(0);
-                session.literacy.check();
             }
         }
         if std::env::var_os("MAGNET_CAPTURE").is_some() {
@@ -4778,9 +4436,6 @@ impl Session {
         let _ = fs::create_dir_all(&dir);
         if let Ok(bytes) = serde_json::to_vec_pretty(&self.math) {
             let _ = fs::write(dir.join("math-v1.json"), bytes);
-        }
-        if let Ok(bytes) = serde_json::to_vec_pretty(&self.literacy.progress) {
-            let _ = fs::write(dir.join("literacy-v1.json"), bytes);
         }
         if let Ok(bytes) = serde_json::to_vec_pretty(&self.ball) {
             let _ = fs::write(dir.join("ball-v1.json"), bytes);
@@ -4963,6 +4618,9 @@ fn select_game(s: &mut Session, mode: GameMode) {
     s.reset_run();
     s.mode = mode;
     s.library_open = false;
+    if let Some(m) = magcube_ui::magcube_mode_of(mode) {
+        s.magcube.enter_mode(m);
+    }
     s.runner = None;
     s.undo.clear();
     s.erase = false;
@@ -5010,7 +4668,6 @@ fn select_game(s: &mut Session, mode: GameMode) {
             | GameMode::Ball2048
             | GameMode::Tetris
             | GameMode::Math
-            | GameMode::Literacy
             | GameMode::Firefighters
             | GameMode::Detective
             | GameMode::SpaceFarm
@@ -5068,6 +4725,7 @@ fn select_game(s: &mut Session, mode: GameMode) {
         }
         if mode == GameMode::BubbleBomber {
             s.bomber.reset();
+            s.bnb.open_lobby();
         }
         if mode == GameMode::FruitArcade {
             s.arcade = ArcadeGame::new();
@@ -5110,6 +4768,9 @@ fn select_game(s: &mut Session, mode: GameMode) {
         }
         if mode == GameMode::Breakout {
             s.breakout.reset();
+        }
+        if mode == GameMode::RabbitHome {
+            s.rabbit_home.reset();
         }
         s.build = matches!(mode, GameMode::CrystalGarden | GameMode::FreeBuild)
             || (mode == GameMode::CloudBridge && s.work.level == 5);
@@ -5189,6 +4850,8 @@ struct IslandRobotBillboard;
 #[derive(Component)]
 struct GameCamera;
 #[derive(Component)]
+struct MainSunLight;
+#[derive(Component)]
 struct UiRoot;
 #[derive(Component)]
 struct ButtonTone(Color);
@@ -5238,6 +4901,11 @@ enum Action {
     PlatformJump,
     PlatformReset,
     SkyMove(i8),
+    SkyEmp,
+    SkyOverdrive,
+    SkyPause,
+    SkyPickUpgrade(usize),
+    SkyRerollUpgrades,
     TankReset,
     TankRetry,
     TankPause,
@@ -5246,6 +4914,17 @@ enum Action {
     FortuneSkip,
     FortuneReset,
     FortuneCenter,
+    FortuneSpeed,
+    FortuneAuto,
+    FortuneMapCycle,
+    FortuneCardRemote,
+    FortuneRemotePick(u8),
+    FortuneCardBarrier,
+    FortuneCardTurn,
+    FortuneTravelGo,
+    FortuneTravelStay,
+    FortuneShopBuy(u8),
+    FortuneChanceAck,
     ArcadeSpin,
     ArcadeStop(usize),
     ArcadeNewRound,
@@ -5272,14 +4951,6 @@ enum Action {
     Courier(CourierAction),
     MagnetModes,
     MagnetModesClose,
-    #[cfg(target_os = "macos")]
-    LiteracySpeak,
-    LiteracyStart(usize),
-    LiteracySelect(usize),
-    LiteracyCheck,
-    LiteracyTraceClear,
-    LiteracyNext,
-    LiteracyMap,
     MathPlace(i32),
     MathCountObject(usize),
     MathCheck,
@@ -5379,8 +5050,20 @@ enum Action {
     GardenNext,
     GardenShovel,
     GardenCollectAll,
+    GardenToggleSpeed,
+    GardenTogglePlantFood,
+    GardenOpenChapters,
+    GardenOpenLoadout,
+    GardenSelectChapter(u8),
+    GardenSelectStage(u8),
+    GardenStartEndless,
+    GardenToggleDeck(usize),
+    GardenRecommendDeck,
+    GardenCloseOverlay,
     RabbitMove(i8),
     RabbitJump,
+    RabbitRoll,
+    RabbitTogglePause,
     RabbitNext,
     Material(Material),
     LibraryReturn,
@@ -5412,6 +5095,9 @@ enum Action {
     ToggleIslandView,
     ToggleIslandMenu,
     ToggleFreeBuildTop,
+    FreeBuildV2(freebuild_v2::FbAction),
+    MagCube(magcube_ui::MagCubeAction),
+    Bnb(bnb_ui::BnbAction),
     Finish,
     ToggleEditor,
 }
@@ -5526,10 +5212,6 @@ impl TankHold {
 }
 
 #[derive(Resource, Default)]
-struct SkyHold {
-    repeat_in: f32,
-}
-#[derive(Resource, Default)]
 struct BubbleHold(bool);
 #[derive(Resource, Default)]
 struct BomberHold {
@@ -5558,6 +5240,7 @@ struct Art {
     cloud_walk: CloudArt,
     puzzle: PuzzleArt,
     builder: BuilderArt,
+    v3: builder_v3_kit::BuilderV3Art,
     gold_icon: Handle<Image>,
     forest_icon: Handle<Image>,
     descent_icon: Handle<Image>,
@@ -5588,6 +5271,7 @@ struct Art {
     water: Handle<StandardMaterial>,
     font: Handle<Font>,
     sudoku_washi_backdrop: Handle<Image>,
+    puzzle_scifi: warm_puzzle_ui::PuzzleSciFiArt,
     math_portrait_background: Handle<Image>,
     piano_stage: Handle<Image>,
     moon_festival_backdrop: Handle<Image>,
@@ -5639,36 +5323,27 @@ struct Art {
     rabbit_home_props: Handle<Image>,
     rabbit_home_ui: Handle<Image>,
     rabbit_retry_dialog: Handle<Image>,
+    rabbit_3d: Rabbit3dArt,
     bubble_story: Handle<Image>,
     bubble_bunny: Handle<Image>,
-    sky_backdrop: Handle<Image>,
+    sky_raid: SkyRaidArt,
     tetris_landscape_backdrop: Handle<Image>,
     tetris_portrait_backdrop: Handle<Image>,
     classic2048_landscape_backdrop: Handle<Image>,
     classic2048_portrait_backdrop: Handle<Image>,
     klotski_landscape_backdrop: Handle<Image>,
-    sky_player: Handle<Image>,
-    sky_enemy: Handle<Image>,
-    sky_boss: Handle<Image>,
-    sky_asteroid: Handle<Image>,
     fruit_paper: Handle<Image>,
     fruit_sprites: Handle<Image>,
     fruit_extras: Handle<Image>,
     fruit_sliced: Handle<Image>,
     fruit_sliced_extras: Handle<Image>,
     slots_fruit_symbols: [Handle<Image>; 5],
-    bomber_tiles: Handle<Image>,
-    bomber_ice_tiles: Handle<Image>,
-    bomber_backdrop: Handle<Image>,
-    bomber_retro_wood: Handle<Image>,
-    bomber_monsters: Handle<Image>,
-    bomber_extra_monsters: Handle<Image>,
-    bomber_action_bubble: Handle<Image>,
+    bnb: bnb_ui::BnbArt,
     element_backdrop: Handle<Image>,
     element_molecule: Handle<Image>,
     fishing_aquarium: Handle<Image>,
     fishing_fish: Handle<Image>,
-    fortune_board: Handle<Image>,
+    fortune: FortuneArt,
     assault_background: Handle<Image>,
     assault_hero: Handle<Image>,
     assault_combat_atlas: Handle<Image>,
@@ -5677,6 +5352,7 @@ struct Art {
     garden_plants: Handle<Image>,
     garden_enemies: Handle<Image>,
     garden_props: Handle<Image>,
+    garden_v2: GardenV2Art,
     builder_backdrop: Handle<Image>,
     cloud_bridge_backdrop: Handle<Image>,
     island_landscape: Handle<Image>,
@@ -5807,14 +5483,6 @@ fn game_sounds(
             s.math.solved,
             s.math.wrong.is_some(),
         ),
-        GameMode::Literacy => (
-            0,
-            0,
-            false,
-            0,
-            s.literacy.checked && s.literacy.correct,
-            s.literacy.checked && !s.literacy.correct,
-        ),
         GameMode::MusicFactory => (
             s.piano.score as u64,
             0,
@@ -5889,9 +5557,9 @@ fn game_sounds(
             false,
         ),
         GameMode::BubbleBomber => (
-            u64::from(s.bomber.score),
-            s.bomber.lives,
-            s.bomber.failed,
+            u64::from(s.bnb.score),
+            s.bnb.lives,
+            s.bnb.failed,
             0,
             false,
             false,
@@ -6080,18 +5748,20 @@ pub fn run() {
         .init_resource::<GameSoundState>()
         .init_resource::<BreakoutPointer>()
         .add_plugins(plugins.set(bevy::render::texture::ImagePlugin::default_nearest()))
-        .add_systems(Startup, (setup, setup_descent, setup_gold, setup_forest))
+        .add_systems(Startup, (setup, setup_descent, setup_gold, setup_forest, magcube_ui::setup_magcube_assets))
         .add_systems(Update, forest_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, gold_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, descent_input.before(rebuild_ui).after(buttons))
         .add_systems(
             Update,
-            literacy_trace_input.before(rebuild_ui).after(buttons),
-        )
-        .add_systems(
-            Update,
             (
-                (button_feedback, sokoban_feedback, button_sounds).chain(),
+                (
+                    button_feedback,
+                    warm_puzzle_ui::scifi_key_feedback,
+                    sokoban_feedback,
+                    button_sounds,
+                )
+                    .chain(),
                 animate_math,
                 math_island_input,
                 animate_math_island,
@@ -6111,14 +5781,9 @@ pub fn run() {
                     .chain(),
                 (
                     sky_key_input,
+                    sky_pointer_input,
                     bubble_screen_input,
-                    (
-                        bomber_key_input,
-                        bomber_hold_input,
-                        bomber_joystick_input,
-                        bomber_board_input,
-                    )
-                        .chain(),
+                    (bnb_ui::bnb_key_input, bnb_ui::bnb_joystick_input).chain(),
                     fruit_screen_input,
                     fishing_screen_input,
                     honey_screen_input,
@@ -6143,12 +5808,14 @@ pub fn run() {
                     .chain(),
                 update_builder_preview,
                 world_input,
+                magcube_ui::magcube_world_input,
                 tangram_drag_input,
                 sync_tangram_images,
                 (tick, game_sounds).chain(),
                 (sync_game_orientation, layout_camera).chain(),
                 (
                     rebuild_world,
+                    magcube_ui::sync_magcube_3d,
                     animate_robot,
                     sync_island_robot_billboard,
                     animate_crystals,
@@ -6162,7 +5829,9 @@ pub fn run() {
                     animate_play_ui,
                     animate_builder_actor,
                     animate_puzzle_actor,
+                    warm_puzzle_ui::animate_puzzle_scifi_ui,
                     animate_cloud_walk,
+                    freebuild_v2::animate_freebuild_v2,
                     rabbit_home_animation,
                     fortune_camera,
                     animate_fortune,
@@ -6189,62 +5858,6 @@ pub fn run() {
         panic!("offscreen capture refused: WinitPlugin would create a native window");
     }
     app.run();
-}
-
-fn literacy_trace_input(
-    mut s: ResMut<Session>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    touches: Res<Touches>,
-) {
-    if s.mode != GameMode::Literacy || s.library_open || s.help_open || s.literacy.stage != 2 {
-        return;
-    }
-    let Ok(window) = windows.single() else {
-        return;
-    };
-    let Some(point) = touches
-        .iter()
-        .next()
-        .map(|touch| touch.position())
-        .or_else(|| {
-            mouse
-                .pressed(MouseButton::Left)
-                .then(|| window.cursor_position())
-                .flatten()
-        })
-    else {
-        return;
-    };
-    let size = Vec2::new(window.width(), window.height());
-    if size.x <= 900. && size.y <= 1000. {
-        let grid = if size.y > size.x {
-            Vec2::new(size.x * (40. / 540.), size.y * (290. / 1170.))
-        } else {
-            Vec2::new(size.x * 0.38, size.y * (94. / 540.))
-        };
-        let extent = if size.y > size.x {
-            Vec2::new(size.x * (460. / 540.), size.y * (580. / 1170.))
-        } else {
-            Vec2::new(size.x * 0.57, size.y * (390. / 540.))
-        };
-        let local = (point - grid) / extent;
-        if local.min_element() >= 0. && local.max_element() <= 1. && s.literacy.trace_point(local) {
-            s.ui_dirty = true;
-        }
-        return;
-    }
-    let scale = (size.x / 1672.).min(size.y / 941.);
-    let origin = (size - Vec2::new(1672., 941.) * scale) * 0.5;
-    let design = (point - origin) / scale;
-    let rect = Vec2::new(936., 307.);
-    let extent = Vec2::new(460., 358.);
-    let local = (design - rect) / extent;
-    if local.min_element() >= 0. && local.max_element() <= 1. {
-        if s.literacy.trace_point(local) {
-            s.ui_dirty = true;
-        }
-    }
 }
 
 fn move_ball_lane(ball: &mut BallGame, direction: i8) -> bool {
@@ -6383,7 +5996,7 @@ fn ball_screen_input(
     let Some(position) = position else {
         return;
     };
-    if matches!(s.mode, GameMode::Math | GameMode::Literacy) {
+    if s.mode == GameMode::Math {
         return;
     }
     // Keep the header and large portrait controls out of the gesture field.
@@ -6482,6 +6095,7 @@ fn setup(
         builder: load_builder_art(&assets),
         puzzle: load_puzzle_art(&assets),
         cloud_walk: load_cloud_art(&assets),
+        v3: builder_v3_kit::load_builder_v3_art(&assets),
         storybook: load_storybook(&assets),
         restaurant_grass: materials.add(StandardMaterial {
             base_color_texture: Some(assets.load_with_settings(
@@ -6550,6 +6164,7 @@ fn setup(
         }),
         font: assets.load("fonts/NotoSansCJKsc-Medium.otf"),
         sudoku_washi_backdrop: assets.load(image_asset_path("sudoku-washi-blossom-v1.png")),
+        puzzle_scifi: warm_puzzle_ui::load_puzzle_scifi_art(&assets, image_asset_path),
         math_portrait_background: assets.load_with_settings(
             image_asset_path("storybook/math-garden-portrait-v1.png"),
             |settings: &mut bevy::image::ImageLoaderSettings| {
@@ -6684,6 +6299,56 @@ fn setup(
                 settings.sampler = bevy::image::ImageSampler::linear();
             },
         ),
+        rabbit_3d: {
+            let repeat_linear = |settings: &mut bevy::image::ImageLoaderSettings| {
+                settings.sampler = bevy::image::ImageSampler::Descriptor(
+                    bevy::image::ImageSamplerDescriptor {
+                        address_mode_u: bevy::image::ImageAddressMode::Repeat,
+                        address_mode_v: bevy::image::ImageAddressMode::Repeat,
+                        mag_filter: bevy::image::ImageFilterMode::Linear,
+                        min_filter: bevy::image::ImageFilterMode::Linear,
+                        ..default()
+                    },
+                );
+            };
+            let clamp_linear = |settings: &mut bevy::image::ImageLoaderSettings| {
+                settings.sampler = bevy::image::ImageSampler::Descriptor(
+                    bevy::image::ImageSamplerDescriptor {
+                        address_mode_u: bevy::image::ImageAddressMode::ClampToEdge,
+                        address_mode_v: bevy::image::ImageAddressMode::ClampToEdge,
+                        mag_filter: bevy::image::ImageFilterMode::Linear,
+                        min_filter: bevy::image::ImageFilterMode::Linear,
+                        ..default()
+                    },
+                );
+            };
+            Rabbit3dArt {
+                sky_vista: assets.load_with_settings(image_asset_path("rabbit_3d/sky-forest-vista.png"), clamp_linear),
+                tex_bridge_planks: assets.load_with_settings(image_asset_path("rabbit_3d/tex-bridge-planks.png"), repeat_linear),
+                tex_meadow_grass: assets.load_with_settings(image_asset_path("rabbit_3d/tex-meadow-grass.png"), repeat_linear),
+                tex_fairytale_path: assets.load_with_settings(image_asset_path("rabbit_3d/tex-fairytale-path.png"), repeat_linear),
+                tex_river_water: assets.load_with_settings(image_asset_path("rabbit_3d/tex-river-water.png"), repeat_linear),
+                bunny_frames: [
+                    assets.load_with_settings(image_asset_path("rabbit_3d/bunny-run-0.png"), clamp_linear),
+                    assets.load_with_settings(image_asset_path("rabbit_3d/bunny-run-1.png"), clamp_linear),
+                    assets.load_with_settings(image_asset_path("rabbit_3d/bunny-run-2.png"), clamp_linear),
+                    assets.load_with_settings(image_asset_path("rabbit_3d/bunny-jump.png"), clamp_linear),
+                ],
+                tex_bark_oak: assets.load_with_settings(image_asset_path("rabbit_3d/tex-bark-oak.png"), repeat_linear),
+                leaf_cluster: assets.load_with_settings(image_asset_path("rabbit_3d/leaf-cluster-pixar.png"), clamp_linear),
+                fx_fairy_glow: assets.load_with_settings(image_asset_path("rabbit_3d/fx-fairy-glow.png"), clamp_linear),
+                fx_sunbeam: assets.load_with_settings(image_asset_path("rabbit_3d/fx-sunbeam.png"), clamp_linear),
+                fx_water_foam: assets.load_with_settings(image_asset_path("rabbit_3d/fx-water-foam.png"), repeat_linear),
+                prop_wildflowers: assets.load_with_settings(image_asset_path("rabbit_3d/prop-wildflowers.png"), clamp_linear),
+                prop_flower_arch: assets.load_with_settings(image_asset_path("rabbit_3d/prop-flower-arch.png"), clamp_linear),
+                prop_treehouse: assets.load_with_settings(image_asset_path("rabbit_3d/prop-treehouse.png"), clamp_linear),
+                prop_boulder_moss: assets.load_with_settings(image_asset_path("rabbit_3d/prop-boulder-moss.png"), clamp_linear),
+                prop_mushroom: assets.load_with_settings(image_asset_path("rabbit_3d/prop-mushroom.png"), clamp_linear),
+                prop_carrot: assets.load_with_settings(image_asset_path("rabbit_3d/prop-carrot.png"), clamp_linear),
+                prop_crate: assets.load_with_settings(image_asset_path("rabbit_3d/prop-crate.png"), clamp_linear),
+                prop_acorn: assets.load_with_settings(image_asset_path("rabbit_3d/prop-acorn.png"), clamp_linear),
+            }
+        },
         lightpath_background: assets.load_with_settings(
             image_asset_path("lightpath/blue-optics-board-v2.png"),
             |settings: &mut bevy::image::ImageLoaderSettings| {
@@ -6704,7 +6369,7 @@ fn setup(
         ),
         bubble_story: assets.load(image_asset_path("bubble/storybook-sky-v1.png")),
         bubble_bunny: assets.load(image_asset_path("bubble/bubble-bunny-mascot-v1.png")),
-        sky_backdrop: assets.load(image_asset_path("sky/nebula-field-v1.png")),
+        sky_raid: load_sky_raid_art(&assets),
         tetris_landscape_backdrop: assets
             .load(image_asset_path("tetris/retro-arcade-landscape-v1.png")),
         tetris_portrait_backdrop: assets
@@ -6718,10 +6383,6 @@ fn setup(
         klotski_landscape_backdrop: assets.load(image_asset_path(
             "storybook/klotski-landscape-backdrop-v1.png",
         )),
-        sky_player: assets.load(image_asset_path("sky/player-fighter-v1.png")),
-        sky_enemy: assets.load(image_asset_path("sky/enemy-fighter-v1.png")),
-        sky_boss: assets.load(image_asset_path("sky/boss-mothership-v1.png")),
-        sky_asteroid: assets.load(image_asset_path("sky/asteroid-v1.png")),
         fruit_paper: assets.load(image_asset_path("fruit/fruit-ninja-board-v1.png")),
         fruit_sprites: assets.load(image_asset_path("fruit/fruit-sprites-v1.png")),
         fruit_extras: assets.load(image_asset_path("fruit/fruit-extras-v1.png")),
@@ -6734,19 +6395,12 @@ fn setup(
             assets.load(image_asset_path("slots/fruits/fruit-4.png")),
             assets.load(image_asset_path("slots/fruits/fruit-5.png")),
         ],
-        bomber_tiles: assets.load(image_asset_path("bomber/maze-atlas-v1.png")),
-        bomber_ice_tiles: assets.load(image_asset_path("bomber/ice-maze-tiles-v1.png")),
-        bomber_backdrop: assets.load(image_asset_path("bomber/ice-cavern-backdrop-v1.png")),
-        bomber_retro_wood: assets.load(image_asset_path("bomber/ice-cavern-backdrop-v1.png")),
-        bomber_monsters: assets.load(image_asset_path("bomber/monster-atlas-v1.png")),
-        bomber_extra_monsters: assets
-            .load(image_asset_path("bomber/monster-atlas-v2-additions.png")),
-        bomber_action_bubble: assets.load(image_asset_path("bomber/action-bubble-v2.png")),
+        bnb: bnb_ui::load_bnb_art(&assets),
         element_backdrop: assets.load(image_asset_path("elements/chemistry-lab-backdrop-v1.png")),
         element_molecule: assets.load(image_asset_path("elements/water-molecule-v1.png")),
         fishing_aquarium: assets.load(image_asset_path("fishing/aquarium-v2.png")),
         fishing_fish: assets.load(image_asset_path("fishing/fish-atlas-v1.png")),
-        fortune_board: assets.load(image_asset_path("fortune/board-loop-v5.png")),
+        fortune: FortuneArt::load(&assets),
         assault_background: assets.load(image_asset_path("assault/industrial-outpost-v1.png")),
         assault_hero: assets.load(image_asset_path("assault/explorer-hero-v1.png")),
         assault_combat_atlas: assets.load(image_asset_path("assault/combat-atlas-v1.png")),
@@ -6775,6 +6429,7 @@ fn setup(
                 settings.sampler = bevy::image::ImageSampler::linear();
             },
         ),
+        garden_v2: load_garden_v2_art(&assets),
         builder_backdrop: assets.load_with_settings(
             image_asset_path("builders/island-sky-v4.png"),
             |settings: &mut bevy::image::ImageLoaderSettings| {
@@ -6930,6 +6585,7 @@ fn setup(
         BuilderGhost,
     ));
     commands.spawn((
+        MainSunLight,
         DirectionalLight {
             illuminance: 4500.,
             shadows_enabled: false,
@@ -7058,12 +6714,16 @@ fn setup(
         slice: audio_sources.add(synthesized_wav(&[(300., 0.035), (620., 0.075)], 0.20)),
     });
 }
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn layout_camera(
+    mut commands: Commands,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut cameras: Query<
-        (&mut Camera, &mut Transform, &mut Projection),
+        (Entity, &mut Camera, &mut Transform, &mut Projection),
         (With<GameCamera>, Without<bevy::ui::IsDefaultUiCamera>),
     >,
+    mut main_sun: Query<&mut Visibility, (With<MainSunLight>, Without<BuilderBackdrop>)>,
+    mut ambient: ResMut<AmbientLight>,
     mut backdrop_camera: Query<
         &mut Camera,
         (
@@ -7086,6 +6746,7 @@ fn layout_camera(
     mut layout: ResMut<Layout>,
     s: Res<Session>,
     art: Res<Art>,
+    mc_assets: Option<Res<magcube_ui::MagCubeAssets>>,
     mut last_physical_size: Local<Option<UVec2>>,
     mut resize_cooldown: Local<u8>,
 ) {
@@ -7103,10 +6764,7 @@ fn layout_camera(
         // this camera briefly so those attachments are never mixed in a pass.
         *resize_cooldown = 3;
     }
-    let show_builder_backdrop = matches!(
-        s.mode,
-        GameMode::Island | GameMode::CloudBridge | GameMode::FreeBuild | GameMode::CrystalGarden
-    );
+    let show_builder_backdrop = magcube_ui::is_magcube_mode(s.mode) && !s.library_open;
     if let Ok(mut camera) = backdrop_camera.single_mut() {
         camera.is_active = show_builder_backdrop;
     }
@@ -7116,19 +6774,17 @@ fn layout_camera(
         } else {
             Visibility::Hidden
         };
-        image.image = if s.mode == GameMode::CloudBridge {
-            art.cloud_walk.sky.clone()
-        } else if s.mode == GameMode::Island {
-            art.puzzle.island.clone()
+        if let Some(ref mca) = mc_assets {
+            if magcube_ui::is_magcube_mode(s.mode) {
+                image.image = magcube_ui::backdrop_image_for(mca, &s.magcube);
+            }
         } else {
-            art.builder_backdrop.clone()
-        };
-        let (left, top, backdrop_width, backdrop_height) =
-            backdrop_cover_bounds(window.width(), window.height(), 1672., 941.);
-        backdrop_node.left = Val::Px(left);
-        backdrop_node.top = Val::Px(top);
-        backdrop_node.width = Val::Px(backdrop_width);
-        backdrop_node.height = Val::Px(backdrop_height);
+            image.image = art.builder_backdrop.clone();
+        }
+        backdrop_node.left = Val::Px(0.);
+        backdrop_node.top = Val::Px(0.);
+        backdrop_node.width = Val::Percent(100.);
+        backdrop_node.height = Val::Percent(100.);
     }
     // Portrait phones are tall, so height alone cannot identify their compact
     // touch layout.  A narrow viewport needs the same treatment as a short one.
@@ -7215,11 +6871,43 @@ fn layout_camera(
             node.height = Val::Percent(100.);
         }
     }
-    let Ok((mut camera, mut transform, mut projection)) = cameras.single_mut() else {
+    let Ok((cam_entity, mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
+    if s.mode == GameMode::RabbitHome {
+        for mut sun_vis in &mut main_sun {
+            *sun_vis = Visibility::Hidden;
+        }
+        ambient.color = Color::srgb(0.86, 0.94, 1.0);
+        ambient.brightness = 960.0;
+    } else {
+        for mut sun_vis in &mut main_sun {
+            *sun_vis = Visibility::Visible;
+        }
+        ambient.color = Color::WHITE;
+        ambient.brightness = 550.0;
+        commands.entity(cam_entity).remove::<DistanceFog>();
+    }
     camera.is_active = *resize_cooldown == 0;
     *resize_cooldown = resize_cooldown.saturating_sub(1);
+    if magcube_ui::is_magcube_mode(s.mode) && !s.library_open {
+        ambient.color = match s.magcube.sky_mood {
+            magcube_game::SkyMood::Night if s.magcube.mode == magcube_game::MagCubeMode::Sandbox => {
+                Color::srgb(0.45, 0.56, 0.85)
+            }
+            magcube_game::SkyMood::Sunset if s.magcube.mode == magcube_game::MagCubeMode::Sandbox => {
+                Color::srgb(1.0, 0.86, 0.78)
+            }
+            _ => Color::srgb(0.95, 0.98, 1.0),
+        };
+        ambient.brightness = match s.magcube.sky_mood {
+            magcube_game::SkyMood::Night if s.magcube.mode == magcube_game::MagCubeMode::Sandbox => 280.0,
+            magcube_game::SkyMood::Sunset if s.magcube.mode == magcube_game::MagCubeMode::Sandbox => 540.0,
+            _ => 720.0,
+        };
+        magcube_ui::update_magcube_camera(&s.magcube, &mut camera, &mut projection, &mut transform);
+        return;
+    }
     if builder_mode(&s) {
         camera.is_active &= !builder_illustrated(&s);
         let (k, offset) = builder_canvas(window.width(), window.height());
@@ -7274,17 +6962,6 @@ fn layout_camera(
         .looking_at(Vec3::ZERO, Vec3::Y);
         return;
     }
-    if s.mode == GameMode::Literacy {
-        camera.viewport = None;
-        camera.clear_color = ClearColorConfig::Custom(Color::srgb(0.89, 0.96, 0.97));
-        let mut p = OrthographicProjection::default_3d();
-        p.scaling_mode = ScalingMode::FixedHorizontal {
-            viewport_width: 19.,
-        };
-        *projection = Projection::Orthographic(p);
-        *transform = Transform::from_xyz(0., 5., 16.).looking_at(Vec3::new(4.3, 0.5, 0.), Vec3::Y);
-        return;
-    }
     if s.mode == GameMode::Math {
         let origin = Vec2::new(16., 108.) * scale;
         let size = Vec2::new(
@@ -7335,6 +7012,32 @@ fn layout_camera(
         };
         *transform = Transform::from_xyz(lane_x + shake, 6.2, 12.5)
             .looking_at(Vec3::new(lane_x, 0.3, -12.), Vec3::Y);
+        return;
+    }
+    if s.mode == GameMode::RabbitHome {
+        camera.viewport = None;
+        camera.clear_color = ClearColorConfig::Custom(s.rabbit_home.sky_color());
+        let target_fov = s.rabbit_home.camera_fov_rad();
+        match &mut *projection {
+            Projection::Perspective(p) => p.fov = target_fov,
+            _ => {
+                *projection = Projection::Perspective(PerspectiveProjection {
+                    fov: target_fov,
+                    near: 0.2,
+                    far: 280.,
+                    ..default()
+                });
+            }
+        }
+        commands.entity(cam_entity).insert(DistanceFog {
+            color: s.rabbit_home.fog_color(),
+            falloff: FogFalloff::Linear {
+                start: 34.0,
+                end: 155.0,
+            },
+            ..default()
+        });
+        *transform = s.rabbit_home.camera_transform();
         return;
     }
     if s.mode == GameMode::Tetris {
@@ -7760,6 +7463,18 @@ fn rebuild_world(
         return;
     }
     s.world_dirty = false;
+    if magcube_ui::is_magcube_mode(s.mode) {
+        for entity in &entities {
+            commands.entity(entity).despawn();
+        }
+        for mut robot in &mut robots {
+            *robot = Visibility::Hidden;
+        }
+        if let Ok((mut visibility, _)) = island_plate.single_mut() {
+            *visibility = Visibility::Hidden;
+        }
+        return;
+    }
     if builder_illustrated(&s) {
         for entity in &entities {
             commands.entity(entity).despawn();
@@ -7801,8 +7516,7 @@ fn rebuild_world(
                     | GameMode::Ball2048
                     | GameMode::Tetris
                     | GameMode::Math
-                    | GameMode::Literacy
-                    | GameMode::PixelAssault
+                            | GameMode::PixelAssault
                     | GameMode::MushroomRun
                     | GameMode::TankBattle
                     | GameMode::Breakout
@@ -7828,6 +7542,7 @@ fn rebuild_world(
                     | GameMode::MagicSquare
                     | GameMode::TwentyFour
                     | GameMode::Tangram
+                    | GameMode::RabbitHome
                     | GameMode::FreeBuild
                     | GameMode::CrystalGarden
             ) {
@@ -7836,16 +7551,16 @@ fn rebuild_world(
             Visibility::Visible
         };
     }
-    if s.mode == GameMode::Literacy {
-        spawn_literacy_scene(&mut commands, &s.literacy, &mut meshes, &mut materials);
-        return;
-    }
     if s.mode == GameMode::Math {
         spawn_math_scene(&mut commands, &s.math, &mut meshes, &mut materials);
         return;
     }
     if s.mode == GameMode::Ball2048 {
         spawn_ball_scene(&mut commands, &s.ball, &mut meshes, &mut materials);
+        return;
+    }
+    if s.mode == GameMode::RabbitHome {
+        spawn_rabbit_home_3d_scene(&mut commands, &s.rabbit_home, &art.rabbit_3d, &mut meshes, &mut materials);
         return;
     }
     if s.mode == GameMode::Tetris {
@@ -8728,7 +8443,8 @@ fn sync_island_robot_billboard(
     let Ok((mut billboard, mut visibility)) = billboards.single_mut() else {
         return;
     };
-    let illustrated = !builder_mode(&s)
+    let illustrated = !magcube_ui::is_magcube_mode(s.mode)
+        && !builder_mode(&s)
         && s.mode == GameMode::Island
         && !s.island_3d_view
         && island_base_intact(&s.work);
@@ -8780,7 +8496,7 @@ fn tick(
         let after = s.sudoku.elapsed.unwrap_or_default().as_secs();
         if after != before {
             for mut text in &mut sudoku_clocks {
-                text.0 = s.sudoku.clock_label();
+                text.0 = s.sudoku.clock_mmss();
             }
             if after / 5 != before / 5 {
                 s.persist_sudoku();
@@ -8806,6 +8522,16 @@ fn tick(
     }
     if s.mode == GameMode::Tangram {
         if s.tangram.tick(time.delta_secs()) {
+            s.ui_dirty = true;
+        }
+        return;
+    }
+    if magcube_ui::is_magcube_mode(s.mode) {
+        let before_won = s.magcube.won;
+        let before_toast = s.magcube.toast.clone();
+        s.magcube.tick(time.delta_secs());
+        if s.magcube.ui_dirty || before_won != s.magcube.won || before_toast != s.magcube.toast {
+            s.magcube.ui_dirty = false;
             s.ui_dirty = true;
         }
         return;
@@ -8839,14 +8565,16 @@ fn tick(
         return;
     }
     s.cheer = (s.cheer - time.delta_secs()).max(0.);
-    if s.mode == GameMode::Math || s.mode == GameMode::Literacy || mission_index(s.mode).is_some() {
+    if s.mode == GameMode::Math || mission_index(s.mode).is_some() {
         return;
     }
     if s.mode == GameMode::RabbitHome {
+        let before_outcome = s.rabbit_home.outcome();
         s.rabbit_home.advance(time.delta_secs());
-        // Timer/counter updates are applied per-frame by the animation
-        // system; a full UI rebuild is only needed for result dialogs.
-        if s.rabbit_home.outcome().is_some() {
+        if s.rabbit_home.take_world_rebuild() {
+            s.world_dirty = true;
+        }
+        if before_outcome.is_none() && s.rabbit_home.outcome().is_some() {
             s.ui_dirty = true;
         }
         return;
@@ -8930,7 +8658,7 @@ fn tick(
         return;
     }
     if s.mode == GameMode::BubbleBomber {
-        if s.bomber.advance(time.delta_secs()) {
+        if s.bnb.advance(time.delta_secs()) {
             s.ui_dirty = true;
         }
         return;
@@ -9039,6 +8767,7 @@ fn rabbit_runner_input(
     let mut left = false;
     let mut right = false;
     let mut jump_tap = false;
+    let mut roll_tap = false;
     for (action, node, transform) in &buttons {
         let rect = Rect::from_center_size(transform.translation().truncate(), node.size());
         match action {
@@ -9059,17 +8788,22 @@ fn rabbit_runner_input(
                     .is_some_and(|point| rect.contains(physical(point)));
                 jump_tap |= touch_pressed || mouse_pressed;
             }
+            Action::RabbitRoll => {
+                let touch_pressed = touches
+                    .iter_just_pressed()
+                    .any(|touch| rect.contains(physical(touch.position())));
+                let mouse_pressed = mouse
+                    .just_pressed(MouseButton::Left)
+                    .then(|| window.cursor_position())
+                    .flatten()
+                    .is_some_and(|point| rect.contains(physical(point)));
+                roll_tap |= touch_pressed || mouse_pressed;
+            }
             _ => {}
         }
     }
     left |= keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft);
-    right |= keys.pressed(KeyCode::KeyD)
-        || keys.pressed(KeyCode::ArrowRight)
-        || keys.pressed(KeyCode::ShiftLeft)
-        || keys.pressed(KeyCode::ShiftRight)
-        || mouse.pressed(MouseButton::Right);
-    // Preview hook so QA captures can show the sprint pose without input.
-    right |= std::env::var_os("MAGNET_RABBIT_FAST").is_some();
+    right |= keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight);
     let direction = if right == left {
         0
     } else if right {
@@ -9081,13 +8815,18 @@ fn rabbit_runner_input(
         || keys.just_pressed(KeyCode::KeyJ)
         || keys.just_pressed(KeyCode::KeyW)
         || keys.just_pressed(KeyCode::ArrowUp);
+    let roll_key = keys.just_pressed(KeyCode::ShiftLeft)
+        || keys.just_pressed(KeyCode::ShiftRight)
+        || keys.just_pressed(KeyCode::KeyE);
     if jump_key || jump_tap {
         s.rabbit_home.jump();
     }
+    if roll_key || roll_tap {
+        s.rabbit_home.roll();
+    }
+    let before_outcome = s.rabbit_home.outcome();
     let moved = s.rabbit_home.move_player(direction, time.delta_secs());
-    // Carrots, combo, hearts and the progress bar are updated by the
-    // animation system; rebuild only when a result dialog must appear.
-    if moved && s.rabbit_home.outcome().is_some() {
+    if moved && before_outcome.is_none() && s.rabbit_home.outcome().is_some() {
         s.ui_dirty = true;
     }
 }
@@ -9654,79 +9393,6 @@ fn animate_tank_stick(hold: Res<TankHold>, mut knobs: Query<&mut Node, With<Tank
     }
 }
 
-fn sky_key_input(keys: Res<ButtonInput<KeyCode>>, mut s: ResMut<Session>) {
-    if s.library_open || s.help_open || s.mode != GameMode::SkyRaid {
-        return;
-    }
-    let mut changed = false;
-    if keys.just_pressed(KeyCode::KeyA) || keys.just_pressed(KeyCode::ArrowLeft) {
-        s.sky.move_x(-0.08);
-        changed = true;
-    }
-    if keys.just_pressed(KeyCode::KeyD) || keys.just_pressed(KeyCode::ArrowRight) {
-        s.sky.move_x(0.08);
-        changed = true;
-    }
-    if changed {
-        s.ui_dirty = true;
-    }
-}
-
-// Touching the left or right side of the ship is intentionally the steering
-// control.  Holding a side repeats movement, which makes a phone feel closer to
-// an arcade slider than two detached on-screen buttons.
-fn sky_screen_input(
-    time: Res<Time>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    touches: Res<Touches>,
-    mut hold: ResMut<SkyHold>,
-    mut s: ResMut<Session>,
-) {
-    if s.library_open || s.help_open || s.mode != GameMode::SkyRaid || s.sky.failed {
-        hold.repeat_in = 0.;
-        return;
-    }
-    let active = mouse.pressed(MouseButton::Left) || touches.iter().next().is_some();
-    if !active {
-        hold.repeat_in = 0.;
-        return;
-    }
-    let Ok(window) = windows.single() else {
-        return;
-    };
-    let position = touches
-        .iter()
-        .next()
-        .map(|touch| touch.position())
-        .or_else(|| window.cursor_position());
-    let Some(position) = position else {
-        return;
-    };
-    // Ignore the upper half, where an accidental touch is more likely to be
-    // looking at an enemy.  The lower play area surrounds the player's ship.
-    if position.y < window.height() * 0.58 {
-        hold.repeat_in = 0.;
-        return;
-    }
-    let player_x = s.sky.x * window.width();
-    let dead_zone = (window.width() * 0.045).max(18.);
-    let direction = if position.x < player_x - dead_zone {
-        -1.
-    } else if position.x > player_x + dead_zone {
-        1.
-    } else {
-        hold.repeat_in = 0.;
-        return;
-    };
-    hold.repeat_in -= time.delta_secs();
-    if hold.repeat_in <= 0. {
-        s.sky.move_x(direction * 0.052);
-        hold.repeat_in = 0.085;
-        s.ui_dirty = true;
-    }
-}
-
 fn bubble_screen_input(
     windows: Query<&Window, With<PrimaryWindow>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -10248,7 +9914,21 @@ fn normalize_game_buttons(
 ) {
     // These screens define their own paper, ink and state colors. The generic
     // library accent would overwrite the choices and their live feedback.
-    if matches!(session.mode, GameMode::Sudoku | GameMode::Math) && !session.library_open {
+    if matches!(
+        session.mode,
+        GameMode::Sudoku
+            | GameMode::MagicSquare
+            | GameMode::TwentyFour
+            | GameMode::SkyRaid
+            | GameMode::GardenDefense
+            | GameMode::Math
+            | GameMode::Fortune
+            | GameMode::CloudBridge
+            | GameMode::Island
+            | GameMode::CrystalGarden
+            | GameMode::FreeBuild
+    ) && !session.library_open
+    {
         return;
     }
     for (entity, action, mut background, tone, border, radius, mut node, children) in &mut buttons {
@@ -10323,9 +10003,6 @@ fn is_primary_game_action(action: &Action) -> bool {
             | Action::HoneyAimLeft
             | Action::HoneyAimRight
             | Action::MoonShake
-            | Action::LiteracyStart(_)
-            | Action::LiteracyCheck
-            | Action::LiteracyNext
             | Action::MathCheck
             | Action::MathAnswer(_)
             | Action::MathNext
@@ -10885,6 +10562,17 @@ fn buttons(
             Action::FortuneSkip => s.fortune.choose(false),
             Action::FortuneCenter => s.fortune.recenter(),
             Action::FortuneReset => s.fortune = FortuneGame::new(),
+            Action::FortuneSpeed => s.fortune.toggle_speed(),
+            Action::FortuneAuto => s.fortune.toggle_auto(),
+            Action::FortuneMapCycle => s.fortune.cycle_map(),
+            Action::FortuneCardRemote => s.fortune.toggle_remote_picker(),
+            Action::FortuneRemotePick(n) => s.fortune.use_remote_dice(n),
+            Action::FortuneCardBarrier => s.fortune.use_barrier_card(),
+            Action::FortuneCardTurn => s.fortune.use_turn_card(),
+            Action::FortuneTravelGo => s.fortune.choose_travel(true),
+            Action::FortuneTravelStay => s.fortune.choose_travel(false),
+            Action::FortuneShopBuy(idx) => s.fortune.shop_buy(idx as usize),
+            Action::FortuneChanceAck => s.fortune.ack_chance(),
             Action::TankRetry => s.tank.retry_level(),
             Action::TankReset => {
                 if s.mode == GameMode::TankBattle {
@@ -10899,6 +10587,31 @@ fn buttons(
             Action::SkyMove(dx) => {
                 if s.mode == GameMode::SkyRaid {
                     s.sky.move_x(dx as f32 * 0.08);
+                }
+            }
+            Action::SkyEmp => {
+                if s.mode == GameMode::SkyRaid {
+                    s.sky.trigger_emp();
+                }
+            }
+            Action::SkyOverdrive => {
+                if s.mode == GameMode::SkyRaid {
+                    s.sky.trigger_overdrive();
+                }
+            }
+            Action::SkyPause => {
+                if s.mode == GameMode::SkyRaid && !s.sky.failed && s.sky.roguelike_choices.is_none() {
+                    s.sky.paused = !s.sky.paused;
+                }
+            }
+            Action::SkyPickUpgrade(idx) => {
+                if s.mode == GameMode::SkyRaid {
+                    s.sky.pick_upgrade(idx);
+                }
+            }
+            Action::SkyRerollUpgrades => {
+                if s.mode == GameMode::SkyRaid {
+                    s.sky.reroll_upgrades();
                 }
             }
             Action::SkyReset => {
@@ -10992,55 +10705,6 @@ fn buttons(
                     s.courier.act(courier_action);
                     s.courier.persist();
                 }
-            }
-            #[cfg(target_os = "macos")]
-            Action::LiteracySpeak => {
-                let word = s.literacy.word();
-                let utterance = format!("{}。{}。", word.character, word.phrase);
-                std::thread::spawn(move || {
-                    let _ = std::process::Command::new("/usr/bin/say")
-                        .args(["-v", "Tingting", "-r", "140", &utterance])
-                        .status();
-                });
-            }
-            Action::LiteracyStart(unit) => {
-                s.literacy.start(unit);
-                s.world_dirty = true;
-            }
-            Action::LiteracySelect(value) => {
-                let was_correct = s.literacy.checked && s.literacy.correct;
-                s.literacy.select(value);
-                if s.literacy.correct && !was_correct {
-                    s.cheer = 1.4;
-                }
-                s.world_dirty = true;
-            }
-            Action::LiteracyCheck => {
-                s.literacy.check();
-                s.world_dirty = true;
-            }
-            Action::LiteracyTraceClear => {
-                s.literacy.clear_trace();
-                s.world_dirty = true;
-            }
-            Action::LiteracyNext => {
-                s.literacy.next();
-                s.world_dirty = true;
-                if s.literacy.finished {
-                    let path = save_directory().join("literacy-v1.json");
-                    if let Ok(bytes) = serde_json::to_vec(&s.literacy.progress) {
-                        if fs::create_dir_all(save_directory())
-                            .and_then(|_| fs::write(path, bytes))
-                            .is_err()
-                        {
-                            s.message = "学习进度暂时无法保存。".into();
-                        }
-                    }
-                }
-            }
-            Action::LiteracyMap => {
-                s.literacy.map = true;
-                s.world_dirty = true;
             }
             Action::MathPlace(delta) => {
                 s.math.place(delta);
@@ -11548,15 +11212,77 @@ fn buttons(
                     s.garden.collect_all();
                 }
             }
+            Action::GardenToggleSpeed => {
+                if s.mode == GameMode::GardenDefense {
+                    s.garden.toggle_speed();
+                }
+            }
+            Action::GardenTogglePlantFood => {
+                if s.mode == GameMode::GardenDefense {
+                    s.garden.toggle_plant_food();
+                }
+            }
+            Action::GardenOpenChapters => {
+                if s.mode == GameMode::GardenDefense {
+                    s.garden.open_chapters();
+                }
+            }
+            Action::GardenOpenLoadout => {
+                if s.mode == GameMode::GardenDefense {
+                    s.garden.open_loadout();
+                }
+            }
+            Action::GardenSelectChapter(ch) => {
+                if s.mode == GameMode::GardenDefense {
+                    s.garden.select_chapter(ch);
+                }
+            }
+            Action::GardenSelectStage(st) => {
+                if s.mode == GameMode::GardenDefense {
+                    s.garden.select_stage(st);
+                }
+            }
+            Action::GardenStartEndless => {
+                if s.mode == GameMode::GardenDefense {
+                    s.garden.start_endless();
+                }
+            }
+            Action::GardenToggleDeck(idx) => {
+                if s.mode == GameMode::GardenDefense {
+                    s.garden.toggle_deck_plant(idx);
+                }
+            }
+            Action::GardenRecommendDeck => {
+                if s.mode == GameMode::GardenDefense {
+                    s.garden.apply_recommended_deck();
+                }
+            }
+            Action::GardenCloseOverlay => {
+                if s.mode == GameMode::GardenDefense {
+                    s.garden.close_overlay();
+                }
+            }
             Action::RabbitMove(_) => {}
             Action::RabbitJump => {
                 if s.mode == GameMode::RabbitHome {
                     s.rabbit_home.jump();
                 }
             }
+            Action::RabbitRoll => {
+                if s.mode == GameMode::RabbitHome {
+                    s.rabbit_home.roll();
+                }
+            }
+            Action::RabbitTogglePause => {
+                if s.mode == GameMode::RabbitHome {
+                    s.rabbit_home.toggle_pause();
+                    s.ui_dirty = true;
+                }
+            }
             Action::RabbitNext => {
                 if s.mode == GameMode::RabbitHome {
                     s.rabbit_home.next();
+                    s.world_dirty = true;
                 }
             }
             Action::Material(m) => {
@@ -11607,10 +11333,10 @@ fn buttons(
                 if s.mode == GameMode::CrystalGarden {
                     let (blocks, kinds) = s.work.creative_progress();
                     let (route_ok, route_note) = restaurant_route_status(&s.work);
-                    s.message = if blocks >= 10 && kinds >= 3 && route_ok {
+                    s.message = if blocks >= 6 && kinds >= 2 && route_ok {
                         let restaurant_work = s.work.clone();
                         if s.restaurant_service.start(&restaurant_work) {
-                            "试营业开始！客人正在进店，观察等候人数和通道瓶颈。".into()
+                            "餐厅开门营业！客人们正顺着通道进店享用美食！".into()
                         } else {
                             "入口到厨房的通道暂时不通，请调整家具后再试营业。".into()
                         }
@@ -11618,20 +11344,21 @@ fn buttons(
                         route_note
                     } else {
                         format!(
-                            "{route_note}；再布置 {} 件家具、补齐 {} 种材料后试营业。",
-                            10usize.saturating_sub(blocks),
-                            3usize.saturating_sub(kinds)
+                            "{route_note}；再布置 {} 件家具、补齐 {} 种家具后即可开门营业。",
+                            6usize.saturating_sub(blocks),
+                            2usize.saturating_sub(kinds)
                         )
                     };
                 }
             }
             Action::RestaurantTile(x, z) => {
                 if s.mode == GameMode::CrystalGarden {
-                    if s.restaurant_service.open {
-                        s.message = "营业中不能调整家具，等这一轮结束再布置。".into();
-                    } else if (x, z) == (-5, 0) || (x, z) == (5, 0) {
+                    if (x, z) == (-5, 0) || (x, z) == (5, 0) {
                         s.message = "入口和厨房要保持空位，客人和员工才能通行。".into();
                     } else {
+                        if s.restaurant_service.open {
+                            s.restaurant_service.open = false;
+                        }
                         let before = s.work.world.clone();
                         let material = s.material;
                         let erase = s.erase;
@@ -12038,15 +11765,25 @@ fn buttons(
             }
             Action::ZoomIn => s.zoom = (s.zoom - 1.5).max(zoom_bounds(&s).0),
             Action::ZoomOut => s.zoom = (s.zoom + 1.5).min(zoom_bounds(&s).1),
+            Action::FreeBuildV2(a) => {
+                if s.freebuild_v2.apply(a) {
+                    s.freebuild_v2.persist();
+                }
+            }
+            Action::MagCube(a) => {
+                magcube_ui::apply_magcube_action(&mut s, a);
+            }
+            Action::Bnb(a) => {
+                bnb_ui::apply_bnb_action(&mut s, a);
+            }
             Action::ToggleFreeBuildTop => {
                 if s.mode == GameMode::FreeBuild {
+                    s.freebuild_v2.apply(freebuild_v2::FbAction::ToggleTopView);
                     if s.pitch > 1.2 {
                         s.pitch = 0.762;
                         s.zoom = 19.;
                         s.message = "回到搭建视角，继续创作。".into();
                     } else {
-                        // Near top-down orthographic view: the whole creation
-                        // fits on screen like a blueprint sheet.
                         s.pitch = 1.32;
                         s.zoom = 17.;
                         s.message = "俯瞰蓝图：整座作品尽收眼底，再点一次回到搭建。".into();
@@ -12186,7 +11923,7 @@ fn world_input(
     scale: Res<UiScale>,
     blockers: Query<(&ComputedNode, &GlobalTransform), Or<(With<WorldInputBlocker>, With<Button>)>>,
 ) {
-    if builder_mode(&s) {
+    if builder_mode(&s) || magcube_ui::is_magcube_mode(s.mode) {
         *g = Gesture::default();
         wheels.clear();
         return;
@@ -12593,21 +12330,13 @@ fn capture_preview(
     };
     *frame += 1;
     if *frame == 5 {
+        if magcube_ui::is_magcube_mode(session.mode) {
+            session.magcube.apply_capture_showcase();
+            session.ui_dirty = true;
+            session.world_dirty = true;
+        }
         if let Ok(state) = std::env::var("MAGNET_BOOK_STATE") {
             match state.as_str() {
-                "literacy-intro" => session.literacy.start(0),
-                "literacy-correct" => {
-                    session.literacy.start(0);
-                    session.literacy.next();
-                    let i = session.literacy.word_index();
-                    session.literacy.select(i);
-                }
-                "literacy-finished" => {
-                    session.literacy.start(0);
-                    session.literacy.finished = true;
-                    session.literacy.progress.completed[0] = true;
-                    session.literacy.progress.xp = 48;
-                }
                 "math-map" => session.math.choosing_level = true,
                 "math-tools" => {
                     session.math_tools = true;
@@ -12635,9 +12364,65 @@ fn capture_preview(
                     }
                 }
                 "freebuild-demo" if session.mode == GameMode::FreeBuild => {
-                    session.work.world = game::free_build_demo_world(0);
-                    session.island_3d_view = true;
-                    session.build = true;
+                    session.freebuild_v2 = freebuild_v2::FreeBuildV2::default();
+                    session.freebuild_v2.trigger_breeze_or_meteor();
+                    for _ in 0..8 {
+                        session.freebuild_v2.tick(0.04);
+                    }
+                }
+                "freebuild-night" if session.mode == GameMode::FreeBuild => {
+                    session.freebuild_v2 = freebuild_v2::FreeBuildV2::default();
+                    session.freebuild_v2.apply(freebuild_v2::FbAction::SetMood(freebuild_v2::SkyMood::Night));
+                    session.freebuild_v2.apply(freebuild_v2::FbAction::SelectTab(freebuild_v2::PaletteTab::Residents));
+                    session.freebuild_v2.trigger_fireworks();
+                    for _ in 0..5 {
+                        session.freebuild_v2.tick(0.04);
+                    }
+                }
+                "cloudbridge-v3" if session.mode == GameMode::CloudBridge => {
+                    session.cloud_walk.choose(3);
+                    for s_i in 0..3 {
+                        session.cloud_walk.progress.stars[s_i] = 3;
+                    }
+                    // Pre-build span 0 (Wood + Stone on wind + Wood) and 1 tile on span 1 for showcase
+                    let span0 = session.cloud_walk.map.spans[0];
+                    session.cloud_walk.material = crate::puzzle_game::Bridge::Wood;
+                    session.cloud_walk.place(span0[0]);
+                    session.cloud_walk.material = crate::puzzle_game::Bridge::Stone;
+                    session.cloud_walk.place(span0[1]);
+                    session.cloud_walk.material = crate::puzzle_game::Bridge::Wood;
+                    session.cloud_walk.place(span0[2]);
+                    let span1 = session.cloud_walk.map.spans[1];
+                    session.cloud_walk.place(span1[0]);
+                }
+                "island-v3" if session.mode == GameMode::Island => {
+                    if let Some(idx) = crate::puzzle_game::Level::index_for_number(PuzzleKind::Robot, 3) {
+                        session.builder_puzzles[1].choose(idx);
+                    }
+                    let g = &mut session.builder_puzzles[1];
+                    if let Some(i1) = crate::puzzle_game::Level::index_for_number(PuzzleKind::Robot, 1) {
+                        g.progress.stars[i1] = 3;
+                    }
+                    if let Some(i2) = crate::puzzle_game::Level::index_for_number(PuzzleKind::Robot, 2) {
+                        g.progress.stars[i2] = 3;
+                    }
+                    let gaps: Vec<usize> = g
+                        .level
+                        .cells
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, c)| c.gap && g.level.active(*i))
+                        .map(|(i, _)| i)
+                        .collect();
+                    if let Some(&first) = gaps.first() {
+                        g.toggle_gap(first);
+                    }
+                    g.add(crate::puzzle_game::Op::Forward);
+                    g.repeat();
+                    g.add(crate::puzzle_game::Op::Right);
+                    g.add(crate::puzzle_game::Op::Forward);
+                    g.repeat();
+                    g.add(crate::puzzle_game::Op::Left);
                 }
                 _ => {}
             }
@@ -13120,6 +12905,16 @@ fn rebuild_ui(
         library_ui(&mut commands, &library_order, &art, layout.compact);
         return;
     }
+    if magcube_ui::is_magcube_mode(s.mode) {
+        magcube_ui::magcube_ui(
+            &mut commands,
+            &s,
+            &art,
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
     if s.mode == GameMode::ForestTrain {
         forest_ui(
             &mut commands,
@@ -13223,8 +13018,14 @@ fn rebuild_ui(
         );
         return;
     }
-    if s.mode == GameMode::Literacy {
-        literacy_ui(&mut commands, &s, &art);
+    if s.mode == GameMode::FreeBuild {
+        freebuild_v2::freebuild_v2_ui(
+            &mut commands,
+            &s,
+            &art,
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
         return;
     }
     if s.mode == GameMode::MusicFactory {
@@ -13306,12 +13107,10 @@ fn rebuild_ui(
         return;
     }
     if s.mode == GameMode::BubbleBomber {
-        bomber_ui(
+        bnb_ui::bnb_ui(
             &mut commands,
             &s,
             &art,
-            layout.compact,
-            layout.width > layout.height,
             layout.width / ui_scale.0,
             layout.height / ui_scale.0,
         );
@@ -16702,14 +16501,23 @@ mod tests {
         sky.enemies = vec![SkyEnemy {
             x: 0.5,
             y: 0.5,
+            vx: 0.,
+            vy: 0.,
             hp: 1,
-            heavy: false,
+            max_hp: 1,
+            kind: SkyEnemyKind::Scout,
+            fire_cd: 2.,
+            aim_timer: 0.,
         }];
         sky.shots = vec![SkyShot {
             x: 0.5,
             y: 0.5,
-            dy: -0.92,
+            vx: 0.,
+            vy: -0.92,
+            dmg: 1,
             friendly: true,
+            kind: SkyShotKind::Plasma,
+            grazed: false,
         }];
         sky.advance(0.);
         assert!(sky.enemies.is_empty());
@@ -16722,9 +16530,8 @@ mod tests {
         let mut sky = SkyGame::new();
         sky.shots.clear();
         sky.advance(0.);
-        assert_eq!(
-            sky.shots.iter().filter(|shot| shot.friendly).count(),
-            2,
+        assert!(
+            sky.shots.iter().filter(|shot| shot.friendly).count() >= 2,
             "the ship should immediately emit its paired energy shots"
         );
     }
@@ -16740,17 +16547,30 @@ mod tests {
             y: 0.5,
             hp: 1,
             max_hp: 1,
-            phase: 0.,
+            phase: 1,
+            move_phase: 0.,
+            left_turret_hp: 0,
+            left_turret_max: 10,
+            right_turret_hp: 0,
+            right_turret_max: 10,
+            fire_cd: 2.,
+            laser_state: 0,
+            laser_timer: 2.,
         });
         sky.shots = vec![SkyShot {
             x: 0.5,
             y: 0.5,
-            dy: -0.92,
+            vx: 0.,
+            vy: -0.92,
+            dmg: 1,
             friendly: true,
+            kind: SkyShotKind::Plasma,
+            grazed: false,
         }];
         sky.advance(0.);
         assert!(sky.boss.is_none());
-        assert!(sky.score >= 720);
+        assert!(sky.score >= 600);
+        assert!(sky.roguelike_choices.is_some());
     }
 
     #[test]
@@ -17607,15 +17427,11 @@ fn animate_math_island(
     s: Res<Session>,
     mut objects: Query<(&mut Transform, &MathBob)>,
 ) {
-    if !matches!(s.mode, GameMode::Math | GameMode::Literacy) {
+    if s.mode != GameMode::Math {
         return;
     }
     let math_energy = (s.math.correct_total.min(6) as f32) * 0.12;
-    let celebrating = if s.mode == GameMode::Literacy {
-        s.literacy.finished || (s.literacy.checked && s.literacy.correct)
-    } else {
-        s.math.solved
-    };
+    let celebrating = s.math.solved;
     for (mut t, bob) in &mut objects {
         let phase = time.elapsed_secs()
             * if bob.rabbit && celebrating {
@@ -18369,592 +18185,6 @@ fn math_ui(commands: &mut Commands, s: &Session, art: &Art, width: f32, height: 
                         label(speech, art, "兔", 25., Color::srgb(0.34, 0.56, 0.31));
                         label(speech, art, feedback, 14., panel_ink);
                     });
-                }
-            });
-        });
-}
-
-fn spawn_literacy_scene(
-    commands: &mut Commands,
-    game: &crate::literacy::Literacy,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    let sphere = meshes.add(Sphere::new(1.).mesh().uv(28, 18));
-    let cube = meshes.add(Cuboid::new(1., 1., 1.));
-    let mint = materials.add(Color::srgb(0.29, 0.72, 0.58));
-    let white = materials.add(Color::srgb(1., 0.99, 0.94));
-    let dark = materials.add(Color::srgb(0.12, 0.22, 0.25));
-    let pink = materials.add(Color::srgb(1., 0.60, 0.61));
-    let gold = materials.add(Color::srgb(1., 0.72, 0.13));
-    let blue = materials.add(Color::srgb(0.24, 0.62, 0.94));
-    let brown = materials.add(Color::srgb(0.56, 0.35, 0.20));
-    let red = materials.add(Color::srgb(1., 0.34, 0.16));
-    let gray = materials.add(Color::srgb(0.51, 0.61, 0.65));
-    let mut part = |pos: Vec3, size: Vec3, mat: Handle<StandardMaterial>, round: bool| {
-        let mut entity = commands.spawn((
-            WorldPiece,
-            Mesh3d(if round { sphere.clone() } else { cube.clone() }),
-            MeshMaterial3d(mat),
-            Transform::from_translation(pos).with_scale(size),
-        ));
-        if pos.y > 0.5 {
-            entity.insert(MathBob {
-                base: pos,
-                phase: 0.,
-                rabbit: false,
-            });
-        }
-    };
-    part(
-        Vec3::new(0., -2.0, 0.),
-        Vec3::new(3.6, 0.25, 2.1),
-        mint.clone(),
-        true,
-    );
-    if !game.map && !game.finished {
-        let center = Vec3::new(0., 1.6, 0.);
-        match game.word_index() {
-            0 => {
-                part(center, Vec3::splat(0.95), gold.clone(), true);
-                for i in 0..12 {
-                    let a = i as f32 * std::f32::consts::TAU / 12.;
-                    part(
-                        center + Vec3::new(a.cos() * 1.35, a.sin() * 1.35, 0.),
-                        Vec3::splat(0.14),
-                        gold.clone(),
-                        true,
-                    );
-                }
-            }
-            1 => {
-                for i in 0..18 {
-                    let a = 0.8 + i as f32 * 4.7 / 17.;
-                    part(
-                        center + Vec3::new(a.cos(), a.sin(), 0.),
-                        Vec3::splat(0.24),
-                        gold.clone(),
-                        true,
-                    );
-                }
-            }
-            2 => {
-                for (x, h) in [(-1.1, 1.3), (0., 2.0), (1.1, 1.1)] {
-                    for j in 0..5 {
-                        let t = j as f32 / 5.;
-                        part(
-                            center + Vec3::new(x, t * h - 0.8, 0.),
-                            Vec3::new(1. - t * 0.8, h / 5., 0.8),
-                            mint.clone(),
-                            false,
-                        );
-                    }
-                }
-            }
-            3 => {
-                for row in 0..3 {
-                    for i in 0..12 {
-                        let x = i as f32 * 0.25 - 1.5;
-                        part(
-                            center
-                                + Vec3::new(x, (x * 3.).sin() * 0.14 + row as f32 * 0.5 - 0.5, 0.),
-                            Vec3::new(0.2, 0.12, 0.15),
-                            blue.clone(),
-                            true,
-                        );
-                    }
-                }
-            }
-            4 => {
-                part(
-                    center - Vec3::Y * 0.6,
-                    Vec3::new(0.35, 1.5, 0.35),
-                    brown.clone(),
-                    false,
-                );
-                for x in [-0.65, 0., 0.65] {
-                    part(
-                        center + Vec3::new(x, 0.45, 0.),
-                        Vec3::new(0.8, 0.9, 0.6),
-                        mint.clone(),
-                        true,
-                    );
-                }
-            }
-            5 => {
-                for (x, h) in [(-0.65, 0.8), (0., 1.25), (0.65, 0.7)] {
-                    part(
-                        center + Vec3::X * x,
-                        Vec3::new(0.45, h, 0.3),
-                        red.clone(),
-                        true,
-                    );
-                }
-                part(
-                    center - Vec3::Y * 0.4,
-                    Vec3::new(0.5, 0.65, 0.4),
-                    gold.clone(),
-                    true,
-                );
-            }
-            6 => {
-                part(
-                    center - Vec3::Y * 0.55,
-                    Vec3::new(2.6, 0.65, 1.4),
-                    brown.clone(),
-                    false,
-                );
-                part(
-                    center + Vec3::Y * 0.2,
-                    Vec3::new(0.10, 0.9, 0.10),
-                    mint.clone(),
-                    false,
-                );
-                part(
-                    center + Vec3::new(0.25, 0.6, 0.),
-                    Vec3::new(0.45, 0.2, 0.18),
-                    mint.clone(),
-                    true,
-                );
-            }
-            7 => {
-                for (x, y, r) in [(-0.7, -0.3, 0.6), (0.5, 0., 0.9), (0., -0.6, 0.5)] {
-                    part(
-                        center + Vec3::new(x, y, 0.),
-                        Vec3::new(r, r * 0.7, r * 0.6),
-                        gray.clone(),
-                        true,
-                    );
-                }
-            }
-            8 => {
-                part(center, Vec3::new(1.25, 0.67, 0.25), pink.clone(), true);
-                part(
-                    center + Vec3::Z * 0.2,
-                    Vec3::new(0.95, 0.35, 0.15),
-                    dark.clone(),
-                    true,
-                );
-            }
-            9 => {
-                part(center, Vec3::new(1.3, 0.65, 0.3), white.clone(), true);
-                part(
-                    center + Vec3::Z * 0.3,
-                    Vec3::new(0.4, 0.5, 0.15),
-                    blue.clone(),
-                    true,
-                );
-                part(
-                    center + Vec3::Z * 0.45,
-                    Vec3::new(0.22, 0.3, 0.1),
-                    dark.clone(),
-                    true,
-                );
-            }
-            10 => {
-                part(
-                    center - Vec3::Y * 0.25,
-                    Vec3::new(0.7, 0.65, 0.25),
-                    pink.clone(),
-                    true,
-                );
-                for i in 0..4 {
-                    part(
-                        center + Vec3::new(-0.5 + i as f32 * 0.33, 0.5, 0.),
-                        Vec3::new(0.14, 0.7 - (i as f32 - 1.5).abs() * 0.13, 0.17),
-                        pink.clone(),
-                        true,
-                    );
-                }
-                part(
-                    center + Vec3::new(-0.85, -0.1, 0.),
-                    Vec3::new(0.3, 0.16, 0.2),
-                    pink.clone(),
-                    true,
-                );
-            }
-            _ => {
-                part(
-                    center - Vec3::Y * 0.2,
-                    Vec3::new(0.5, 0.85, 0.23),
-                    pink.clone(),
-                    true,
-                );
-                for i in 0..5 {
-                    part(
-                        center + Vec3::new(-0.45 + i as f32 * 0.23, 0.7 - i as f32 * 0.07, 0.),
-                        Vec3::splat(0.19 - i as f32 * 0.016),
-                        pink.clone(),
-                        true,
-                    );
-                }
-            }
-        }
-    }
-    drop(part);
-    let base = Vec3::new(0., -1.0, 1.);
-    commands
-        .spawn((
-            WorldPiece,
-            MathBob {
-                base,
-                phase: 0.,
-                rabbit: true,
-            },
-            Transform::from_translation(base),
-            Visibility::default(),
-        ))
-        .with_children(|p| {
-            for (pos, size, mat) in [
-                (Vec3::ZERO, Vec3::new(0.72, 0.75, 0.48), mint.clone()),
-                (
-                    Vec3::new(-0.38, 0.67, 0.),
-                    Vec3::new(0.22, 0.38, 0.22),
-                    mint.clone(),
-                ),
-                (
-                    Vec3::new(0.38, 0.67, 0.),
-                    Vec3::new(0.22, 0.38, 0.22),
-                    mint.clone(),
-                ),
-                (
-                    Vec3::new(0., -0.15, 0.4),
-                    Vec3::new(0.49, 0.4, 0.14),
-                    white.clone(),
-                ),
-                (
-                    Vec3::new(-0.24, 0.25, 0.44),
-                    Vec3::splat(0.08),
-                    dark.clone(),
-                ),
-                (Vec3::new(0.24, 0.25, 0.44), Vec3::splat(0.08), dark.clone()),
-                (
-                    Vec3::new(0., 0.06, 0.53),
-                    Vec3::new(0.12, 0.07, 0.06),
-                    pink.clone(),
-                ),
-                (
-                    Vec3::new(-0.5, -0.65, 0.),
-                    Vec3::new(0.3, 0.16, 0.28),
-                    mint.clone(),
-                ),
-                (
-                    Vec3::new(0.5, -0.65, 0.),
-                    Vec3::new(0.3, 0.16, 0.28),
-                    mint.clone(),
-                ),
-            ] {
-                p.spawn((
-                    Mesh3d(sphere.clone()),
-                    MeshMaterial3d(mat),
-                    Transform::from_translation(pos).with_scale(size),
-                ));
-            }
-        });
-}
-
-fn literacy_ui(commands: &mut Commands, s: &Session, art: &Art) {
-    let g = &s.literacy;
-    let green = Color::srgb(0.24, 0.61, 0.36);
-    let light = Color::srgb(0.91, 0.96, 0.91);
-    commands
-        .spawn((
-            UiRoot,
-            Node {
-                width: Val::Percent(100.),
-                height: Val::Percent(100.),
-                padding: UiRect::all(Val::Px(18.)),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            },
-        ))
-        .with_children(|root| {
-            root.spawn(Node {
-                width: Val::Percent(100.),
-                justify_content: JustifyContent::SpaceBetween,
-                ..row()
-            })
-            .with_children(|p| {
-                label(p, art, "识字小岛", 28., green);
-                label(
-                    p,
-                    art,
-                    format!(
-                        "{} XP  ·  已完成 {}/3",
-                        g.progress.xp,
-                        g.progress.completed.iter().filter(|&&x| x).count()
-                    ),
-                    18.,
-                    INK,
-                );
-                button(
-                    p,
-                    art,
-                    "学习地图",
-                    Action::LiteracyMap,
-                    100.,
-                    36.,
-                    Color::WHITE,
-                    green,
-                );
-                button(p, art, "怎么玩", Action::Help, 90., 44., PAPER, TEAL);
-                button(
-                    p,
-                    art,
-                    "游戏库",
-                    Action::Library,
-                    80.,
-                    36.,
-                    Color::WHITE,
-                    green,
-                );
-            });
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Percent(44.),
-                    right: Val::Px(18.),
-                    top: Val::Px(76.),
-                    bottom: Val::Px(76.),
-                    padding: UiRect::all(Val::Px(20.)),
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    row_gap: Val::Px(7.),
-                    ..default()
-                },
-                BackgroundColor(Color::WHITE),
-                BorderRadius::all(Val::Px(24.)),
-            ))
-            .with_children(|p| {
-                if g.map {
-                    label(p, art, "跟小芽一起，每天认识几个字", 22., INK);
-                    label(p, art, "每站 4 个字 · 看图 / 拼音 / 组词", 15., MUTED);
-                    for (i, name) in crate::literacy::UNITS.iter().enumerate() {
-                        let words = crate::literacy::WORDS[i * 4..i * 4 + 4]
-                            .iter()
-                            .map(|w| w.character)
-                            .collect::<Vec<_>>()
-                            .join("  ");
-                        button(
-                            p,
-                            art,
-                            format!(
-                                "{}  {}    {}",
-                                if g.progress.completed[i] {
-                                    "★"
-                                } else {
-                                    "○"
-                                },
-                                name,
-                                words
-                            ),
-                            Action::LiteracyStart(i),
-                            390.,
-                            56.,
-                            if g.progress.completed[i] {
-                                light
-                            } else {
-                                green
-                            },
-                            if g.progress.completed[i] {
-                                green
-                            } else {
-                                Color::WHITE
-                            },
-                        );
-                    }
-                } else if g.finished {
-                    label(p, art, "★ 这一站完成啦！", 31., green);
-                    label(p, art, "4 个汉字朋友，全部练习完成", 21., INK);
-                    label(p, art, "做错的题也已经重新练过了", 16., MUTED);
-                    label(p, art, "首次完成每站可获得 40 XP", 16., green);
-                    button(
-                        p,
-                        art,
-                        "回到学习地图",
-                        Action::LiteracyMap,
-                        260.,
-                        48.,
-                        green,
-                        Color::WHITE,
-                    );
-                } else {
-                    label(
-                        p,
-                        art,
-                        format!(
-                            "{}  ·  {}  ·  连对 {} 题",
-                            crate::literacy::UNITS[g.unit],
-                            if g.reviewing {
-                                "错题复习".into()
-                            } else {
-                                format!("第 {}/4 个字", g.card + 1)
-                            },
-                            g.combo
-                        ),
-                        15.,
-                        MUTED,
-                    );
-                    if g.stage == 0 {
-                        label(p, art, "认识一个新朋友", 22., INK);
-                        label(p, art, g.word().character, 64., green);
-                        label(p, art, g.word().pinyin, 27., INK);
-                        #[cfg(target_os = "macos")]
-                        button(
-                            p,
-                            art,
-                            "听一听读音",
-                            Action::LiteracySpeak,
-                            160.,
-                            32.,
-                            light,
-                            green,
-                        );
-                        label(p, art, g.word().meaning, 17., MUTED);
-                        label(p, art, format!("组词：{}", g.word().phrase), 21., INK);
-                    } else {
-                        label(
-                            p,
-                            art,
-                            match g.stage {
-                                1 => "看看左边的图，选出对应的字",
-                                2 => "读一读拼音，选出对应的字",
-                                _ => "选一个字，把词语补完整",
-                            },
-                            22.,
-                            INK,
-                        );
-                        if g.stage == 2 {
-                            label(p, art, g.word().pinyin, 46., green);
-                        }
-                        if g.stage == 3 {
-                            label(p, art, g.word().blank, 21., INK);
-                        }
-                        p.spawn(Node {
-                            flex_wrap: FlexWrap::Wrap,
-                            width: Val::Px(360.),
-                            column_gap: Val::Px(12.),
-                            row_gap: Val::Px(7.),
-                            ..row()
-                        })
-                        .with_children(|p| {
-                            for value in g.options() {
-                                let chosen = g.selected == Some(value);
-                                let good = g.checked && value == g.word_index();
-                                let bad = g.checked && chosen && !g.correct;
-                                let bg = if good {
-                                    light
-                                } else if bad {
-                                    Color::srgb(1., 0.88, 0.84)
-                                } else if chosen {
-                                    Color::srgb(0.84, 0.93, 1.)
-                                } else {
-                                    Color::srgb(0.96, 0.97, 0.96)
-                                };
-                                p.spawn((
-                                    Button,
-                                    ButtonTone(bg),
-                                    Action::LiteracySelect(value),
-                                    Node {
-                                        width: Val::Px(170.),
-                                        height: Val::Px(65.),
-                                        justify_content: JustifyContent::Center,
-                                        align_items: AlignItems::Center,
-                                        ..default()
-                                    },
-                                    BackgroundColor(bg),
-                                    BorderRadius::all(Val::Px(14.)),
-                                ))
-                                .with_children(|p| {
-                                    label(
-                                        p,
-                                        art,
-                                        crate::literacy::WORDS[value].character,
-                                        36.,
-                                        if good { green } else { INK },
-                                    );
-                                });
-                            }
-                        });
-                        if g.checked {
-                            label(
-                                p,
-                                art,
-                                if g.correct {
-                                    "答对了！小芽为你跳个舞。".into()
-                                } else {
-                                    format!(
-                                        "这是「{}」，读 {}。直接点正确的字，再试一次。",
-                                        g.word().character,
-                                        g.word().pinyin
-                                    )
-                                },
-                                16.,
-                                if g.correct {
-                                    green
-                                } else {
-                                    Color::srgb(0.72, 0.31, 0.22)
-                                },
-                            );
-                        }
-                    }
-                }
-            });
-            root.spawn(Node {
-                width: Val::Percent(100.),
-                justify_content: JustifyContent::SpaceBetween,
-                ..row()
-            })
-            .with_children(|p| {
-                label(
-                    p,
-                    art,
-                    if g.map {
-                        "小芽陪你学 · 不计时，放心试"
-                    } else if g.reviewing {
-                        "再见一次，就记得更牢"
-                    } else {
-                        "看一看 · 认一认 · 用一用"
-                    },
-                    17.,
-                    green,
-                );
-                if !g.map && !g.finished {
-                    if g.stage == 0 || g.checked {
-                        button(
-                            p,
-                            art,
-                            if g.stage == 0 {
-                                "认识啦，去练习"
-                            } else {
-                                if g.correct {
-                                    "答对了，继续 →"
-                                } else {
-                                    "先跳过，稍后练"
-                                }
-                            },
-                            Action::LiteracyNext,
-                            190.,
-                            46.,
-                            green,
-                            Color::WHITE,
-                        );
-                    } else if g.selected.is_some() {
-                        button(
-                            p,
-                            art,
-                            "检查答案",
-                            Action::LiteracyCheck,
-                            190.,
-                            46.,
-                            green,
-                            Color::WHITE,
-                        );
-                    } else {
-                        label(p, art, "轻点汉字就能作答", 18., MUTED);
-                    }
                 }
             });
         });
@@ -22829,627 +22059,6 @@ fn assault_atlas_sprite(
     ));
 }
 
-// Touch controls keep the same visual language as the flight HUD.
-fn sky_control_button(
-    parent: &mut ChildSpawnerCommands,
-    art: &Art,
-    direction: i8,
-    compact: bool,
-    landscape: bool,
-) {
-    let cyan = Color::srgb(0.64, 0.94, 1.0);
-    let size = if landscape {
-        56.
-    } else if compact {
-        88.
-    } else {
-        104.
-    };
-    parent
-        .spawn((
-            Button,
-            ButtonTone(Color::srgb(0.08, 0.30, 0.62)),
-            Action::SkyMove(direction),
-            Node {
-                width: Val::Px(size),
-                height: Val::Px(size),
-                min_height: Val::Px(size),
-                border: UiRect::all(Val::Px(3.)),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgb(0.08, 0.30, 0.62)),
-            BorderColor(cyan),
-            BorderRadius::all(Val::Percent(50.)),
-        ))
-        .with_children(|p| {
-            label(
-                p,
-                art,
-                if direction < 0 { "←" } else { "→" },
-                if landscape { 30. } else { 42. },
-                cyan,
-            )
-        });
-}
-
-fn sky_secondary_button(
-    parent: &mut ChildSpawnerCommands,
-    art: &Art,
-    action: Action,
-    symbol: &str,
-    caption: &str,
-    compact: bool,
-    landscape: bool,
-) {
-    let size = if landscape {
-        46.
-    } else if compact {
-        66.
-    } else {
-        76.
-    };
-    let bg = Color::srgb(0.035, 0.20, 0.42);
-    parent
-        .spawn((
-            Button,
-            ButtonTone(bg),
-            action,
-            Node {
-                width: Val::Px(size),
-                height: Val::Px(size),
-                min_height: Val::Px(size),
-                border: UiRect::all(Val::Px(2.)),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-            BackgroundColor(bg),
-            BorderColor(Color::srgb(0.49, 0.84, 1.0)),
-            BorderRadius::all(Val::Percent(50.)),
-        ))
-        .with_children(|p| {
-            label(
-                p,
-                art,
-                symbol,
-                if landscape {
-                    17.
-                } else if compact {
-                    25.
-                } else {
-                    30.
-                },
-                Color::WHITE,
-            );
-            if !landscape {
-                label(
-                    p,
-                    art,
-                    caption,
-                    if compact { 11. } else { 13. },
-                    Color::srgb(0.72, 0.90, 1.0),
-                );
-            }
-        });
-}
-
-fn sky_ui(commands: &mut Commands, s: &Session, art: &Art, compact: bool, width: f32, height: f32) {
-    let g = &s.sky;
-    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
-        backdrop_cover_bounds(width, height, 941., 1672.);
-    let landscape = width > height;
-    let field_top = if landscape {
-        84.
-    } else if compact {
-        88.
-    } else {
-        106.
-    };
-    let field_bottom = if landscape {
-        62.
-    } else if compact {
-        144.
-    } else {
-        158.
-    };
-    let plane_size = (width * 0.24).clamp(90., 158.);
-    let enemy_size = (width * 0.16).clamp(58., 104.);
-    let cyan = Color::srgb(0.29, 0.88, 1.0);
-    let coral = Color::srgb(1.0, 0.35, 0.36);
-    let navy = Color::srgb(0.015, 0.055, 0.17);
-    let soft = Color::srgb(0.69, 0.85, 0.98);
-    commands
-        .spawn((
-            UiRoot,
-            Node {
-                width: Val::Percent(100.),
-                height: Val::Percent(100.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(navy),
-        ))
-        .with_children(|root| {
-            root.spawn((
-                ImageNode::new(art.sky_backdrop.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(backdrop_left),
-                    top: Val::Px(backdrop_top),
-                    width: Val::Px(backdrop_width),
-                    height: Val::Px(backdrop_height),
-                    ..default()
-                },
-            ));
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: Val::Px(field_top),
-                    bottom: Val::Px(field_bottom),
-                    left: Val::Px(if compact { 10. } else { 32. }),
-                    right: Val::Px(if compact { 10. } else { 32. }),
-                    border: UiRect::horizontal(Val::Px(1.)),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-                BackgroundColor(Color::srgba(0.01, 0.03, 0.10, 0.08)),
-                BorderColor(Color::srgba(0.31, 0.73, 1.0, 0.35)),
-            ))
-            .with_children(|field| {
-                // The background plate supplies the nebula; faint guides stay behind gameplay.
-                for x in [25., 50., 75.] {
-                    field.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Percent(x),
-                            top: Val::Px(0.),
-                            bottom: Val::Px(0.),
-                            width: Val::Px(1.),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.55, 0.82, 1.0, 0.08)),
-                    ));
-                }
-                // Two star sizes drift at different speeds with the play field.
-                for (x, y, size) in [
-                    (7., 9., 3.),
-                    (18., 28., 2.),
-                    (29., 14., 4.),
-                    (38., 43., 2.),
-                    (54., 7., 3.),
-                    (66., 26., 2.),
-                    (78., 13., 4.),
-                    (91., 36., 2.),
-                    (10., 72., 2.),
-                    (23., 58., 3.),
-                    (47., 68., 2.),
-                    (61., 51., 3.),
-                    (74., 77., 2.),
-                    (88., 62., 3.),
-                ] {
-                    field.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Percent(x),
-                            top: Val::Percent((y + g.star_scroll * (75. + size * 8.)) % 100.),
-                            width: Val::Px(size),
-                            height: Val::Px(size),
-                            ..default()
-                        },
-                        BackgroundColor(if size >= 3. {
-                            Color::srgba(0.50, 0.93, 1.0, 0.92)
-                        } else {
-                            Color::srgba(0.95, 0.96, 1.0, 0.72)
-                        }),
-                        BorderRadius::all(Val::Px(size)),
-                    ));
-                }
-                for (x, y) in [(13., 18.), (83., 27.), (24., 55.), (72., 80.), (46., 38.)] {
-                    field.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Percent(x),
-                            top: Val::Percent((y + g.star_scroll * 120.) % 100.),
-                            width: Val::Px(2.),
-                            height: Val::Px(28.),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.52, 0.88, 1.0, 0.24)),
-                        BorderRadius::all(Val::Px(2.)),
-                    ));
-                }
-                for rock in &g.rocks {
-                    let size = rock.size * width * 1.5;
-                    field.spawn((
-                        ImageNode::new(art.sky_asteroid.clone()),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Percent(rock.x * 100.),
-                            margin: UiRect::left(Val::Px(-size * 0.5)),
-                            top: Val::Percent(rock.y * 100.),
-                            width: Val::Px(size),
-                            height: Val::Px(size),
-                            ..default()
-                        },
-                    ));
-                }
-                if let Some(boss) = &g.boss {
-                    let boss_width = (width * 0.68).clamp(220., 390.);
-                    field.spawn((
-                        ImageNode::new(art.sky_boss.clone()),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Percent(boss.x * 100.),
-                            margin: UiRect::left(Val::Px(-boss_width * 0.5)),
-                            top: Val::Percent(boss.y * 100.),
-                            width: Val::Px(boss_width),
-                            height: Val::Px(boss_width * 0.52),
-                            ..default()
-                        },
-                    ));
-                }
-                for enemy in &g.enemies {
-                    let size = if enemy.heavy {
-                        enemy_size * 1.18
-                    } else {
-                        enemy_size
-                    };
-                    field.spawn((
-                        ImageNode::new(art.sky_enemy.clone()),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Percent(enemy.x * 100.),
-                            margin: UiRect::left(Val::Px(-size * 0.5)),
-                            top: Val::Percent(enemy.y * 100.),
-                            width: Val::Px(size),
-                            height: Val::Px(size),
-                            ..default()
-                        },
-                    ));
-                }
-                for shot in &g.shots {
-                    field
-                        .spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Percent(shot.x * 100.),
-                                margin: UiRect::left(Val::Px(-7.)),
-                                top: Val::Percent(shot.y * 100.),
-                                width: Val::Px(14.),
-                                height: Val::Px(if shot.friendly { 29. } else { 23. }),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                ..default()
-                            },
-                            BackgroundColor(if shot.friendly {
-                                Color::srgba(0.14, 0.88, 1.0, 0.28)
-                            } else {
-                                Color::srgba(1.0, 0.28, 0.34, 0.26)
-                            }),
-                            BorderRadius::all(Val::Px(8.)),
-                        ))
-                        .with_children(|glow| {
-                            glow.spawn((
-                                Node {
-                                    width: Val::Px(if shot.friendly { 6. } else { 7. }),
-                                    height: Val::Px(if shot.friendly { 23. } else { 17. }),
-                                    ..default()
-                                },
-                                BackgroundColor(if shot.friendly { cyan } else { coral }),
-                                BorderRadius::all(Val::Px(5.)),
-                            ));
-                        });
-                }
-                field.spawn((
-                    ImageNode::new(art.sky_player.clone()),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Percent(g.x * 100.),
-                        margin: UiRect::left(Val::Px(-plane_size * 0.5)),
-                        top: Val::Percent(69.),
-                        width: Val::Px(plane_size),
-                        height: Val::Px(plane_size * 1.35),
-                        ..default()
-                    },
-                ));
-            });
-
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(if compact { 8. } else { 24. }),
-                    right: Val::Px(if compact { 8. } else { 24. }),
-                    top: Val::Px(if compact { 6. } else { 12. }),
-                    height: Val::Px(if compact { 76. } else { 88. }),
-                    padding: UiRect::horizontal(Val::Px(if compact { 9. } else { 18. })),
-                    border: UiRect::all(Val::Px(2.)),
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Center,
-                    ..row()
-                },
-                BackgroundColor(Color::srgba(0.02, 0.12, 0.31, 0.92)),
-                BorderColor(cyan),
-                BorderRadius::all(Val::Px(22.)),
-            ))
-            .with_children(|top| {
-                top.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(1.),
-                    ..default()
-                })
-                .with_children(|p| {
-                    p.spawn(Node {
-                        align_items: AlignItems::Center,
-                        column_gap: Val::Px(5.),
-                        ..row()
-                    })
-                    .with_children(|brand| {
-                        label(brand, art, "◉", if compact { 25. } else { 31. }, cyan);
-                        label(
-                            brand,
-                            art,
-                            "星际飞行队",
-                            if compact { 20. } else { 27. },
-                            Color::WHITE,
-                        );
-                    });
-                    label(
-                        p,
-                        art,
-                        if compact {
-                            format!("第 {}/5 波", g.stage)
-                        } else {
-                            format!("第 {}/5 波 · 星区 {}", g.stage, g.stage)
-                        },
-                        if compact { 12. } else { 15. },
-                        soft,
-                    );
-                });
-                top.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    padding: UiRect::axes(Val::Px(if compact { 8. } else { 14. }), Val::Px(6.)),
-                    ..default()
-                })
-                .insert((
-                    BackgroundColor(Color::srgba(0.03, 0.23, 0.49, 0.85)),
-                    BorderRadius::all(Val::Px(12.)),
-                ))
-                .with_children(|p| {
-                    label(p, art, "得分", if compact { 10. } else { 13. }, soft);
-                    label(
-                        p,
-                        art,
-                        format!("{:05}", g.score),
-                        if compact { 20. } else { 26. },
-                        cyan,
-                    );
-                });
-                top.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: Val::Px(4.),
-                    padding: UiRect::axes(Val::Px(if compact { 7. } else { 12. }), Val::Px(6.)),
-                    ..default()
-                })
-                .insert((
-                    BackgroundColor(Color::srgba(0.03, 0.23, 0.49, 0.85)),
-                    BorderRadius::all(Val::Px(12.)),
-                ))
-                .with_children(|p| {
-                    label(
-                        p,
-                        art,
-                        format!("连击 ×{}", g.combo),
-                        if compact { 12. } else { 16. },
-                        Color::srgb(1., 0.69, 0.35),
-                    );
-                    p.spawn(row()).with_children(|shields| {
-                        for alive in 0..3 {
-                            shields.spawn((
-                                Node {
-                                    width: Val::Px(if compact { 14. } else { 20. }),
-                                    height: Val::Px(if compact { 12. } else { 16. }),
-                                    margin: UiRect::left(Val::Px(3.)),
-                                    ..default()
-                                },
-                                BackgroundColor(if alive < g.lives as usize {
-                                    cyan
-                                } else {
-                                    Color::srgb(0.21, 0.29, 0.42)
-                                }),
-                                BorderRadius::all(Val::Px(5.)),
-                            ));
-                        }
-                    });
-                });
-            });
-            root.spawn(Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(if compact { 12. } else { 34. }),
-                top: Val::Px(field_top + 8.),
-                ..row()
-            })
-            .with_children(|nav| {
-                button(
-                    nav,
-                    art,
-                    "← 返回游戏库",
-                    Action::Library,
-                    if compact { 118. } else { 142. },
-                    if compact { 36. } else { 42. },
-                    Color::srgb(0.02, 0.20, 0.43),
-                    Color::srgb(0.78, 0.95, 1.),
-                );
-            });
-            if let Some(boss) = &g.boss {
-                let health = boss.hp as f32 / boss.max_hp as f32 * 100.;
-                root.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        top: Val::Px(field_top + 50.),
-                        left: Val::Percent(20.),
-                        width: Val::Percent(60.),
-                        padding: UiRect::all(Val::Px(5.)),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        row_gap: Val::Px(2.),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.16, 0.04, 0.18, 0.90)),
-                    BorderRadius::all(Val::Px(10.)),
-                ))
-                .with_children(|panel| {
-                    label(
-                        panel,
-                        art,
-                        format!("BOSS 来袭 · 首领母舰  {}", boss.hp),
-                        if compact { 12. } else { 15. },
-                        coral,
-                    );
-                    panel
-                        .spawn((
-                            Node {
-                                width: Val::Percent(100.),
-                                height: Val::Px(if compact { 8. } else { 11. }),
-                                padding: UiRect::all(Val::Px(1.)),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgb(0.16, 0.18, 0.32)),
-                            BorderRadius::all(Val::Px(5.)),
-                        ))
-                        .with_children(|bar| {
-                            bar.spawn((
-                                Node {
-                                    width: Val::Percent(health),
-                                    height: Val::Percent(100.),
-                                    ..default()
-                                },
-                                BackgroundColor(coral),
-                                BorderRadius::all(Val::Px(4.)),
-                            ));
-                        });
-                });
-            }
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.),
-                    right: Val::Px(0.),
-                    bottom: Val::Px(0.),
-                    height: Val::Px(if landscape {
-                        62.
-                    } else if compact {
-                        144.
-                    } else {
-                        158.
-                    }),
-                    border: UiRect::top(Val::Px(2.)),
-                    ..default()
-                },
-                BackgroundColor(Color::srgba(0.02, 0.13, 0.34, 0.94)),
-                BorderColor(Color::srgba(0.35, 0.79, 1.0, 0.82)),
-            ));
-            if !landscape {
-                root.spawn(Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(14.),
-                    right: Val::Px(14.),
-                    bottom: Val::Px(7.),
-                    justify_content: JustifyContent::Center,
-                    ..row()
-                })
-                .with_children(|hint| {
-                    label(
-                        hint,
-                        art,
-                        "左右移动 · 自动开火",
-                        if compact { 10. } else { 13. },
-                        soft,
-                    );
-                });
-            }
-            root.spawn(Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.),
-                right: Val::Px(0.),
-                bottom: Val::Px(if landscape {
-                    3.
-                } else if compact {
-                    34.
-                } else {
-                    42.
-                }),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(if landscape {
-                    6.
-                } else if compact {
-                    6.
-                } else {
-                    12.
-                }),
-                ..row()
-            })
-            .with_children(|pad| {
-                sky_secondary_button(pad, art, Action::SkyReset, "R", "重来", compact, landscape);
-                sky_control_button(pad, art, -1, compact, landscape);
-                sky_control_button(pad, art, 1, compact, landscape);
-                sky_secondary_button(pad, art, Action::Help, "Ⅱ", "暂停", compact, landscape);
-            });
-            if g.failed {
-                root.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        align_self: AlignSelf::Center,
-                        justify_self: JustifySelf::Center,
-                        width: Val::Px(if compact { 300. } else { 370. }),
-                        height: Val::Px(if compact { 204. } else { 216. }),
-                        padding: UiRect::all(Val::Px(18.)),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        row_gap: Val::Px(12.),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.08, 0.13, 0.18, 0.91)),
-                    BorderRadius::all(Val::Px(16.)),
-                ))
-                .with_children(|panel| {
-                    label(panel, art, "战机受损", 24., Color::WHITE);
-                    label(panel, art, format!("本次得分 {}", g.score), 15., SOFT);
-                    label(
-                        panel,
-                        art,
-                        format!("到达第 {}/5 波 · 击落 {} 架", g.stage, g.enemies_defeated),
-                        13.,
-                        SOFT,
-                    );
-                    label(
-                        panel,
-                        art,
-                        format!("首领击破 {} 艘", g.bosses_defeated),
-                        13.,
-                        SOFT,
-                    );
-                    button(
-                        panel,
-                        art,
-                        "重新起飞",
-                        Action::SkyReset,
-                        136.,
-                        44.,
-                        Color::srgb(0.29, 0.60, 0.83),
-                        Color::WHITE,
-                    );
-                });
-            }
-        });
-}
-
 fn bubble_ui(
     commands: &mut Commands,
     s: &Session,
@@ -24705,1578 +23314,16 @@ fn fruit_sprite(parent: &mut ChildSpawnerCommands, art: &Art, kind: u8, bomb: bo
     ));
 }
 
-fn bomber_atlas_image(art: &Art, index: usize) -> ImageNode {
-    // Ice tiles are a dedicated one-row atlas; keep the existing explorer sprite
-    // from the character atlas so the maze and player can be art-directed separately.
-    let (texture, cell, column, row, inset) = if index == 4 {
-        (art.bomber_tiles.clone(), 443.5, 0, 1, 8.)
-    } else {
-        (art.bomber_ice_tiles.clone(), 543., index.min(3), 0, 12.)
-    };
-    let mut image = ImageNode::new(texture);
-    image.rect = Some(Rect::from_corners(
-        Vec2::new(column as f32 * cell + inset, row as f32 * cell + inset),
-        Vec2::new(
-            (column + 1) as f32 * cell - inset,
-            (row + 1) as f32 * cell - inset,
-        ),
-    ));
-    image
-}
-
-fn bomber_ui(
-    commands: &mut Commands,
-    s: &Session,
-    art: &Art,
-    compact: bool,
-    _wide: bool,
-    width: f32,
-    height: f32,
-) {
-    if compact || _wide {
-        bomber_ui_compact(commands, s, art, true, _wide, width, height);
-    } else {
-        bomber_ui_desktop(commands, s, art, width, height);
-    }
-}
-
-fn bomber_ui_compact(
-    commands: &mut Commands,
-    s: &Session,
-    art: &Art,
-    compact: bool,
-    _wide: bool,
-    width: f32,
-    height: f32,
-) {
-    let g = &s.bomber;
-    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
-        backdrop_cover_bounds(width, height, 1672., 941.);
-    let landscape = width > height;
-    let visible_columns = if landscape { BOMBER_COLUMNS } else { 7 };
-    let first_column = if landscape {
-        0
-    } else {
-        (g.player.0 - visible_columns / 2).clamp(0, BOMBER_COLUMNS - visible_columns)
-    };
-    let dpad_size = 58.;
-    let dpad_height = 54.;
-    let cell = if landscape {
-        (height * 0.70 / BOMBER_ROWS as f32).min(width * 0.6375 / BOMBER_COLUMNS as f32)
-    } else {
-        ((height - 210.) / BOMBER_ROWS as f32)
-            .min((width - 24.) / visible_columns as f32)
-            .floor()
-            .clamp(34., 68.)
-    };
-    let board = cell * visible_columns as f32;
-    let board_left = (width - board - 6.) * 0.5;
-    commands
-        .spawn((
-            UiRoot,
-            Node {
-                width: Val::Percent(100.),
-                height: Val::Percent(100.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb(0.035, 0.12, 0.24)),
-        ))
-        .with_children(|root| {
-            root.spawn((
-                ImageNode::new(art.bomber_backdrop.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(backdrop_left),
-                    top: Val::Px(backdrop_top),
-                    width: Val::Px(backdrop_width),
-                    height: Val::Px(backdrop_height),
-                    ..default()
-                },
-            ));
-            if landscape {
-                root.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: Val::Percent(100.),
-                        height: Val::Percent(100.),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0., 0.078, 0.137, 0.33)),
-                ));
-            }
-            root.spawn(Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(if compact { 12. } else { 26. }),
-                right: Val::Px(if compact { 12. } else { 26. }),
-                top: Val::Px(if landscape { 11. } else { 8. }),
-                height: Val::Px(if landscape { 51. } else { 78. }),
-                padding: UiRect::horizontal(Val::Px(if landscape { 15. } else { 10. })),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                ..row()
-            })
-            .insert((
-                BackgroundColor(Color::srgba(0.035, 0.137, 0.216, 0.98)),
-                BorderRadius::all(Val::Px(18.)),
-            ))
-            .with_children(|top| {
-                top.spawn(Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(15.),
-                    top: if landscape { Val::Auto } else { Val::Px(5.) },
-                    ..row()
-                })
-                .with_children(|brand| {
-                    label(
-                        brand,
-                        art,
-                        "泡泡爆破王",
-                        if compact { 20. } else { 29. },
-                        Color::WHITE,
-                    );
-                });
-                top.spawn(Node {
-                    position_type: PositionType::Absolute,
-                    left: if landscape {
-                        Val::Percent(33.9)
-                    } else {
-                        Val::Px(12.)
-                    },
-                    top: if landscape { Val::Auto } else { Val::Px(43.) },
-                    column_gap: Val::Px(8.),
-                    ..row()
-                })
-                .with_children(|stats| {
-                    label(
-                        stats,
-                        art,
-                        format!("第 {} 关", g.round),
-                        if compact { 16. } else { 21. },
-                        Color::WHITE,
-                    );
-                    label(
-                        stats,
-                        art,
-                        format!(
-                            "{:02}:{:02}",
-                            (g.remaining.max(0.) as u32) / 60,
-                            (g.remaining.max(0.) as u32) % 60
-                        ),
-                        if compact { 15. } else { 19. },
-                        Color::srgb(0.75, 0.89, 1.),
-                    );
-                    label(
-                        stats,
-                        art,
-                        format!("爆破分 {:04}", g.score),
-                        if compact { 13. } else { 17. },
-                        Color::srgb(0.56, 0.91, 1.),
-                    );
-                });
-                top.spawn(Node {
-                    position_type: PositionType::Absolute,
-                    left: if landscape {
-                        Val::Percent(61.2)
-                    } else {
-                        Val::Auto
-                    },
-                    right: if landscape {
-                        Val::Auto
-                    } else {
-                        Val::Px(width * 0.30)
-                    },
-                    top: if landscape { Val::Auto } else { Val::Px(41.) },
-                    ..row()
-                })
-                .with_children(|p| {
-                    for i in 0..3 {
-                        label(
-                            p,
-                            art,
-                            if i < g.lives as usize { "♥" } else { "♡" },
-                            if compact { 18. } else { 24. },
-                            if i < g.lives as usize {
-                                Color::srgb(1., 0.30, 0.34)
-                            } else {
-                                Color::srgb(0.55, 0.68, 0.74)
-                            },
-                        );
-                    }
-                });
-                top.spawn(Node {
-                    position_type: PositionType::Absolute,
-                    right: Val::Px(8.),
-                    top: if landscape { Val::Auto } else { Val::Px(4.) },
-                    ..row()
-                })
-                .with_children(|nav| {
-                    button(
-                        nav,
-                        art,
-                        "暂停",
-                        Action::Help,
-                        if landscape { 60. } else { 56. },
-                        if landscape { 40. } else { 31. },
-                        if landscape {
-                            Color::NONE
-                        } else {
-                            Color::srgb(0.12, 0.35, 0.55)
-                        },
-                        Color::WHITE,
-                    );
-                    button(
-                        nav,
-                        art,
-                        "游戏库",
-                        Action::Library,
-                        if landscape {
-                            if compact { 70. } else { 88. }
-                        } else {
-                            62.
-                        },
-                        if landscape { 40. } else { 31. },
-                        if landscape {
-                            Color::NONE
-                        } else {
-                            Color::srgb(0.12, 0.35, 0.55)
-                        },
-                        Color::WHITE,
-                    );
-                });
-            });
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: Val::Px(if landscape { height * 0.1444 } else { 86. }),
-                    left: Val::Px(board_left),
-                    width: Val::Px(board + 6.),
-                    height: Val::Px(cell * BOMBER_ROWS as f32 + 6.),
-                    border: UiRect::all(Val::Px(3.)),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-                BomberBoard {
-                    first_column,
-                    visible_columns,
-                },
-                BackgroundColor(Color::srgb(0.06, 0.17, 0.30)),
-                BorderColor(Color::srgb(0.10, 0.22, 0.34)),
-                BorderRadius::all(Val::Px(14.)),
-            ))
-            .with_children(|grid| {
-                for y in 0..BOMBER_ROWS {
-                    grid.spawn(Node {
-                        width: Val::Px(board),
-                        height: Val::Px(cell),
-                        flex_shrink: 0.,
-                        column_gap: Val::Px(0.),
-                        ..row()
-                    })
-                    .with_children(|line| {
-                        for local_x in 0..visible_columns {
-                            let x = first_column + local_x;
-                            let brick = g.bricks.contains(&(x, y));
-                            let pillar = x % 2 == 1 && y % 2 == 1;
-                            line.spawn((
-                                Node {
-                                    width: Val::Px(cell),
-                                    height: Val::Px(cell),
-                                    flex_shrink: 0.,
-                                    border: UiRect::all(Val::Px(1.)),
-                                    ..default()
-                                },
-                                BackgroundColor(if brick {
-                                    Color::srgb(0.10, 0.38, 0.62)
-                                } else if pillar {
-                                    Color::srgb(0.07, 0.18, 0.36)
-                                } else if (x - g.player.0).abs() + (y - g.player.1).abs() == 1
-                                    && !g.bombs.iter().any(|b| (b.x, b.y) == (x, y))
-                                {
-                                    Color::srgb(0.20, 0.66, 0.84)
-                                } else {
-                                    Color::srgb(0.09, 0.23, 0.38)
-                                }),
-                                BorderColor(Color::srgba(0.44, 0.78, 0.94, 0.30)),
-                            ))
-                            .with_children(|tile| {
-                                let art_index = if brick {
-                                    if (x + y) % 3 == 0 { 3 } else { 1 }
-                                } else if pillar {
-                                    2
-                                } else {
-                                    0
-                                };
-                                tile.spawn((
-                                    bomber_atlas_image(art, art_index),
-                                    Node {
-                                        position_type: PositionType::Absolute,
-                                        width: Val::Percent(100.),
-                                        height: Val::Percent(100.),
-                                        ..default()
-                                    },
-                                ));
-                                if g.bushes.contains(&(x, y)) {
-                                    tile.spawn((
-                                        Node {
-                                            position_type: PositionType::Absolute,
-                                            left: Val::Px(cell * 0.08),
-                                            top: Val::Px(cell * 0.12),
-                                            width: Val::Px(cell * 0.84),
-                                            height: Val::Px(cell * 0.76),
-                                            align_items: AlignItems::Center,
-                                            justify_content: JustifyContent::Center,
-                                            ..default()
-                                        },
-                                        BackgroundColor(Color::srgb(0.08, 0.42, 0.68)),
-                                        BorderRadius::all(Val::Px(cell * 0.34)),
-                                    ))
-                                    .with_children(|bush| {
-                                        for (dx, dy, shade) in [
-                                            (0.19, 0.22, Color::srgb(0.12, 0.66, 0.89)),
-                                            (0.43, 0.08, Color::srgb(0.39, 0.82, 0.98)),
-                                            (0.65, 0.24, Color::srgb(0.14, 0.55, 0.82)),
-                                            (0.35, 0.44, Color::srgb(0.56, 0.88, 1.0)),
-                                            (0.61, 0.52, Color::srgb(0.19, 0.61, 0.89)),
-                                        ] {
-                                            bush.spawn((
-                                                Node {
-                                                    position_type: PositionType::Absolute,
-                                                    left: Val::Percent(dx * 100.),
-                                                    top: Val::Percent(dy * 100.),
-                                                    width: Val::Percent(34.),
-                                                    height: Val::Percent(43.),
-                                                    ..default()
-                                                },
-                                                BackgroundColor(shade),
-                                                BorderRadius::all(Val::Percent(50.)),
-                                            ));
-                                        }
-                                        bush.spawn((
-                                            Node {
-                                                position_type: PositionType::Absolute,
-                                                left: Val::Percent(40.),
-                                                top: Val::Percent(26.),
-                                                width: Val::Px(cell * 0.12),
-                                                height: Val::Px(cell * 0.12),
-                                                ..default()
-                                            },
-                                            BackgroundColor(Color::srgb(1., 0.82, 0.22)),
-                                            BorderRadius::all(Val::Percent(50.)),
-                                        ));
-                                    });
-                                } else if g.pots.contains(&(x, y)) {
-                                    tile.spawn((
-                                        Node {
-                                            position_type: PositionType::Absolute,
-                                            left: Val::Px(cell * 0.20),
-                                            top: Val::Px(cell * 0.15),
-                                            width: Val::Px(cell * 0.60),
-                                            height: Val::Px(cell * 0.72),
-                                            align_items: AlignItems::Center,
-                                            justify_content: JustifyContent::Center,
-                                            ..default()
-                                        },
-                                        BackgroundColor(Color::srgb(0.08, 0.40, 0.68)),
-                                        BorderColor(Color::srgb(0.46, 0.85, 1.0)),
-                                        BorderRadius::all(Val::Px(cell * 0.22)),
-                                    ))
-                                    .with_children(|pot| {
-                                        pot.spawn((
-                                            Node {
-                                                width: Val::Percent(55.),
-                                                height: Val::Percent(55.),
-                                                ..default()
-                                            },
-                                            BackgroundColor(Color::srgb(0.28, 0.70, 0.90)),
-                                            BorderRadius::all(Val::Percent(50.)),
-                                        ));
-                                    });
-                                }
-                            });
-                        }
-                    });
-                }
-                for pickup in &g.pickups {
-                    if (first_column..first_column + visible_columns).contains(&pickup.x) {
-                        bomber_pickup_marker(
-                            grid,
-                            art,
-                            pickup,
-                            (pickup.x - first_column) as f32 * cell + cell * 0.22,
-                            pickup.y as f32 * cell + cell * 0.22,
-                            cell * 0.56,
-                        );
-                    }
-                }
-                for bomb in &g.bombs {
-                    for (x, y) in g.blast_cells(bomb) {
-                        grid.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px((x - first_column) as f32 * cell + 3.),
-                                top: Val::Px(y as f32 * cell + 3.),
-                                width: Val::Px(cell - 6.),
-                                height: Val::Px(cell - 6.),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(
-                                0.16,
-                                0.72,
-                                1.,
-                                0.20 + (bomb.fuse * 7.).sin().abs() * 0.22,
-                            )),
-                            BorderRadius::all(Val::Px(6.)),
-                        ));
-                    }
-                }
-                for blast in &g.blasts {
-                    grid.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px((blast.x - first_column) as f32 * cell + cell * 0.13),
-                            top: Val::Px(blast.y as f32 * cell + cell * 0.13),
-                            width: Val::Px(cell * (1. - blast.life * 0.5)),
-                            height: Val::Px(cell * (1. - blast.life * 0.5)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.26, 0.90, 1., (blast.life / 0.46).min(1.))),
-                        BorderRadius::all(Val::Px(12.)),
-                    ));
-                }
-                for bomb in &g.bombs {
-                    let pulse = 1. + (bomb.fuse * 9.).sin() * 0.08;
-                    grid.spawn(Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Px((bomb.x - first_column) as f32 * cell + cell * 0.16),
-                        top: Val::Px(bomb.y as f32 * cell + cell * 0.16),
-                        width: Val::Px(cell * 0.68),
-                        height: Val::Px(cell * 0.68),
-                        ..default()
-                    })
-                    .with_children(|node| {
-                        node.spawn((
-                            ImageNode::new(art.bomber_action_bubble.clone()),
-                            Node {
-                                width: Val::Px(cell * 0.68 * pulse),
-                                height: Val::Px(cell * 0.68 * pulse),
-                                ..default()
-                            },
-                        ));
-                        node.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px(9.),
-                                top: Val::Px(6.),
-                                ..default()
-                            },
-                            GlobalZIndex(3),
-                        ))
-                        .with_children(|p| {
-                            label(p, art, format!("{}", bomb.fuse.ceil() as i32), 20., NAVY)
-                        });
-                    });
-                }
-                grid.spawn((
-                    SceneMotion::bob(Vec2::new(
-                        (g.visual_player.x - first_column as f32) * cell + cell * 0.14,
-                        g.visual_player.y * cell + cell * 0.14,
-                    )),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Px(
-                            (g.visual_player.x - first_column as f32) * cell + cell * 0.14,
-                        ),
-                        top: Val::Px(g.visual_player.y * cell + cell * 0.14),
-                        width: Val::Px(cell * 0.72),
-                        height: Val::Px(cell * 0.72),
-                        ..default()
-                    },
-                ))
-                .with_children(|node| {
-                    if g.invulnerable > 0. {
-                        node.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px(-5.),
-                                top: Val::Px(-5.),
-                                width: Val::Px(cell * 0.9),
-                                height: Val::Px(cell * 0.9),
-                                border: UiRect::all(Val::Px(3.)),
-                                ..default()
-                            },
-                            BorderColor(Color::srgb(0.80, 0.98, 1.)),
-                            BorderRadius::all(Val::Px(cell)),
-                        ));
-                    }
-                    node.spawn((
-                        bomber_atlas_image(art, 4),
-                        Node {
-                            width: Val::Percent(100.),
-                            height: Val::Percent(100.),
-                            ..default()
-                        },
-                    ));
-                });
-                for enemy in &g.enemies {
-                    grid.spawn((
-                        SceneMotion::bob(Vec2::new(
-                            (enemy.visual.x - first_column as f32) * cell + cell * 0.16,
-                            enemy.visual.y * cell + cell * 0.16,
-                        )),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(
-                                (enemy.visual.x - first_column as f32) * cell + cell * 0.16,
-                            ),
-                            top: Val::Px(enemy.visual.y * cell + cell * 0.16),
-                            width: Val::Px(cell * 0.68),
-                            height: Val::Px(cell * 0.68),
-                            ..default()
-                        },
-                    ))
-                    .with_children(|node| {
-                        node.spawn((
-                            bomber_monster_image(art, enemy.kind),
-                            Node {
-                                width: Val::Percent(100.),
-                                height: Val::Percent(100.),
-                                ..default()
-                            },
-                        ));
-                    });
-                }
-            });
-            if landscape {
-                bomber_landscape_controls(root, art, width, height);
-                root.spawn(Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(board_left),
-                    right: Val::Px(board_left),
-                    top: Val::Px(height * 0.895),
-                    height: Val::Px(height * 0.052),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                })
-                .with_children(|hint| {
-                    label(hint, art, &g.feedback, 13., Color::srgb(0.77, 0.91, 1.));
-                });
-            } else {
-                root.spawn(Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(if compact { 14. } else { 42. }),
-                    right: Val::Px(if compact { 14. } else { 42. }),
-                    bottom: Val::Px(if compact { 16. } else { 26. }),
-                    padding: UiRect::horizontal(Val::Px(if compact { 8. } else { 16. })),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::SpaceBetween,
-                    column_gap: Val::Px(4.),
-                    ..row()
-                })
-                .insert((
-                    BackgroundColor(Color::srgba(0.025, 0.13, 0.23, 0.52)),
-                    BorderRadius::all(Val::Px(28.)),
-                    BorderColor(Color::srgb(0.25, 0.72, 0.91)),
-                ))
-                .with_children(|controls| {
-                    controls
-                        .spawn(Node {
-                            flex_direction: FlexDirection::Column,
-                            align_items: AlignItems::Center,
-                            row_gap: Val::Px(3.),
-                            ..default()
-                        })
-                        .with_children(|pad| {
-                            button(
-                                pad,
-                                art,
-                                "↑",
-                                Action::BomberMove(0, -1),
-                                dpad_size,
-                                dpad_height,
-                                Color::srgb(0.13, 0.38, 0.65),
-                                Color::WHITE,
-                            );
-                            pad.spawn(row()).with_children(|row| {
-                                button(
-                                    row,
-                                    art,
-                                    "←",
-                                    Action::BomberMove(-1, 0),
-                                    dpad_size,
-                                    dpad_height,
-                                    Color::srgb(0.13, 0.38, 0.65),
-                                    Color::WHITE,
-                                );
-                                button(
-                                    row,
-                                    art,
-                                    "↓",
-                                    Action::BomberMove(0, 1),
-                                    dpad_size,
-                                    dpad_height,
-                                    Color::srgb(0.13, 0.38, 0.65),
-                                    Color::WHITE,
-                                );
-                                button(
-                                    row,
-                                    art,
-                                    "→",
-                                    Action::BomberMove(1, 0),
-                                    dpad_size,
-                                    dpad_height,
-                                    Color::srgb(0.13, 0.38, 0.65),
-                                    Color::WHITE,
-                                );
-                            });
-                        });
-                    bomber_place_button(
-                        controls,
-                        art,
-                        if compact { 104. } else { 142. },
-                        if compact { 66. } else { 88. },
-                        if compact { 13. } else { 17. },
-                    );
-                });
-                root.spawn(Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(if compact { 96. } else { 225. }),
-                    right: Val::Px(if compact { 96. } else { 225. }),
-                    bottom: Val::Px(if compact { 8. } else { 10. }),
-                    justify_content: JustifyContent::Center,
-                    ..row()
-                })
-                .with_children(|hint| {
-                    label(
-                        hint,
-                        art,
-                        &g.feedback,
-                        if compact { 11. } else { 14. },
-                        Color::WHITE,
-                    );
-                });
-            }
-            if g.failed {
-                root.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        align_self: AlignSelf::Center,
-                        justify_self: JustifySelf::Center,
-                        width: Val::Px(300.),
-                        height: Val::Px(206.),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        row_gap: Val::Px(12.),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.05, 0.12, 0.20, 0.92)),
-                    BorderRadius::all(Val::Px(18.)),
-                ))
-                .with_children(|panel| {
-                    label(panel, art, "被水泡困住啦", 24., Color::WHITE);
-                    label(panel, art, format!("本次得分 {}", g.score), 15., SOFT);
-                    button(
-                        panel,
-                        art,
-                        "重新闯关",
-                        Action::BomberReset,
-                        136.,
-                        44.,
-                        Color::srgb(0.26, 0.62, 0.88),
-                        Color::WHITE,
-                    );
-                    button(
-                        panel,
-                        art,
-                        "回到游戏库",
-                        Action::Library,
-                        136.,
-                        42.,
-                        if landscape {
-                            Color::NONE
-                        } else {
-                            Color::srgb(0.12, 0.35, 0.55)
-                        },
-                        Color::WHITE,
-                    );
-                });
-            }
-        });
-}
-
-fn bomber_landscape_controls(root: &mut ChildSpawnerCommands, art: &Art, width: f32, height: f32) {
-    let panel_w = width * 0.152;
-    for right in [false, true] {
-        root.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: if right {
-                    Val::Auto
-                } else {
-                    Val::Px(width * 0.0146)
-                },
-                right: if right {
-                    Val::Px(width * 0.0146)
-                } else {
-                    Val::Auto
-                },
-                top: Val::Px(height * 0.5185),
-                width: Val::Px(panel_w),
-                height: Val::Px(height * 0.4222),
-                align_items: AlignItems::Center,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-            BackgroundColor(Color::NONE),
-        ))
-        .with_children(|panel| {
-            if right {
-                panel
-                    .spawn((
-                        BomberTouchPlace,
-                        Node {
-                            width: Val::Percent(100.),
-                            height: Val::Percent(100.),
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
-                            flex_direction: FlexDirection::Column,
-                            row_gap: Val::Px(12.),
-                            ..default()
-                        },
-                    ))
-                    .with_children(|action| {
-                        action.spawn((
-                            ImageNode::new(art.bomber_action_bubble.clone()),
-                            Node {
-                                width: Val::Px(panel_w * 0.72),
-                                height: Val::Px(panel_w * 0.72),
-                                ..default()
-                            },
-                        ));
-                        label(action, art, "放置泡泡", 15., Color::WHITE);
-                        label(action, art, "支持边走边放", 12., Color::WHITE);
-                    });
-            } else {
-                panel
-                    .spawn(Node {
-                        margin: UiRect::top(Val::Px(16.)),
-                        ..default()
-                    })
-                    .with_children(|title| {
-                        label(title, art, "拖动摇杆", 15., Color::WHITE);
-                    });
-                panel
-                    .spawn((
-                        BomberJoystick,
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(panel_w * 0.116),
-                            top: Val::Px(height * 0.12),
-                            width: Val::Px(panel_w * 0.768),
-                            height: Val::Px(panel_w * 0.768),
-                            border: UiRect::all(Val::Px(2.)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb(0.09, 0.247, 0.35)),
-                        BorderColor(Color::srgb(0.51, 0.80, 0.89)),
-                        BorderRadius::all(Val::Percent(50.)),
-                    ))
-                    .with_children(|pad| {
-                        for (symbol, x, y) in [
-                            ("↑", 43., 0.),
-                            ("↓", 43., 76.),
-                            ("←", 3., 38.),
-                            ("→", 80., 38.),
-                        ] {
-                            pad.spawn(Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Percent(x),
-                                top: Val::Percent(y),
-                                ..default()
-                            })
-                            .with_children(|arrow| {
-                                label(arrow, art, symbol, 15., Color::WHITE);
-                            });
-                        }
-                        pad.spawn((
-                            BomberJoystickKnob,
-                            Node {
-                                position_type: PositionType::Absolute,
-                                width: Val::Percent(46.),
-                                height: Val::Percent(46.),
-                                left: Val::Percent(27.),
-                                top: Val::Percent(27.),
-                                border: UiRect::all(Val::Px(2.)),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgb(0.247, 0.604, 0.753)),
-                            BorderColor(Color::srgb(0.78, 0.95, 1.)),
-                            BorderRadius::all(Val::Percent(50.)),
-                        ));
-                    });
-                panel
-                    .spawn(Node {
-                        position_type: PositionType::Absolute,
-                        bottom: Val::Px(16.),
-                        ..default()
-                    })
-                    .with_children(|hint| {
-                        label(hint, art, "松手即停止", 12., Color::WHITE);
-                    });
-            }
-        });
-    }
-}
-
 fn bomber_joystick_direction(offset: Vec2, radius: f32) -> Option<(i8, i8)> {
-    if offset.length() < radius * 0.18 {
+    let min = radius.max(1.) * 0.24;
+    if offset.length() < min {
         return None;
     }
-    if offset.x.abs() > offset.y.abs() {
+    if offset.x.abs() >= offset.y.abs() {
         Some((if offset.x > 0. { 1 } else { -1 }, 0))
     } else {
         Some((0, if offset.y > 0. { 1 } else { -1 }))
     }
-}
-
-fn bomber_monster_image(art: &Art, kind: u8) -> ImageNode {
-    let (texture, cell, column) = if kind < 4 {
-        (art.bomber_monsters.clone(), 543., kind as usize)
-    } else {
-        (art.bomber_extra_monsters.clone(), 724., (kind - 4) as usize)
-    };
-    let inset = 8.;
-    let mut image = ImageNode::new(texture);
-    image.rect = Some(Rect::from_corners(
-        Vec2::new(column as f32 * cell + inset, inset),
-        Vec2::new((column + 1) as f32 * cell - inset, 724. - inset),
-    ));
-    image
-}
-
-fn bomber_desktop_direction(
-    parent: &mut ChildSpawnerCommands,
-    art: &Art,
-    text: &str,
-    action: Action,
-    left: f32,
-    top: f32,
-    width: f32,
-    height: f32,
-) {
-    parent
-        .spawn((
-            Button,
-            action,
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(left),
-                top: Val::Px(top),
-                width: Val::Px(width),
-                height: Val::Px(height),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.10, 0.40, 0.62, 0.72)),
-            BorderColor(Color::srgba(1., 1., 1., 0.78)),
-            BorderRadius::all(Val::Percent(50.)),
-        ))
-        .with_children(|arrow| label(arrow, art, text, height * 0.40, Color::WHITE));
-}
-
-fn bomber_place_button(
-    parent: &mut ChildSpawnerCommands,
-    art: &Art,
-    width: f32,
-    height: f32,
-    font_size: f32,
-) {
-    let bubble_size = width.min(height);
-    parent
-        .spawn((
-            Button,
-            Action::BomberPlace,
-            Node {
-                width: Val::Px(width),
-                height: Val::Px(height),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(Color::NONE),
-            ZIndex(2),
-        ))
-        .with_children(|button| {
-            button.spawn((
-                ImageNode::new(art.bomber_action_bubble.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: Val::Px(bubble_size),
-                    height: Val::Px(bubble_size),
-                    left: Val::Px((width - bubble_size) * 0.5),
-                    top: Val::Px((height - bubble_size) * 0.5),
-                    ..default()
-                },
-            ));
-            button
-                .spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Px(width * 0.04),
-                        right: Val::Px(width * 0.04),
-                        bottom: Val::Px(0.),
-                        height: Val::Px((font_size * 1.65).max(22.)),
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.015, 0.075, 0.14, 0.91)),
-                    BorderRadius::all(Val::Px(font_size)),
-                ))
-                .with_children(|pill| {
-                    label(pill, art, "放置泡泡", font_size, Color::WHITE);
-                });
-        });
-}
-
-fn bomber_pickup_marker(
-    parent: &mut ChildSpawnerCommands,
-    art: &Art,
-    pickup: &BomberPickup,
-    left: f32,
-    top: f32,
-    size: f32,
-) {
-    let (symbol, color) = match pickup.kind {
-        BomberPickupKind::Range => ("↗", Color::srgb(0.05, 0.62, 0.95)),
-        BomberPickupKind::Capacity => ("＋", Color::srgb(0.54, 0.30, 0.88)),
-        BomberPickupKind::Heart => ("♥", Color::srgb(0.93, 0.25, 0.38)),
-    };
-    parent
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(left),
-                top: Val::Px(top),
-                width: Val::Px(size),
-                height: Val::Px(size),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgb(1., 0.91, 0.48)),
-            BorderColor(Color::WHITE),
-            BorderRadius::all(Val::Percent(50.)),
-        ))
-        .with_children(|node| label(node, art, symbol, size * 0.58, color));
-}
-
-fn bomber_ui_desktop(commands: &mut Commands, s: &Session, art: &Art, width: f32, height: f32) {
-    let g = &s.bomber;
-    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
-        backdrop_cover_bounds(width, height, 1672., 941.);
-    let sx = width / 1672.;
-    let sy = height / 941.;
-    // Leave a dedicated right rail for the compact retro status panel.
-    let board_left = width * 0.035;
-    let board_top = height * 0.095;
-    let board_width = width * 0.755;
-    let board_height = height * 0.80;
-    let cell_w = board_width / BOMBER_COLUMNS as f32;
-    let cell_h = board_height / BOMBER_ROWS as f32;
-    let rating = if g.remaining >= 100. {
-        3
-    } else if g.remaining >= 45. {
-        2
-    } else {
-        1
-    };
-    commands
-        .spawn((
-            UiRoot,
-            Node {
-                width: Val::Percent(100.),
-                height: Val::Percent(100.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ))
-        .with_children(|root| {
-            // Full-bleed arena art: controls and the live board float over the whole scene.
-            root.spawn((
-                ImageNode::new(art.bomber_retro_wood.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(backdrop_left),
-                    top: Val::Px(backdrop_top),
-                    width: Val::Px(backdrop_width),
-                    height: Val::Px(backdrop_height),
-                    ..default()
-                },
-            ));
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(board_left),
-                    top: Val::Px(board_top),
-                    width: Val::Px(board_width),
-                    height: Val::Px(board_height),
-                    ..default()
-                },
-                BomberBoard {
-                    first_column: 0,
-                    visible_columns: BOMBER_COLUMNS,
-                },
-            ))
-            .with_children(|grid| {
-                // Fixed stone pillars and destructible objects are laid over the arena floor.
-                for y in 0..BOMBER_ROWS {
-                    for x in 0..BOMBER_COLUMNS {
-                        let left = x as f32 * cell_w;
-                        let top = y as f32 * cell_h;
-                        if g.bushes.contains(&(x, y)) {
-                            grid.spawn((
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    left: Val::Px(left + cell_w * 0.08),
-                                    top: Val::Px(top + cell_h * 0.12),
-                                    width: Val::Px(cell_w * 0.84),
-                                    height: Val::Px(cell_h * 0.76),
-                                    align_items: AlignItems::Center,
-                                    justify_content: JustifyContent::Center,
-                                    ..default()
-                                },
-                                BackgroundColor(Color::srgb(0.08, 0.42, 0.68)),
-                                BorderRadius::all(Val::Px(cell_h * 0.34)),
-                            ))
-                            .with_children(|bush| {
-                                for (dx, dy, shade) in [
-                                    (0.19, 0.22, Color::srgb(0.12, 0.66, 0.89)),
-                                    (0.43, 0.08, Color::srgb(0.39, 0.82, 0.98)),
-                                    (0.65, 0.24, Color::srgb(0.14, 0.55, 0.82)),
-                                    (0.35, 0.44, Color::srgb(0.56, 0.88, 1.0)),
-                                    (0.61, 0.52, Color::srgb(0.19, 0.61, 0.89)),
-                                ] {
-                                    bush.spawn((
-                                        Node {
-                                            position_type: PositionType::Absolute,
-                                            left: Val::Percent(dx * 100.),
-                                            top: Val::Percent(dy * 100.),
-                                            width: Val::Percent(34.),
-                                            height: Val::Percent(43.),
-                                            ..default()
-                                        },
-                                        BackgroundColor(shade),
-                                        BorderRadius::all(Val::Percent(50.)),
-                                    ));
-                                }
-                                bush.spawn((
-                                    Node {
-                                        position_type: PositionType::Absolute,
-                                        left: Val::Percent(40.),
-                                        top: Val::Percent(26.),
-                                        width: Val::Px(7. * sx),
-                                        height: Val::Px(7. * sy),
-                                        ..default()
-                                    },
-                                    BackgroundColor(Color::srgb(1., 0.82, 0.22)),
-                                    BorderRadius::all(Val::Percent(50.)),
-                                ));
-                            });
-                        } else if g.pots.contains(&(x, y)) {
-                            grid.spawn((
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    left: Val::Px(left + cell_w * 0.20),
-                                    top: Val::Px(top + cell_h * 0.15),
-                                    width: Val::Px(cell_w * 0.60),
-                                    height: Val::Px(cell_h * 0.72),
-                                    align_items: AlignItems::Center,
-                                    justify_content: JustifyContent::Center,
-                                    ..default()
-                                },
-                                BackgroundColor(Color::srgb(0.08, 0.40, 0.68)),
-                                BorderColor(Color::srgb(0.46, 0.85, 1.0)),
-                                BorderRadius::all(Val::Px(cell_h * 0.22)),
-                            ))
-                            .with_children(|pot| {
-                                pot.spawn((
-                                    Node {
-                                        width: Val::Percent(55.),
-                                        height: Val::Percent(55.),
-                                        ..default()
-                                    },
-                                    BackgroundColor(Color::srgb(0.28, 0.70, 0.90)),
-                                    BorderRadius::all(Val::Percent(50.)),
-                                ));
-                            });
-                        } else if g.bricks.contains(&(x, y)) {
-                            grid.spawn((
-                                bomber_atlas_image(art, if (x + y) % 4 == 0 { 3 } else { 1 }),
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    left: Val::Px(left),
-                                    top: Val::Px(top),
-                                    width: Val::Px(cell_w),
-                                    height: Val::Px(cell_h),
-                                    ..default()
-                                },
-                            ));
-                        } else if x % 2 == 1 && y % 2 == 1 {
-                            grid.spawn((
-                                bomber_atlas_image(art, 2),
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    left: Val::Px(left),
-                                    top: Val::Px(top),
-                                    width: Val::Px(cell_w),
-                                    height: Val::Px(cell_h),
-                                    ..default()
-                                },
-                            ));
-                        }
-                    }
-                }
-                for pickup in &g.pickups {
-                    bomber_pickup_marker(
-                        grid,
-                        art,
-                        pickup,
-                        pickup.x as f32 * cell_w + cell_w * 0.22,
-                        pickup.y as f32 * cell_h + cell_h * 0.22,
-                        cell_w.min(cell_h) * 0.56,
-                    );
-                }
-                for bomb in &g.bombs {
-                    for (x, y) in g.blast_cells(bomb) {
-                        grid.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px(x as f32 * cell_w),
-                                top: Val::Px(y as f32 * cell_h),
-                                width: Val::Px(cell_w),
-                                height: Val::Px(cell_h),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(
-                                0.10,
-                                0.73,
-                                1.,
-                                0.24 + (bomb.fuse * 7.).sin().abs() * 0.20,
-                            )),
-                            BorderRadius::all(Val::Px(14. * sx)),
-                        ));
-                    }
-                }
-                for blast in &g.blasts {
-                    grid.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(blast.x as f32 * cell_w + cell_w * 0.08),
-                            top: Val::Px(blast.y as f32 * cell_h + cell_h * 0.08),
-                            width: Val::Px(cell_w * 0.84),
-                            height: Val::Px(cell_h * 0.84),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.28, 0.89, 1., (blast.life / 0.46).min(1.))),
-                        BorderRadius::all(Val::Px(22. * sx)),
-                    ));
-                }
-                for bomb in &g.bombs {
-                    let pulse = 1. + (bomb.fuse * 9.).sin() * 0.08;
-                    grid.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(
-                                bomb.x as f32 * cell_w + cell_w * (0.16 - (pulse - 1.) * 0.3),
-                            ),
-                            top: Val::Px(
-                                bomb.y as f32 * cell_h + cell_h * (0.16 - (pulse - 1.) * 0.3),
-                            ),
-                            width: Val::Px(cell_w * 0.68 * pulse),
-                            height: Val::Px(cell_h * 0.68 * pulse),
-                            ..default()
-                        },
-                        ImageNode::new(art.bomber_action_bubble.clone()),
-                    ));
-                }
-                grid.spawn((
-                    SceneMotion::bob(Vec2::new(
-                        g.visual_player.x * cell_w + cell_w * 0.14,
-                        g.visual_player.y * cell_h + cell_h * 0.12,
-                    )),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Px(g.visual_player.x * cell_w + cell_w * 0.14),
-                        top: Val::Px(g.visual_player.y * cell_h + cell_h * 0.12),
-                        width: Val::Px(cell_w * 0.72),
-                        height: Val::Px(cell_h * 0.76),
-                        ..default()
-                    },
-                    bomber_atlas_image(art, 4),
-                ));
-                for enemy in &g.enemies {
-                    grid.spawn((
-                        SceneMotion::bob(Vec2::new(
-                            enemy.visual.x * cell_w + cell_w * 0.16,
-                            enemy.visual.y * cell_h + cell_h * 0.12,
-                        )),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(enemy.visual.x * cell_w + cell_w * 0.16),
-                            top: Val::Px(enemy.visual.y * cell_h + cell_h * 0.12),
-                            width: Val::Px(cell_w * 0.68),
-                            height: Val::Px(cell_h * 0.76),
-                            ..default()
-                        },
-                        bomber_monster_image(art, enemy.kind),
-                    ));
-                }
-            });
-
-            let hud = Color::srgba(0.015, 0.20, 0.47, 0.97);
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(width * 0.80),
-                    top: Val::Px(height * 0.07),
-                    width: Val::Px(width * 0.18),
-                    height: Val::Px(height * 0.16),
-                    padding: UiRect::horizontal(Val::Px(18. * sx)),
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(16. * sx),
-                    ..row()
-                },
-                BackgroundColor(hud),
-                BorderColor(Color::srgb(0.20, 0.72, 1.)),
-                BorderRadius::all(Val::Px(12. * sy)),
-                ZIndex(6),
-            ))
-            .with_children(|stats| {
-                stats.spawn((
-                    bomber_atlas_image(art, 4),
-                    Node {
-                        width: Val::Px(58. * sx),
-                        height: Val::Px(62. * sy),
-                        ..default()
-                    },
-                ));
-                stats.spawn(row()).with_children(|hearts| {
-                    for i in 0..3 {
-                        label(
-                            hearts,
-                            art,
-                            if i < g.lives as usize { "♥" } else { "♡" },
-                            34. * sy,
-                            if i < g.lives as usize {
-                                Color::srgb(1., 0.28, 0.35)
-                            } else {
-                                Color::srgb(0.48, 0.54, 0.62)
-                            },
-                        );
-                    }
-                });
-            });
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(width * 0.80),
-                    top: Val::Px(height * 0.26),
-                    width: Val::Px(width * 0.18),
-                    height: Val::Px(height * 0.10),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    column_gap: Val::Px(12. * sx),
-                    ..row()
-                },
-                BackgroundColor(hud),
-                BorderColor(Color::srgb(0.20, 0.72, 1.)),
-                BorderRadius::all(Val::Px(12. * sy)),
-                ZIndex(6),
-            ))
-            .with_children(|timer| {
-                label(timer, art, "◴", 42. * sy, Color::WHITE);
-                label(
-                    timer,
-                    art,
-                    format!(
-                        "{:02}:{:02}",
-                        (g.remaining as u32) / 60,
-                        (g.remaining as u32) % 60
-                    ),
-                    38. * sy,
-                    Color::WHITE,
-                );
-            });
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(width * 0.80),
-                    top: Val::Px(height * 0.39),
-                    width: Val::Px(width * 0.18),
-                    height: Val::Px(height * 0.16),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    row_gap: Val::Px(2. * sy),
-                    ..default()
-                },
-                BackgroundColor(hud),
-                BorderColor(Color::srgb(0.20, 0.72, 1.)),
-                BorderRadius::all(Val::Px(12. * sy)),
-                ZIndex(6),
-            ))
-            .with_children(|level| {
-                label(
-                    level,
-                    art,
-                    format!(
-                        "关卡 {}-{}",
-                        g.round.min(BOMBER_MAX_ROUNDS),
-                        BOMBER_MAX_ROUNDS
-                    ),
-                    27. * sy,
-                    Color::WHITE,
-                );
-                level.spawn(row()).with_children(|stars| {
-                    for i in 0..3 {
-                        label(
-                            stars,
-                            art,
-                            "★",
-                            30. * sy,
-                            if i < rating {
-                                Color::srgb(1., 0.77, 0.11)
-                            } else {
-                                Color::srgb(0.25, 0.33, 0.47)
-                            },
-                        );
-                    }
-                });
-            });
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: Val::Px(width * 0.015),
-                    top: Val::Px(height * 0.70),
-                    ..row()
-                },
-                ZIndex(7),
-            ))
-            .with_children(|pause| bomber_ui_pause_button(pause, art, g, sx, sy));
-
-            // Floating left thumb pad and right water-bubble action.
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(width * 0.02),
-                    bottom: Val::Px(height * 0.035),
-                    width: Val::Px(width * 0.20),
-                    height: Val::Px(height * 0.28),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-                BackgroundColor(Color::srgba(0.03, 0.18, 0.28, 0.18)),
-                BorderColor(Color::srgba(1., 1., 1., 0.38)),
-                BorderRadius::all(Val::Percent(50.)),
-                ZIndex(8),
-            ))
-            .with_children(|pad| {
-                bomber_desktop_direction(
-                    pad,
-                    art,
-                    "▲",
-                    Action::BomberMove(0, -1),
-                    102. * sx,
-                    17. * sy,
-                    66. * sx,
-                    66. * sy,
-                );
-                bomber_desktop_direction(
-                    pad,
-                    art,
-                    "◀",
-                    Action::BomberMove(-1, 0),
-                    17. * sx,
-                    97. * sy,
-                    66. * sx,
-                    66. * sy,
-                );
-                bomber_desktop_direction(
-                    pad,
-                    art,
-                    "▶",
-                    Action::BomberMove(1, 0),
-                    187. * sx,
-                    97. * sy,
-                    66. * sx,
-                    66. * sy,
-                );
-                bomber_desktop_direction(
-                    pad,
-                    art,
-                    "▼",
-                    Action::BomberMove(0, 1),
-                    102. * sx,
-                    177. * sy,
-                    66. * sx,
-                    66. * sy,
-                );
-                pad.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Px(100. * sx),
-                        top: Val::Px(95. * sy),
-                        width: Val::Px(70. * sx),
-                        height: Val::Px(70. * sy),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.82, 0.92, 0.96, 0.60)),
-                    BorderColor(Color::srgba(1., 1., 1., 0.7)),
-                    BorderRadius::all(Val::Percent(50.)),
-                ));
-            });
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: Val::Px(width * 0.015),
-                    bottom: Val::Px(height * 0.035),
-                    ..default()
-                },
-                ZIndex(8),
-            ))
-            .with_children(|action| {
-                bomber_place_button(action, art, 220. * sx, 250. * sy, 23. * sy)
-            });
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(width * 0.24),
-                    right: Val::Px(width * 0.22),
-                    bottom: Val::Px(height * 0.02),
-                    justify_content: JustifyContent::Center,
-                    ..row()
-                },
-                ZIndex(9),
-            ))
-            .with_children(|hint| label(hint, art, &g.feedback, 20. * sy, Color::WHITE));
-
-            if g.paused || g.failed || g.won {
-                root.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: Val::Percent(100.),
-                        height: Val::Percent(100.),
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(
-                        0.01,
-                        0.06,
-                        0.12,
-                        if g.paused { 0.56 } else { 0.74 },
-                    )),
-                    ZIndex(20),
-                ))
-                .with_children(|modal| {
-                    modal
-                        .spawn((
-                            Node {
-                                width: Val::Px(420. * sx),
-                                height: Val::Px(330. * sy),
-                                flex_direction: FlexDirection::Column,
-                                align_items: AlignItems::Center,
-                                justify_content: JustifyContent::Center,
-                                row_gap: Val::Px(16. * sy),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.025, 0.13, 0.24, 0.96)),
-                            BorderColor(Color::srgb(0.25, 0.72, 0.95)),
-                            BorderRadius::all(Val::Px(28. * sx)),
-                        ))
-                        .with_children(|card| {
-                            label(
-                                card,
-                                art,
-                                if g.won {
-                                    "闯关成功！"
-                                } else if g.failed {
-                                    "挑战结束"
-                                } else {
-                                    "游戏暂停"
-                                },
-                                38. * sy,
-                                Color::WHITE,
-                            );
-                            label(
-                                card,
-                                art,
-                                format!("得分 {} · 本关 {} 星", g.score, rating),
-                                22. * sy,
-                                Color::srgb(0.67, 0.9, 1.),
-                            );
-                            if g.failed || g.won {
-                                button(
-                                    card,
-                                    art,
-                                    "再玩一次",
-                                    Action::BomberReset,
-                                    172. * sx,
-                                    58. * sy,
-                                    Color::srgb(0.02, 0.58, 0.92),
-                                    Color::WHITE,
-                                );
-                            } else {
-                                button(
-                                    card,
-                                    art,
-                                    "继续游戏",
-                                    Action::BomberTogglePause,
-                                    172. * sx,
-                                    58. * sy,
-                                    Color::srgb(0.02, 0.58, 0.92),
-                                    Color::WHITE,
-                                );
-                            }
-                            button(
-                                card,
-                                art,
-                                "回到游戏库",
-                                Action::Library,
-                                172. * sx,
-                                54. * sy,
-                                Color::srgb(0.12, 0.35, 0.55),
-                                Color::WHITE,
-                            );
-                        });
-                });
-            }
-        });
-}
-
-fn bomber_ui_pause_button(
-    parent: &mut ChildSpawnerCommands,
-    art: &Art,
-    game: &BomberGame,
-    sx: f32,
-    sy: f32,
-) {
-    button(
-        parent,
-        art,
-        if game.paused { "▶" } else { "Ⅱ" },
-        Action::BomberTogglePause,
-        88. * sx,
-        82. * sy,
-        Color::srgb(0.02, 0.50, 0.91),
-        Color::WHITE,
-    );
 }
 
 fn bubble_color(kind: BubbleKind) -> Color {
@@ -27731,7 +24778,6 @@ fn library_icon(parent: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                 _ => {
                     let symbol = match mode {
                         GameMode::Math => "+",
-                        GameMode::Literacy => "字",
                         GameMode::Firefighters => "火",
                         _ => "游",
                     };
@@ -27992,7 +25038,10 @@ fn sync_game_orientation(
     }
     // Desktop follows the same orientation transition for consistent capture
     // and iteration across target platforms.
-    if cfg!(not(target_os = "android")) && !dual_orientation {
+    if cfg!(not(target_os = "android"))
+        && !dual_orientation
+        && std::env::var_os("MAGNET_CAPTURE_SIZE").is_none()
+    {
         if let Ok(mut window) = windows.single_mut() {
             let phone_preview = std::env::var_os("MAGNET_PHONE_PREVIEW").is_some();
             let (width, height) = if portrait {
@@ -28035,7 +25084,6 @@ mod orientation_tests {
             GameMode::CrystalGarden,
             GameMode::FreeBuild,
             GameMode::Math,
-            GameMode::Literacy,
             GameMode::Firefighters,
             GameMode::Detective,
             GameMode::SpaceFarm,

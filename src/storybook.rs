@@ -1,4 +1,6 @@
 //! Shared, uniformly scaled storybook canvases. Gameplay remains in its original models.
+use super::builder_redesign::{bn, centered};
+use super::builder_v3_kit::*;
 use super::*;
 
 pub(super) struct StorybookArt {
@@ -11,18 +13,13 @@ pub(super) struct StorybookArt {
     restaurant: Handle<Image>,
     restaurant_island: Handle<Image>,
     restaurant_cafe: Handle<Image>,
-    restaurant_path: Handle<Image>,
+    pub(super) restaurant_path: Handle<Image>,
     restaurant_table: Handle<Image>,
-    restaurant_guests: Handle<Image>,
+    pub(super) restaurant_guests: Handle<Image>,
     sudoku_nine: Handle<Image>,
     sudoku_six: Handle<Image>,
     sudoku_controls: Handle<Image>,
     classic: Handle<Image>,
-    literacy_map: Handle<Image>,
-    literacy_map_portrait: Handle<Image>,
-    literacy_lesson: Handle<Image>,
-    literacy_sea: Handle<Image>,
-    literacy_words: Handle<Image>,
     pub(super) moon_dice: Handle<Image>,
     math: Handle<Image>,
     math_map: Handle<Image>,
@@ -68,11 +65,6 @@ pub(super) fn load_storybook(assets: &AssetServer) -> StorybookArt {
         sudoku_nine: load("storybook/sudoku-nine.png"),
         sudoku_six: load("storybook/sudoku-six.png"),
         sudoku_controls: load("storybook/sudoku-controls.png"),
-        literacy_map: load("storybook/literacy-map.png"),
-        literacy_map_portrait: load("storybook/literacy-map-portrait-approved-v1.png"),
-        literacy_lesson: load("storybook/literacy-lesson.png"),
-        literacy_sea: load("builders/island-sea-v3.png"),
-        literacy_words: load("storybook/literacy-words.png"),
         moon_dice: load("storybook/moon-atlas.png"),
         math: load("storybook/math-plate.png"),
         math_map: load("storybook/math-map.png"),
@@ -308,7 +300,6 @@ pub(super) fn storybook_ui(
     match s.mode {
         GameMode::MushroomRun => platform_book(commands, s, art, w, h),
         GameMode::CrystalGarden => restaurant_book(commands, s, art, w, h),
-        GameMode::Literacy => literacy_book(commands, s, art, w, h),
         GameMode::Math => math_book(commands, s, art, w, h),
         GameMode::Classic2048 => canvas(
             commands,
@@ -823,14 +814,17 @@ fn sudoku_six_ui(commands: &mut Commands, game: &SudokuGame, art: &Art, w: f32, 
     );
 }
 
-fn paper(p: &mut ChildSpawnerCommands, art: &Art, r: [f32; 4], k: f32) {
-    sample(
-        p,
-        &art.storybook.literacy_lesson,
-        r,
-        [340., 270., 700., 600.],
-        k,
-    );
+fn paper(p: &mut ChildSpawnerCommands, _art: &Art, r: [f32; 4], k: f32) {
+    p.spawn((
+        area(r, k),
+        BackgroundColor(Color::srgba(0.99, 0.96, 0.90, 0.96)),
+        BorderColor(Color::srgba(0.84, 0.72, 0.56, 0.85)),
+        BorderRadius::all(Val::Px((18. * k).max(4.))),
+    ))
+    .entry::<Node>()
+    .and_modify(move |mut n| {
+        n.border = UiRect::all(Val::Px((2. * k).max(1.)));
+    });
 }
 fn book_key(
     p: &mut ChildSpawnerCommands,
@@ -840,691 +834,18 @@ fn book_key(
     action: Action,
     k: f32,
 ) {
-    sample(
-        p,
-        &art.storybook.literacy_lesson,
-        r,
-        [1175., 313., 1420., 492.],
-        k,
-    );
+    p.spawn((
+        area(r, k),
+        BackgroundColor(Color::srgba(0.99, 0.95, 0.86, 0.97)),
+        BorderColor(Color::srgba(0.80, 0.64, 0.44, 0.90)),
+        BorderRadius::all(Val::Px((22. * k).max(4.))),
+    ))
+    .entry::<Node>()
+    .and_modify(move |mut n| {
+        n.border = UiRect::all(Val::Px((2.2 * k).max(1.)));
+    });
     words(p, art, r, text, 34., INK, k);
     hit(p, r, action, k);
-}
-fn literacy_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
-    let b = &art.storybook;
-    let g = &s.literacy;
-    if g.map {
-        if h > w {
-            cover_canvas(
-                commands,
-                &b.literacy_map_portrait,
-                w,
-                h,
-                Vec2::new(941., 1672.),
-                |p, k| {
-                    for (i, r) in [
-                        [247., 342., 447., 174.],
-                        [250., 753., 442., 174.],
-                        [250., 1090., 442., 178.],
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        hit(p, r, Action::LiteracyStart(i), k);
-                        if g.progress.completed[i] {
-                            words(
-                                p,
-                                art,
-                                [r[0] + 125., r[1] + 115., 205., 48.],
-                                "✓ 已完成",
-                                26.,
-                                TEAL,
-                                k,
-                            );
-                        }
-                    }
-                    hit(p, [485., 59., 203., 92.], Action::Help, k);
-                    hit(p, [701., 59., 204., 92.], Action::Library, k);
-
-                    // Replace the proposal's sample progress markers with the real save state.
-                    for (i, x) in [237., 306., 375.].into_iter().enumerate() {
-                        p.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px((x - 22.) * k),
-                                top: Val::Px(1574. * k),
-                                width: Val::Px(44. * k),
-                                height: Val::Px(44. * k),
-                                border: UiRect::all(Val::Px(4. * k)),
-                                ..default()
-                            },
-                            BackgroundColor(if g.progress.completed[i] {
-                                Color::srgb(0.28, 0.67, 0.22)
-                            } else {
-                                Color::srgb(0.98, 0.88, 0.68)
-                            }),
-                            BorderColor(Color::srgb(0.73, 0.48, 0.22)),
-                            BorderRadius::all(Val::Percent(50.)),
-                            ZIndex(4),
-                        ));
-                        if g.progress.completed[i] {
-                            words(
-                                p,
-                                art,
-                                [x - 20., 1573., 40., 42.],
-                                "✓",
-                                27.,
-                                Color::WHITE,
-                                k,
-                            );
-                        }
-                    }
-                },
-            );
-            return;
-        }
-        canvas(
-            commands,
-            &b.literacy_map,
-            w,
-            h,
-            Vec2::new(1672., 941.),
-            |p, k| {
-                words(
-                    p,
-                    art,
-                    [680., 63., 310., 61.],
-                    format!(
-                        "已完成 {}/3",
-                        g.progress.completed.iter().filter(|&&v| v).count()
-                    ),
-                    36.,
-                    INK,
-                    k,
-                );
-                for (i, r) in [
-                    [130., 185., 460., 430.],
-                    [610., 190., 530., 480.],
-                    [1160., 250., 460., 400.],
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    hit(p, r, Action::LiteracyStart(i), k);
-                    if g.progress.completed[i] {
-                        words(
-                            p,
-                            art,
-                            [r[0] + 100., r[1] + 30., 230., 60.],
-                            "✓ 已完成",
-                            32.,
-                            TEAL,
-                            k,
-                        );
-                    }
-                }
-                hit(p, [1220., 60., 198., 70.], Action::Help, k);
-                hit(p, [1430., 60., 200., 70.], Action::Library, k);
-            },
-        );
-        return;
-    }
-    if g.stage == 2 && w <= 1300. && h <= 1300. {
-        let portrait = h > w;
-        let (grid, clue, controls) = if portrait {
-            (
-                [40., 290., w - 80., h - 590.],
-                [22., 92., w - 44., 132.],
-                [18., h - 80., w - 36., 56.],
-            )
-        } else {
-            (
-                [w * 0.38, 94., w * 0.57, h - 150.],
-                [28., 94., w * 0.30, h - 150.],
-                [w * 0.38, h - 50., w * 0.57, 42.],
-            )
-        };
-        commands
-            .spawn((
-                UiRoot,
-                Node {
-                    width: Val::Percent(100.),
-                    height: Val::Percent(100.),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-                BackgroundColor(Color::srgb(0.10, 0.48, 0.65)),
-            ))
-            .with_children(|root| {
-                root.spawn((
-                    ImageNode::new(b.literacy_sea.clone()),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Px(0.),
-                        right: Val::Px(0.),
-                        top: Val::Px(0.),
-                        bottom: Val::Px(0.),
-                        ..default()
-                    },
-                    ZIndex(-1),
-                ));
-                root.spawn(Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(if portrait { 14. } else { 18. }),
-                    right: Val::Px(if portrait { 14. } else { 18. }),
-                    top: Val::Px(64.),
-                    bottom: Val::Px(if portrait { 14. } else { 12. }),
-                    border: UiRect::all(Val::Px(2.)),
-                    ..default()
-                })
-                .insert((
-                    BackgroundColor(Color::srgb(0.98, 0.95, 0.86)),
-                    BorderColor(Color::srgb(0.55, 0.72, 0.63)),
-                    BorderRadius::all(Val::Px(22.)),
-                ));
-                root.spawn(Node {
-                    width: Val::Percent(100.),
-                    height: Val::Percent(100.),
-                    ..default()
-                })
-                .with_children(|p| {
-                    let title = if portrait {
-                        [126., 10., w - 246., 48.]
-                    } else {
-                        [142., 8., w - 284., 52.]
-                    };
-                    words(
-                        p,
-                        art,
-                        title,
-                        format!(
-                            "{} · 第 {}/4 个字",
-                            crate::literacy::UNITS[g.unit],
-                            g.card + 1
-                        ),
-                        if portrait { 22. } else { 26. },
-                        INK,
-                        1.,
-                    );
-                    let map = [12., 12., 102., 42.];
-                    p.spawn((
-                        Node {
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
-                            ..area(map, 1.)
-                        },
-                        BackgroundColor(Color::srgb(0.93, 0.84, 0.66)),
-                        BorderRadius::all(Val::Px(14.)),
-                    ));
-                    words(p, art, map, "学习地图", 18., INK, 1.);
-                    hit(p, map, Action::LiteracyMap, 1.);
-                    let library = [w - 108., 12., 96., 42.];
-                    p.spawn((
-                        Node {
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
-                            ..area(library, 1.)
-                        },
-                        BackgroundColor(Color::srgb(0.25, 0.54, 0.39)),
-                        BorderRadius::all(Val::Px(14.)),
-                    ));
-                    words(p, art, library, "游戏库", 18., Color::WHITE, 1.);
-                    hit(p, library, Action::Library, 1.);
-                    p.spawn((
-                        Node {
-                            border: UiRect::all(Val::Px(2.)),
-                            ..area(clue, 1.)
-                        },
-                        BackgroundColor(Color::srgba(1., 0.98, 0.89, 0.96)),
-                        BorderColor(Color::srgb(0.75, 0.61, 0.39)),
-                        BorderRadius::all(Val::Px(14.)),
-                    ));
-                    let picture = if portrait {
-                        [clue[0] + 10., clue[1] + 10., 108., 108.]
-                    } else {
-                        [clue[0] + 10., clue[1] + 10., 210., 210.]
-                    };
-                    sample(
-                        p,
-                        &b.literacy_words,
-                        picture,
-                        [
-                            ((g.word_index() % 4) as f32) * 362.,
-                            ((g.word_index() / 4) as f32) * 362.,
-                            ((g.word_index() % 4) as f32) * 362. + 362.,
-                            ((g.word_index() / 4) as f32) * 362. + 362.,
-                        ],
-                        1.,
-                    );
-                    words(
-                        p,
-                        art,
-                        if portrait {
-                            [clue[0] + 130., clue[1] + 16., clue[2] - 146., 96.]
-                        } else {
-                            [clue[0] + 12., clue[1] + 228., clue[2] - 24., 70.]
-                        },
-                        format!("{}  {}", g.word().character, g.word().pinyin),
-                        if portrait { 24. } else { 30. },
-                        INK,
-                        1.,
-                    );
-                    p.spawn((
-                        Node {
-                            border: UiRect::all(Val::Px(3.)),
-                            ..area(grid, 1.)
-                        },
-                        BackgroundColor(Color::srgb(0.97, 0.92, 0.79)),
-                        BorderColor(Color::srgb(0.73, 0.59, 0.38)),
-                        BorderRadius::all(Val::Px(18.)),
-                    ));
-                    for fraction in [0.25, 0.50, 0.75] {
-                        p.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px(grid[0] + grid[2] * fraction),
-                                top: Val::Px(grid[1]),
-                                width: Val::Px(if fraction == 0.50 { 2. } else { 1. }),
-                                height: Val::Px(grid[3]),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(
-                                0.77,
-                                0.59,
-                                0.36,
-                                if fraction == 0.50 { 0.58 } else { 0.30 },
-                            )),
-                        ));
-                        p.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: Val::Px(grid[0]),
-                                top: Val::Px(grid[1] + grid[3] * fraction),
-                                width: Val::Px(grid[2]),
-                                height: Val::Px(if fraction == 0.50 { 2. } else { 1. }),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(
-                                0.77,
-                                0.59,
-                                0.36,
-                                if fraction == 0.50 { 0.58 } else { 0.30 },
-                            )),
-                        ));
-                    }
-                    words(
-                        p,
-                        art,
-                        grid,
-                        g.word().character,
-                        (grid[3] * 0.70).min(260.),
-                        Color::srgb_u8(207, 197, 174),
-                        1.,
-                    );
-                    let mut previous: Option<Vec2> = None;
-                    for point in &g.trace_points {
-                        let current =
-                            Vec2::new(grid[0] + point.x * grid[2], grid[1] + point.y * grid[3]);
-                        if let Some(start) = previous {
-                            let delta = current - start;
-                            let length = delta.length();
-                            if length > 0.1 {
-                                let mid = (start + current) * 0.5;
-                                p.spawn((
-                                    area([mid.x - length * 0.5, mid.y - 5., length, 10.], 1.),
-                                    BackgroundColor(TEAL),
-                                    BorderRadius::all(Val::Percent(50.)),
-                                    Transform::from_rotation(Quat::from_rotation_z(
-                                        delta.y.atan2(delta.x),
-                                    )),
-                                ));
-                            }
-                        } else {
-                            p.spawn((
-                                area([current.x - 5., current.y - 5., 10., 10.], 1.),
-                                BackgroundColor(TEAL),
-                                BorderRadius::all(Val::Percent(50.)),
-                            ));
-                        }
-                        previous = Some(current);
-                    }
-                    let clear = [controls[0], controls[1], controls[2] * 0.45, controls[3]];
-                    let next = [
-                        controls[0] + controls[2] * 0.52,
-                        controls[1],
-                        controls[2] * 0.48,
-                        controls[3],
-                    ];
-                    p.spawn((
-                        Node {
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
-                            ..area(clear, 1.)
-                        },
-                        BackgroundColor(Color::srgb(0.96, 0.88, 0.68)),
-                        BorderRadius::all(Val::Px(12.)),
-                    ));
-                    hit(p, clear, Action::LiteracyTraceClear, 1.);
-                    p.spawn((
-                        Node {
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
-                            ..area(next, 1.)
-                        },
-                        BackgroundColor(Color::srgb(0.27, 0.56, 0.38)),
-                        BorderRadius::all(Val::Px(12.)),
-                    ));
-                    hit(p, next, Action::LiteracyNext, 1.);
-                    words(p, art, clear, "重写", 22., INK, 1.);
-                    words(p, art, next, "下一步 →", 22., Color::WHITE, 1.);
-                });
-            });
-        return;
-    }
-    canvas(
-        commands,
-        &b.literacy_lesson,
-        w,
-        h,
-        Vec2::new(1672., 941.),
-        |p, k| {
-            words(
-                p,
-                art,
-                [590., 27., 505., 65.],
-                format!(
-                    "{} · 第 {}/4 个字",
-                    crate::literacy::UNITS[g.unit],
-                    g.card + 1
-                ),
-                38.,
-                INK,
-                k,
-            );
-            hit(p, [40., 25., 230., 65.], Action::LiteracyMap, k);
-            hit(p, [1240., 25., 185., 65.], Action::Help, k);
-            hit(p, [1440., 25., 190., 65.], Action::Library, k);
-            words(
-                p,
-                art,
-                [1240., 795., 180., 65.],
-                if g.finished {
-                    "返回地图"
-                } else {
-                    "下一步"
-                },
-                if g.finished { 38. } else { 44. },
-                Color::WHITE,
-                k,
-            );
-            for (i, (x, name)) in [
-                (356., "认识汉字"),
-                (610., "看图选字"),
-                (888., "描摹写字"),
-                (1150., "组词填空"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let r = [x, 159., if i == 1 { 214. } else { 199. }, 53.];
-                if i == g.stage {
-                    outline(p, r, k);
-                }
-                words(
-                    p,
-                    art,
-                    r,
-                    name,
-                    30.,
-                    if i == g.stage { TEAL } else { INK },
-                    k,
-                );
-            }
-            let index = g.word_index();
-            let x = (index % 4) as f32 * 362.;
-            let y = (index / 4) as f32 * 362.;
-            sample(
-                p,
-                &b.literacy_words,
-                [280., 239., 548., 570.],
-                [x, y, x + 362., y + 362.],
-                k,
-            );
-            let word = g.word();
-            if g.finished {
-                paper(p, art, [890., 240., 548., 530.], k);
-                words(
-                    p,
-                    art,
-                    [900., 290., 520., 90.],
-                    "这座小岛学完啦！",
-                    46.,
-                    TEAL,
-                    k,
-                );
-                words(
-                    p,
-                    art,
-                    [915., 410., 500., 160.],
-                    format!(
-                        "{}\n已收集 {} XP",
-                        crate::literacy::UNITS[g.unit],
-                        g.progress.xp
-                    ),
-                    38.,
-                    INK,
-                    k,
-                );
-                words(
-                    p,
-                    art,
-                    [945., 610., 440., 95.],
-                    "每天学一点，明天再来玩",
-                    30.,
-                    TEAL,
-                    k,
-                );
-                hit(p, [1215., 779., 280., 90.], Action::LiteracyMap, k);
-                return;
-            }
-            if g.stage == 0 {
-                paper(p, art, [890., 240., 548., 530.], k);
-                words(p, art, [940., 260., 450., 75.], word.pinyin, 52., TEAL, k);
-                words(
-                    p,
-                    art,
-                    [950., 340., 430., 200.],
-                    word.character,
-                    170.,
-                    INK,
-                    k,
-                );
-                words(p, art, [920., 545., 500., 100.], word.meaning, 36., INK, k);
-                words(
-                    p,
-                    art,
-                    [920., 650., 500., 65.],
-                    format!("一起读：{}", word.phrase),
-                    36.,
-                    TEAL,
-                    k,
-                );
-                #[cfg(target_os = "macos")]
-                {
-                    hit(p, [280., 239., 548., 570.], Action::LiteracySpeak, k);
-                }
-            } else {
-                let prompt = match g.stage {
-                    1 => "看看图片，选出对应的汉字".to_owned(),
-                    2 => "沿着浅色字形描一遍".to_owned(),
-                    _ => word.blank.to_owned(),
-                };
-                words(p, art, [896., 239., 540., 64.], prompt, 40., INK, k);
-                if g.stage == 2 {
-                    p.spawn((
-                        Node {
-                            border: UiRect::all(Val::Px(3. * k)),
-                            ..area([936., 307., 460., 358.], k)
-                        },
-                        BackgroundColor(Color::srgb(0.97, 0.92, 0.79)),
-                        BorderColor(Color::srgb(0.73, 0.59, 0.38)),
-                        BorderRadius::all(Val::Px(20. * k)),
-                        ZIndex(1),
-                    ));
-                    words(
-                        p,
-                        art,
-                        [936., 307., 460., 358.],
-                        word.character,
-                        252.,
-                        Color::srgb_u8(207, 197, 174),
-                        k,
-                    );
-                    let mut previous: Option<Vec2> = None;
-                    for point in &g.trace_points {
-                        let current = Vec2::new(936. + point.x * 460., 307. + point.y * 358.);
-                        if let Some(start) = previous {
-                            let delta: Vec2 = current - start;
-                            let length = delta.length();
-                            if length > 0.1 {
-                                let midpoint = (start + current) * 0.5;
-                                p.spawn((
-                                    area(
-                                        [midpoint.x - length * 0.5, midpoint.y - 6., length, 12.],
-                                        k,
-                                    ),
-                                    BackgroundColor(Color::srgb(0.06, 0.39, 0.36)),
-                                    BorderRadius::all(Val::Percent(50.)),
-                                    Transform::from_rotation(Quat::from_rotation_z(
-                                        delta.y.atan2(delta.x),
-                                    )),
-                                    ZIndex(6),
-                                ));
-                            }
-                        } else {
-                            p.spawn((
-                                area([current.x - 6., current.y - 6., 12., 12.], k),
-                                BackgroundColor(Color::srgb(0.06, 0.39, 0.36)),
-                                BorderRadius::all(Val::Percent(50.)),
-                                ZIndex(6),
-                            ));
-                        }
-                        previous = Some(current);
-                    }
-                    words(p, art, [930., 686., 145., 52.], "重写", 25., INK, k);
-                    hit(p, [930., 686., 145., 52.], Action::LiteracyTraceClear, k);
-                } else {
-                    for (i, index) in g.options().into_iter().enumerate() {
-                        let r = [
-                            900. + (i % 2) as f32 * 275.,
-                            313. + (i / 2) as f32 * 193.,
-                            254.,
-                            177.,
-                        ];
-                        if g.selected == Some(index) {
-                            let color = if g.correct {
-                                TEAL
-                            } else {
-                                Color::srgb(0.72, 0.3, 0.22)
-                            };
-                            p.spawn((
-                                Node {
-                                    border: UiRect::all(Val::Px(3. * k)),
-                                    ..area(r, k)
-                                },
-                                BackgroundColor(if g.correct {
-                                    Color::srgba(0.55, 0.78, 0.30, 0.2)
-                                } else {
-                                    Color::srgba(0.9, 0.5, 0.35, 0.15)
-                                }),
-                                BorderColor(color),
-                                BorderRadius::all(Val::Px(25. * k)),
-                            ));
-                            if g.correct {
-                                p.spawn((
-                                    area([r[0] + r[2] - 52., r[1] + 13., 38., 38.], k),
-                                    BackgroundColor(TEAL),
-                                    BorderRadius::all(Val::Percent(50.)),
-                                ));
-                                words(
-                                    p,
-                                    art,
-                                    [r[0] + r[2] - 52., r[1] + 13., 38., 38.],
-                                    "✓",
-                                    27.,
-                                    Color::WHITE,
-                                    k,
-                                );
-                            }
-                        }
-                        words(
-                            p,
-                            art,
-                            r,
-                            crate::literacy::WORDS[index].character,
-                            120.,
-                            if g.selected == Some(index) && g.correct {
-                                TEAL
-                            } else {
-                                INK
-                            },
-                            k,
-                        );
-                        hit(p, r, Action::LiteracySelect(index), k);
-                    }
-                }
-            }
-            let feedback = if g.checked {
-                if g.correct {
-                    format!("答对啦！「{}」{}", word.character, word.meaning)
-                } else {
-                    "再看看图片，换一个试试吧".into()
-                }
-            } else if g.reviewing {
-                "温习一下，再试一次吧".into()
-            } else {
-                "不计时，慢慢想也没关系".into()
-            };
-            if g.stage == 2 {
-                words(
-                    p,
-                    art,
-                    [1080., 686., 320., 52.],
-                    if g.trace_complete() {
-                        "描摹完成！可以下一步"
-                    } else {
-                        "按住并沿字形拖动"
-                    },
-                    26.,
-                    TEAL,
-                    k,
-                );
-            } else {
-                words(
-                    p,
-                    art,
-                    [966., 699., 458., 68.],
-                    feedback,
-                    28.,
-                    if g.checked && !g.correct {
-                        Color::srgb(0.65, 0.3, 0.2)
-                    } else {
-                        TEAL
-                    },
-                    k,
-                );
-            }
-            if g.stage == 0 || g.checked || (g.stage == 2 && g.trace_complete()) {
-                hit(p, [1215., 779., 280., 90.], Action::LiteracyNext, k);
-            } else {
-                p.spawn((
-                    area([1215., 779., 280., 90.], k),
-                    BackgroundColor(Color::srgba(1., 1., 1., 0.3)),
-                ));
-                hit(p, [1215., 779., 280., 90.], Action::LiteracyNext, k);
-            }
-        },
-    );
 }
 fn math_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
     let b = &art.storybook;
@@ -2666,147 +1987,442 @@ fn restaurant_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f
     }
     let design = Vec2::new(1672., 941.);
     let k = (w / design.x).min(h / design.y);
+    let (built, kinds) = s.work.creative_progress();
+    let (route_ok, _) = restaurant_route_status(&s.work);
+    let service = &s.restaurant_service;
+    let rating_str = format!(
+        "{}.{}",
+        service.rating_tenths / 10,
+        service.rating_tenths % 10
+    );
+    let live_status = if !route_ok {
+        "通道受阻 · 请留出石砖小路".to_string()
+    } else if service.open {
+        format!(
+            "动线畅通 · 营业中 {}/4 位客人",
+            (service.served + service.queue).min(4)
+        )
+    } else if service.has_run && service.served >= 4 {
+        "本轮圆满打烊 · 再点开门迎客".to_string()
+    } else {
+        format!("动线畅通 · 家具 {built} 件 · 随时营业")
+    };
+
     commands
         .spawn((
             UiRoot,
             Node {
-                width: Val::Percent(100.),
-                height: Val::Percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
+                width: Val::Px(w),
+                height: Val::Px(h),
+                position_type: PositionType::Absolute,
+                overflow: Overflow::clip(),
                 ..default()
             },
         ))
         .with_children(|root| {
+            // Full-bleed golden-hour sky-island paradise backdrop
+            root.spawn((
+                ImageNode {
+                    image: art.v3.sky_sunset.clone(),
+                    image_mode: NodeImageMode::Stretch,
+                    ..default()
+                },
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::ZERO,
+                    top: Val::ZERO,
+                    width: Val::Px(w),
+                    height: Val::Px(h),
+                    ..default()
+                },
+            ));
+            let ox = (w - design.x * k) * 0.5;
+            let oy = (h - design.y * k) * 0.5;
             root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(ox),
+                top: Val::Px(oy),
                 width: Val::Px(design.x * k),
                 height: Val::Px(design.y * k),
-                flex_shrink: 0.,
-                position_type: PositionType::Relative,
                 ..default()
             })
             .with_children(|p| {
+                // ===== 40% 更宽阔的无遮挡花园浮岛舞台 =====
+                restaurant_floor_plan(p, art, s, 366., 106., 1248., 708., k);
+
+                // ===== 顶部：轻盈暖木奶白悬浮胶囊（彻底杜绝文字溢出！）=====
+                v3_back_button(p, art, [24., 18., 54., 54.], k);
+                v3_wood_badge(
+                    p,
+                    art,
+                    [90., 18., 224., 54.],
+                    art.v3.ico_plate.clone(),
+                    None,
+                    "小小动物餐厅",
+                    k,
+                );
+
+                // Rating capsule (⭐ 4.9 口碑)
+                v3_panel(
+                    p,
+                    [494., 19., 162., 52.],
+                    V3_CREAM,
+                    V3_CREAM_BORDER,
+                    V3_CREAM_LIP,
+                    26.,
+                    k,
+                );
                 p.spawn((
-                    ImageNode::new(art.storybook.restaurant.clone()),
-                    area([0., 0., 1672., 941.], k),
+                    bn(508., 32., 26., 26., k),
+                    ImageNode::new(art.v3.ico_star_on.clone()),
                 ));
-                for r in [
-                    [0., 0., 1672., 125.],
-                    [0., 125., 355., 655.],
-                    [1317., 125., 355., 655.],
-                    [0., 780., 1672., 161.],
-                ] {
-                    p.spawn((WorldInputBlocker, area(r, k)));
-                }
-                let (built, kinds) = s.work.creative_progress();
-                let (_, route) = restaurant_route_status(&s.work);
-                let service = &s.restaurant_service;
-                let top_status = if service.has_run {
-                    format!(
-                        "客人 {}/4 · 排队 {} · {}",
-                        service.served,
-                        service.queue,
-                        service.bottleneck_label()
+                centered(
+                    p,
+                    art,
+                    format!("{rating_str} 口碑"),
+                    [536., 19., 112., 52.],
+                    19.,
+                    Color::srgb(0.76, 0.42, 0.0),
+                    k,
+                );
+
+                // Coins capsule (🪙 285)
+                v3_panel(
+                    p,
+                    [668., 19., 136., 52.],
+                    V3_CREAM,
+                    V3_CREAM_BORDER,
+                    V3_CREAM_LIP,
+                    26.,
+                    k,
+                );
+                p.spawn((
+                    bn(682., 31., 28., 28., k),
+                    ImageNode::new(art.v3.ico_coin.clone()),
+                ));
+                centered(
+                    p,
+                    art,
+                    format!("{}", service.coins),
+                    [712., 19., 84., 52.],
+                    20.,
+                    Color::srgb(0.70, 0.33, 0.03),
+                    k,
+                );
+
+                // Live route & service status capsule
+                let (st_bg, st_bd, st_lip, st_fg) = if route_ok {
+                    (
+                        V3_GREEN_SOFT,
+                        V3_GREEN_BORDER,
+                        Color::srgb(0.14, 0.48, 0.22),
+                        Color::srgb(0.08, 0.38, 0.17),
                     )
                 } else {
-                    format!("家具 {built}/10 · 材料 {kinds}/3 · {route}")
+                    (
+                        V3_DANGER_FILL,
+                        V3_DANGER_BORDER,
+                        Color::srgb(0.72, 0.36, 0.32),
+                        V3_DANGER_INK,
+                    )
                 };
-                words(p, art, [370., 28., 820., 65.], top_status, 22., INK, k);
-                restaurant_floor_plan(p, art, s, 385., 184., 902., 532., k);
-                if service.has_run {
-                    paper(p, art, [632., 118., 463., 50.], k);
-                    words(
+                v3_panel(p, [816., 19., 364., 52.], st_bg, st_bd, st_lip, 26., k);
+                p.spawn((
+                    bn(834., 37., 16., 16., k),
+                    BackgroundColor(if route_ok {
+                        Color::srgb(0.18, 0.76, 0.34)
+                    } else {
+                        Color::srgb(0.88, 0.28, 0.22)
+                    }),
+                    BorderRadius::MAX,
+                ));
+                centered(p, art, live_status, [854., 19., 318., 52.], 17.5, st_fg, k);
+
+                // Right: Order/Check pill + ? Help circle
+                v3_button(
+                    p,
+                    art,
+                    [1414., 19., 134., 52.],
+                    "今日订单",
+                    18.,
+                    V3_INK,
+                    V3_CREAM,
+                    V3_CREAM_BORDER,
+                    V3_CREAM_LIP,
+                    26.,
+                    Action::RestaurantCheck,
+                    k,
+                );
+                v3_help_button(p, art, [1560., 18., 54., 54.], k);
+
+                // ===== 左侧：紧凑「餐厅家具」真实 2.5D 图鉴抽屉（0 方块贴图！）=====
+                v3_panel(
+                    p,
+                    [22., 94., 302., 828.],
+                    V3_CREAM,
+                    V3_CREAM_BORDER,
+                    V3_CREAM_LIP,
+                    28.,
+                    k,
+                );
+                centered(p, art, "餐厅家具", [38., 112., 128., 34.], 22., V3_INK, k);
+                let cnt_r = [196., 114., 110., 30.];
+                p.spawn((
+                    bn(cnt_r[0], cnt_r[1], cnt_r[2], cnt_r[3], k),
+                    BackgroundColor(V3_GREEN_SOFT),
+                    BorderColor(V3_GREEN_BORDER),
+                    BorderRadius::all(Val::Px(15. * k)),
+                ))
+                .entry::<Node>()
+                .and_modify(move |mut n| {
+                    n.border = UiRect::all(Val::Px((1.5 * k).max(1.)));
+                });
+                centered(
+                    p,
+                    art,
+                    format!("已放 {built}/16"),
+                    cnt_r,
+                    15.,
+                    Color::srgb(0.14, 0.47, 0.22),
+                    k,
+                );
+                // Subtle dashed divider line
+                p.spawn((
+                    bn(38., 154., 270., 2., k),
+                    BackgroundColor(Color::srgba(0.84, 0.70, 0.48, 0.7)),
+                ));
+
+                // 2x3 Grid of REAL 2.5D Illustrated Restaurant Furniture!
+                let furn_defs: [(Material, &str, &str, bool); 6] = [
+                    (Material::Wood, "遮阳餐桌", "+2 座位", false),
+                    (Material::Brick, "甜品取餐台", "收益+15%", false),
+                    (Material::Stone, "露天灶台", "出餐提速", false),
+                    (Material::Grass, "花簇绿篱", "颜值 +1", true),
+                    (Material::Crystal, "花园喷泉", "颜值 +2", true),
+                    (Material::Glass, "暖光灯柱", "气氛 +1", false),
+                ];
+                for (i, (mat, name, tag, green_tag)) in furn_defs.into_iter().enumerate() {
+                    let col = (i % 2) as f32;
+                    let row = (i / 2) as f32;
+                    let cx = 36. + col * 140.;
+                    let cy = 170. + row * 222.;
+                    let selected = !s.erase && s.material == mat;
+                    let (fill, bd, lip) = if selected {
+                        (V3_AMBER_FILL, V3_AMBER_BORDER, V3_AMBER_LIP)
+                    } else {
+                        (V3_CREAM_CARD, V3_CREAM_BORDER, V3_CREAM_LIP)
+                    };
+                    v3_button(
                         p,
                         art,
-                        [640., 120., 445., 46.],
-                        service.status(),
-                        18.,
-                        INK,
-                        k,
-                    );
-                    // The service route doubles as a live operations strip: guests move
-                    // from the entrance toward the kitchen while the queue advances.
-                    p.spawn((
-                        area([660., 171., 400., 5.], k),
-                        BackgroundColor(Color::srgb(0.68, 0.60, 0.47)),
-                        BorderRadius::all(Val::Px(3. * k)),
-                    ));
-                    for guest in 0..4 {
-                        if let Some(progress) = service.guest_progress.get(guest) {
-                            let x = 652. + progress.clamp(0., 1.) * 392.;
-                            p.spawn((
-                                area([x, 159., 28., 28.], k),
-                                BackgroundColor(Color::srgb(0.96, 0.70, 0.29)),
-                                BorderRadius::all(Val::Percent(50.)),
-                            ));
-                        }
-                    }
-                }
-                hit(p, [1240., 23., 185., 70.], Action::RestaurantCheck, k);
-                hit(p, [1440., 23., 195., 70.], Action::Library, k);
-                for (i, a) in [
-                    Action::Build,
-                    Action::Erase,
-                    Action::Undo,
-                    Action::RestaurantReset,
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let r = [52., 247. + i as f32 * 111., 269., 100.];
-                    hit(p, r, a, k);
-                    if (i == 0 && !s.erase) || (i == 1 && s.erase) {
-                        outline(p, r, k);
-                    }
-                }
-                for (i, m) in [
-                    Material::Wood,
-                    Material::Stone,
-                    Material::Glass,
-                    Material::Brick,
-                    Material::Grass,
-                    Material::Crystal,
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let r = [
-                        1354. + (i % 2) as f32 * 142.,
-                        257. + (i / 2) as f32 * 162.,
-                        130.,
-                        148.,
-                    ];
-                    hit(p, r, Action::Material(m), k);
-                    if m == s.material {
-                        outline(p, r, k);
-                    }
-                    let labels = ["餐桌", "厨房台", "隔断", "取餐柜", "绿植", "水槽"];
-                    paper(p, art, [r[0] + 5., r[1] + 111., r[2] - 10., 28.], k);
-                    words(
-                        p,
-                        art,
-                        [r[0] + 5., r[1] + 111., r[2] - 10., 28.],
-                        labels[i],
+                        [cx, cy, 132., 208.],
+                        "",
+                        16.,
+                        V3_INK,
+                        fill,
+                        bd,
+                        lip,
                         20.,
-                        INK,
+                        Action::Material(mat),
+                        k,
+                    );
+                    spawn_restaurant_furn_icon(p, art, mat, [cx + 22., cy + 14., 88., 88.], k);
+                    centered(p, art, name, [cx + 4., cy + 114., 124., 32.], 17., V3_INK, k);
+                    let tr = [cx + 18., cy + 154., 96., 28.];
+                    p.spawn((
+                        bn(tr[0], tr[1], tr[2], tr[3], k),
+                        BackgroundColor(if green_tag {
+                            V3_GREEN_SOFT
+                        } else {
+                            Color::srgb(1.0, 0.91, 0.69)
+                        }),
+                        BorderRadius::all(Val::Px(14. * k)),
+                    ));
+                    centered(
+                        p,
+                        art,
+                        tag,
+                        tr,
+                        13.5,
+                        if green_tag {
+                            Color::srgb(0.09, 0.42, 0.19)
+                        } else {
+                            Color::srgb(0.60, 0.33, 0.04)
+                        },
                         k,
                     );
                 }
-                hit(p, [355., 810., 230., 80.], Action::Rotate, k);
-                hit(p, [605., 810., 225., 80.], Action::ZoomIn, k);
-                hit(p, [850., 810., 225., 80.], Action::ZoomOut, k);
-                hit(p, [1140., 795., 360., 110.], Action::RestaurantCheck, k);
-                if s.message.contains("完成")
-                    || s.message.contains("撤销")
-                    || s.message.contains("布置")
-                {
-                    let feedback = [430., 726., 800., 48.];
-                    paper(p, art, feedback, k);
-                    words(p, art, feedback, &s.message, 18., INK, k);
-                    hit(p, feedback, Action::Build, k);
+
+                // Bottom stone pathway legend strip inside drawer
+                let ps = [36., 848., 274., 54.];
+                p.spawn((
+                    bn(ps[0], ps[1], ps[2], ps[3], k),
+                    BackgroundColor(Color::srgb(0.95, 0.89, 0.78)),
+                    BorderColor(V3_CREAM_BORDER),
+                    BorderRadius::all(Val::Px(16. * k)),
+                ))
+                .entry::<Node>()
+                .and_modify(move |mut n| {
+                    n.border = UiRect::all(Val::Px((1.8 * k).max(1.)));
+                });
+                p.spawn((
+                    bn(ps[0] + 14., ps[1] + 11., 42., 32., k),
+                    ImageNode::new(art.storybook.restaurant_path.clone()),
+                ));
+                centered(
+                    p,
+                    art,
+                    format!("石砖动线 · 家具 {kinds}/6 类"),
+                    [ps[0] + 58., ps[1], ps[2] - 66., ps[3]],
+                    15.5,
+                    V3_INK,
+                    k,
+                );
+
+                // ===== 底部：简洁操作坞（删除无用的旋转/拉近/拉远！）=====
+                v3_panel(
+                    p,
+                    [348., 828., 1296., 94.],
+                    V3_CREAM,
+                    V3_CREAM_BORDER,
+                    V3_CREAM_LIP,
+                    26.,
+                    k,
+                );
+                let tools: [(&str, Action, bool); 4] = [
+                    ("摆放", Action::Build, !s.erase),
+                    ("收起", Action::Erase, s.erase),
+                    ("撤销", Action::Undo, false),
+                    ("重置", Action::RestaurantReset, false),
+                ];
+                for (i, (lbl, act, active)) in tools.into_iter().enumerate() {
+                    let x = 368. + i as f32 * 124.;
+                    let (fill, bd, lip, fg) = if active {
+                        (
+                            V3_GREEN_SOFT,
+                            V3_GREEN_BORDER,
+                            Color::srgb(0.14, 0.48, 0.22),
+                            Color::srgb(0.08, 0.34, 0.15),
+                        )
+                    } else {
+                        (V3_CREAM_CARD, V3_CREAM_BORDER, V3_CREAM_LIP, V3_INK)
+                    };
+                    v3_button(
+                        p,
+                        art,
+                        [x, 842., 112., 62.],
+                        lbl,
+                        19.,
+                        fg,
+                        fill,
+                        bd,
+                        lip,
+                        18.,
+                        act,
+                        k,
+                    );
                 }
+
+                // Helpful inline message in middle of bottom dock
+                let dock_hint = if s.message.is_empty() || s.message.starts_with("欢迎来到") {
+                    "点左侧家具摆上草坪，再点开门营业".to_string()
+                } else {
+                    s.message.chars().take(18).collect::<String>()
+                };
+                centered(
+                    p,
+                    art,
+                    dock_hint,
+                    [868., 834., 310., 78.],
+                    15.5,
+                    V3_INK_SOFT,
+                    k,
+                );
+
+                // Warm amber secondary pill: 路线预览
+                v3_button(
+                    p,
+                    art,
+                    [1190., 838., 158., 70.],
+                    "路线预览",
+                    20.,
+                    V3_INK,
+                    V3_AMBER_FILL,
+                    V3_AMBER_BORDER,
+                    V3_AMBER_LIP,
+                    20.,
+                    Action::RestaurantCheck,
+                    k,
+                );
+
+                // Glossy emerald hero CTA: 开门营业
+                let open_lbl = if service.open {
+                    format!("营业中 {}/4", service.served)
+                } else {
+                    "开门营业".into()
+                };
+                v3_hero_green(
+                    p,
+                    art,
+                    [1362., 838., 262., 70.],
+                    open_lbl,
+                    24.,
+                    Action::RestaurantCheck,
+                    k,
+                );
             });
         });
+}
+
+fn spawn_restaurant_furn_icon(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    mat: Material,
+    r: [f32; 4],
+    k: f32,
+) {
+    match mat {
+        Material::Wood => {
+            p.spawn((
+                bn(r[0], r[1], r[2], r[3], k),
+                ImageNode::new(art.storybook.restaurant_table.clone()),
+            ));
+        }
+        Material::Brick => {
+            p.spawn((
+                bn(r[0], r[1], r[2], r[3], k),
+                ImageNode::new(art.v3.furn_dessert.clone()),
+            ));
+        }
+        Material::Stone => {
+            p.spawn((
+                bn(r[0], r[1], r[2], r[3], k),
+                ImageNode::new(art.v3.furn_stove.clone()),
+            ));
+        }
+        Material::Grass | Material::Leaf => {
+            p.spawn((
+                bn(r[0], r[1] + 6., r[2], r[3] - 10., k),
+                ImageNode {
+                    image: art.v3.scenery_sheet.clone(),
+                    rect: Some(Rect::new(14., 156., 530., 576.)),
+                    ..default()
+                },
+            ));
+        }
+        Material::Crystal => {
+            p.spawn((
+                bn(r[0], r[1], r[2], r[3], k),
+                ImageNode::new(art.v3.furn_fountain.clone()),
+            ));
+        }
+        _ => {
+            p.spawn((
+                bn(r[0], r[1], r[2], r[3], k),
+                ImageNode::new(art.v3.furn_lamp.clone()),
+            ));
+        }
+    }
 }
 
 fn restaurant_portrait_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
@@ -3113,10 +2729,10 @@ fn restaurant_floor_plan(
         ImageNode::new(art.storybook.restaurant_cafe.clone()),
         area(
             [
-                x + width * 0.20,
-                y + height * 0.02,
-                width * 0.66,
-                height * 0.52,
+                x + width * 0.21,
+                y - height * 0.02,
+                width * 0.62,
+                height * 0.48,
             ],
             k,
         ),
@@ -3124,39 +2740,106 @@ fn restaurant_floor_plan(
     ));
     let project = |gx: i32, gz: i32| {
         (
-            x + width * 0.5 + (gx - gz) as f32 * (width * 0.0387),
-            y + height * 0.46 + (gx + gz) as f32 * (height * 0.0339),
+            x + width * 0.5 + (gx - gz) as f32 * (width * 0.0355),
+            y + height * 0.54 + (gx + gz) as f32 * (height * 0.0245),
         )
     };
+    let is_wide = width > 1000.;
+    let scale_f = width / 902.;
     let mut cells: Vec<_> = (-4..rows - 4)
         .flat_map(|gz| (-5..cols - 5).map(move |gx| (gx, gz)))
         .collect();
-    // Draw raised props from the far edge toward the camera so nearer tables
-    // and guests naturally overlap the rows behind them.
     cells.sort_by_key(|(gx, gz)| gx + gz);
+    let pill_with_text = |p: &mut ChildSpawnerCommands,
+                          rect: [f32; 4],
+                          label: &str,
+                          font_size: f32,
+                          bg: Color,
+                          border: Color,
+                          radius: f32,
+                          bw: f32,
+                          z: i32| {
+        let mut node = area(rect, k);
+        node.border = UiRect::all(Val::Px((bw * k).max(1.)));
+        node.justify_content = JustifyContent::Center;
+        node.align_items = AlignItems::Center;
+        p.spawn((
+            node,
+            BackgroundColor(bg),
+            BorderColor(border),
+            BorderRadius::all(Val::Px(radius * k)),
+            ZIndex(z),
+        ))
+        .with_children(|b| {
+            b.spawn((
+                Text::new(label),
+                TextFont {
+                    font: art.font.clone(),
+                    font_size: (font_size * k).max(9.),
+                    ..default()
+                },
+                TextColor(V3_INK),
+            ));
+        });
+    };
     for (gx, gz) in cells {
         let (cx, cy) = project(gx, gz);
         if gz == 0 {
-            // A warm stone service path connects both terminals and follows
-            // the same isometric diamond as the island's editable cells.
+            let pw = 54. * scale_f;
+            let ph = 34. * scale_f;
             p.spawn((
-                ImageNode::new(art.storybook.restaurant_path.clone()),
-                area([cx - 31., cy - 20., 62., 40.], k),
+                ImageNode {
+                    image: art.storybook.restaurant_path.clone(),
+                    color: Color::srgba(1., 1., 1., 0.90),
+                    ..default()
+                },
+                area([cx - pw * 0.5, cy - ph * 0.5, pw, ph], k),
                 ZIndex(3),
             ));
         }
         let is_entry = (gx, gz) == (-5, 0);
         let is_kitchen = (gx, gz) == (5, 0);
-        if is_entry || is_kitchen {
-            words(
+        if is_entry {
+            let tag = [cx - 106. * scale_f, cy - 18. * scale_f, 98. * scale_f, 30. * scale_f];
+            pill_with_text(
                 p,
-                art,
-                [cx - 29., cy - 12., 58., 24.],
-                if is_entry { "入口" } else { "厨房" },
-                16.,
-                INK,
-                k,
+                tag,
+                "迎宾入口",
+                14. * scale_f,
+                V3_AMBER_FILL,
+                V3_WOOD_LIP,
+                13.,
+                1.8,
+                8,
             );
+        } else if is_kitchen {
+            // Friendly Apron Chef Bear cooking right at the red-awning open kitchen!
+            let bx = x + width * 0.705;
+            let by = y + height * 0.455;
+            let bw = 64. * scale_f;
+            let bh = 76. * scale_f;
+            p.spawn((
+                ImageNode {
+                    rect: Some(Rect::new(0., 627., 627., 1254.)),
+                    ..ImageNode::new(art.storybook.restaurant_guests.clone())
+                },
+                area([bx - bw * 0.5, by - bh * 0.85, bw, bh], k),
+                ZIndex(7),
+            ));
+            if is_wide {
+                let bbl = [bx + 22., by - bh * 1.15, 152., 34.];
+                pill_with_text(
+                    p,
+                    bbl,
+                    "香喷喷出餐啦!",
+                    15.,
+                    V3_CREAM,
+                    V3_AMBER_BORDER,
+                    15.,
+                    2.0,
+                    10,
+                );
+            }
         } else if let Some(block) = s
             .work
             .world
@@ -3164,41 +2847,145 @@ fn restaurant_floor_plan(
             .iter()
             .find(|block| block.pos[1] > 0 && block.pos[0] == gx && block.pos[2] == gz)
         {
-            if block.material == Material::Wood {
-                p.spawn((
-                    ImageNode::new(art.storybook.restaurant_table.clone()),
-                    area([cx - 60., cy - 68., 120., 90.], k),
-                    ZIndex(6),
-                ));
-            } else {
-                restaurant_furniture(p, block.material, [cx - 38., cy - 42., 76., 60.], k);
+            match block.material {
+                Material::Wood => {
+                    let tw = 116. * scale_f;
+                    let th = 96. * scale_f;
+                    p.spawn((
+                        ImageNode::new(art.storybook.restaurant_table.clone()),
+                        area([cx - tw * 0.5, cy - th * 0.72, tw, th], k),
+                        ZIndex(6),
+                    ));
+                }
+                Material::Brick => {
+                    let s2 = 76. * scale_f;
+                    p.spawn((
+                        ImageNode::new(art.v3.furn_dessert.clone()),
+                        area([cx - s2 * 0.5, cy - s2 * 0.72, s2, s2], k),
+                        ZIndex(6),
+                    ));
+                }
+                Material::Stone => {
+                    let s2 = 76. * scale_f;
+                    p.spawn((
+                        ImageNode::new(art.v3.furn_stove.clone()),
+                        area([cx - s2 * 0.5, cy - s2 * 0.72, s2, s2], k),
+                        ZIndex(6),
+                    ));
+                }
+                Material::Grass | Material::Leaf => {
+                    let fw = 76. * scale_f;
+                    let fh = 64. * scale_f;
+                    p.spawn((
+                        ImageNode {
+                            image: art.v3.scenery_sheet.clone(),
+                            rect: Some(Rect::new(14., 156., 530., 576.)),
+                            ..default()
+                        },
+                        area([cx - fw * 0.5, cy - fh * 0.74, fw, fh], k),
+                        ZIndex(6),
+                    ));
+                }
+                Material::Crystal => {
+                    let s2 = 84. * scale_f;
+                    p.spawn((
+                        ImageNode::new(art.v3.furn_fountain.clone()),
+                        area([cx - s2 * 0.5, cy - s2 * 0.70, s2, s2], k),
+                        ZIndex(6),
+                    ));
+                }
+                _ => {
+                    let s2 = 68. * scale_f;
+                    p.spawn((
+                        ImageNode::new(art.v3.furn_lamp.clone()),
+                        area([cx - s2 * 0.5, cy - s2 * 0.80, s2, s2], k),
+                        ZIndex(6),
+                    ));
+                }
             }
         }
-        // The isometric cells are about 70×40 design units. A 44×30 hit target
-        // covers more of each tile while leaving the neighboring cell centers
-        // unambiguous for touch input.
         hit(
             p,
-            [cx - 22., cy - 15., 44., 30.],
+            [cx - 22. * scale_f, cy - 15. * scale_f, 44. * scale_f, 30. * scale_f],
             Action::RestaurantTile(gx, gz),
             k,
         );
     }
-    for (index, (gx, gz)) in s.restaurant_service.guest_cells().iter().enumerate() {
-        let gx = gx.round().clamp(-5., 5.) as i32;
-        let gz = gz.round().clamp(-4., 4.) as i32;
-        let (cx, cy) = project(gx, gz);
-        let species = (s.restaurant_service.served as usize + index) % 4;
-        let sx = (species % 2) as f32 * 627.;
-        let sy = (species / 2) as f32 * 627.;
-        p.spawn((
-            ImageNode {
-                rect: Some(Rect::new(sx, sy, sx + 627., sy + 627.)),
-                ..ImageNode::new(art.storybook.restaurant_guests.clone())
-            },
-            area([cx - 25., cy - 50., 50., 54.], k),
-            ZIndex(5),
-        ));
+    let live_guests = s.restaurant_service.guest_cells();
+    if live_guests.is_empty() && is_wide {
+        // Show friendly seated/strolling preview diners on the terrace so the café feels alive immediately!
+        let showcase = [
+            ((-4.6_f32, 0.0_f32), 3usize, ""),
+            ((-0.8, 3.0), 0usize, "真好吃! +45"),
+            ((3.0, 2.4), 1usize, "草莓蛋糕真香~"),
+        ];
+        for ((gx, gz), species, bubble) in showcase {
+            let (cx, cy) = project(gx.round() as i32, gz.round() as i32);
+            let sx = (species % 2) as f32 * 627.;
+            let sy = (species / 2) as f32 * 627.;
+            let gw = 64. * scale_f;
+            let gh = 72. * scale_f;
+            p.spawn((
+                ImageNode {
+                    rect: Some(Rect::new(sx, sy, sx + 627., sy + 627.)),
+                    ..ImageNode::new(art.storybook.restaurant_guests.clone())
+                },
+                area([cx - gw * 0.5, cy - gh * 0.88, gw, gh], k),
+                ZIndex(8),
+            ));
+            if !bubble.is_empty() {
+                let bbl = [cx - 64., cy - gh * 1.24, 154., 34.];
+                pill_with_text(
+                    p,
+                    bbl,
+                    bubble,
+                    15.,
+                    V3_CREAM,
+                    if species == 0 {
+                        Color::srgb(0.95, 0.45, 0.71)
+                    } else {
+                        V3_AMBER_BORDER
+                    },
+                    15.,
+                    2.0,
+                    10,
+                );
+            }
+        }
+    } else {
+        for (index, (gx, gz)) in live_guests.iter().enumerate() {
+            let gx_i = gx.round().clamp(-5., 5.) as i32;
+            let gz_i = gz.round().clamp(-4., 4.) as i32;
+            let (cx, cy) = project(gx_i, gz_i);
+            let species = (s.restaurant_service.served as usize + index) % 4;
+            let sx = (species % 2) as f32 * 627.;
+            let sy = (species / 2) as f32 * 627.;
+            let gw = 60. * scale_f;
+            let gh = 68. * scale_f;
+            p.spawn((
+                ImageNode {
+                    rect: Some(Rect::new(sx, sy, sx + 627., sy + 627.)),
+                    ..ImageNode::new(art.storybook.restaurant_guests.clone())
+                },
+                area([cx - gw * 0.5, cy - gh * 0.88, gw, gh], k),
+                ZIndex(8),
+            ));
+            if is_wide {
+                let phrase = ["真好吃! +45", "草莓蛋糕真香~", "上菜好快!", "花园真美~"][species];
+                let bbl = [cx - 58., cy - gh * 1.24, 144., 32.];
+                pill_with_text(
+                    p,
+                    bbl,
+                    phrase,
+                    14.,
+                    V3_CREAM,
+                    V3_AMBER_BORDER,
+                    14.,
+                    1.8,
+                    10,
+                );
+            }
+        }
     }
 }
 
@@ -3420,6 +3207,8 @@ pub(super) struct RestaurantService {
     pub(super) open: bool,
     pub(super) served: u8,
     pub(super) queue: u8,
+    pub(super) coins: u32,
+    pub(super) rating_tenths: u16,
     arrival_clock: f32,
     pub(super) guest_progress: Vec<f32>,
     path: Vec<(i32, i32)>,
@@ -3433,6 +3222,8 @@ impl Default for RestaurantService {
             open: false,
             served: 0,
             queue: 0,
+            coins: 285,
+            rating_tenths: 49,
             arrival_clock: 0.,
             guest_progress: Vec::new(),
             path: Vec::new(),
@@ -3537,6 +3328,8 @@ impl RestaurantService {
             self.guest_progress.drain(..completed);
             self.queue = self.queue.saturating_sub(completed as u8);
             self.served = self.served.saturating_add(completed as u8);
+            self.coins = self.coins.saturating_add(completed as u32 * 45);
+            self.rating_tenths = (self.rating_tenths + 1).min(50);
             changed = true;
         }
         if self.served >= 4 {
@@ -3579,10 +3372,17 @@ pub(super) fn restaurant_starter() -> Work {
             work.world.put([x, 0, z], Material::Grass);
         }
     }
-    // Match the confirmed opening scene while keeping both café tables as
-    // ordinary editable blocks in the shared build grid.
-    work.world.put([4, 1, 2], Material::Wood);
-    work.world.put([2, 1, 4], Material::Wood);
+    // Rich curated starter garden café (9 real furniture pieces across 5 kinds),
+    // mirroring mockup-animal-restaurant-v3.png while keeping z == 0 route wide open!
+    work.world.put([0, 1, 3], Material::Wood);
+    work.world.put([2, 1, 3], Material::Wood);
+    work.world.put([4, 1, -1], Material::Wood);
+    work.world.put([1, 1, -1], Material::Brick);
+    work.world.put([-2, 1, 2], Material::Crystal);
+    work.world.put([-4, 1, -1], Material::Grass);
+    work.world.put([4, 1, -2], Material::Grass);
+    work.world.put([-1, 1, -2], Material::Glass);
+    work.world.put([2, 1, -2], Material::Glass);
     work
 }
 pub(super) fn load_restaurant_work() -> Work {
@@ -3611,12 +3411,6 @@ pub(super) fn smoke_input(
     let f = *frame;
     let mut raw: Option<Vec2> = None;
     let wanted = match s.mode {
-        GameMode::Literacy => match f {
-            20 => Some(Action::LiteracyStart(0)),
-            40 | 80 => Some(Action::LiteracyNext),
-            60 => Some(Action::LiteracySelect(s.literacy.word_index())),
-            _ => None,
-        },
         GameMode::Math => match f {
             20 => Some(Action::MathAnswer(s.math.question().answer)),
             40 => Some(Action::MathNext),
@@ -3723,7 +3517,6 @@ pub(super) fn smoke_input(
     }
     if f == 120 {
         let valid = match s.mode {
-            GameMode::Literacy => s.literacy.stage == 2 && !s.literacy.map,
             GameMode::Math => s.math.level == 2 && !s.math.choosing_level,
             GameMode::MusicFactory => s.piano.step == 4,
             GameMode::Classic2048 => s.classic_2048.score >= 4,
@@ -3746,9 +3539,7 @@ pub(super) fn smoke_input(
 }
 fn same_action(a: Action, b: Action) -> bool {
     match (a, b) {
-        (Action::LiteracyStart(x), Action::LiteracyStart(y))
-        | (Action::LiteracySelect(x), Action::LiteracySelect(y))
-        | (Action::MathLevel(x), Action::MathLevel(y))
+        (Action::MathLevel(x), Action::MathLevel(y))
         | (Action::PianoKey(x), Action::PianoKey(y))
         | (Action::KlotskiSelect(x), Action::KlotskiSelect(y))
         | (Action::SudokuSize(x), Action::SudokuSize(y))
@@ -3772,8 +3563,8 @@ mod tests {
         let w = restaurant_starter();
         assert!(w.valid());
         assert!(w.world.free_build);
-        assert_eq!(w.creative_progress(), (2, 1));
-        assert_eq!(w.world.blocks.len(), 101);
+        assert_eq!(w.creative_progress(), (9, 5));
+        assert_eq!(w.world.blocks.len(), 108);
     }
     #[test]
     fn restaurant_round_trip_preserves_placed_materials() {
@@ -3783,7 +3574,7 @@ mod tests {
         let saved = serde_json::to_vec(&w).unwrap();
         let loaded: Work = serde_json::from_slice(&saved).unwrap();
         assert!(loaded.valid());
-        assert_eq!(loaded.creative_progress(), (4, 2));
+        assert_eq!(loaded.creative_progress(), (11, 6));
     }
     #[test]
     fn restaurant_guests_follow_route_and_finish_trial_service() {

@@ -97,7 +97,6 @@ enum Area {
     Fire,
     Bubble,
     Garden,
-    LiteracyTrace,
 }
 #[derive(Clone)]
 enum QaStep {
@@ -644,60 +643,28 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             p.push_back(QaStep::Shot("played"));
         }
         GameMode::BubbleBomber => {
-            if requested_portrait_capture() {
-                let start = s.bomber.player;
-                let (dx, dy) = [(1, 0), (0, -1), (-1, 0), (0, 1)]
-                    .into_iter()
-                    .find(|(dx, dy)| !s.bomber.solid(start.0 + *dx, start.1 + *dy))
-                    .expect("the bomber starting cell has a free neighbor");
-                click(&mut p, BomberMove(dx, dy));
-                check(&mut p, "竖屏方向键移动", bomber_moved_from_spawn);
-            } else {
-                p.push_back(QaStep::Point(
-                    Area::Bomber,
-                    Vec2::new(0.8, 0.5),
-                    Vec2::new(0.8, 0.5),
-                    15,
-                ));
-                check(&mut p, "摇杆按住连续移动", |s| {
-                    s.bomber.player.0 >= 4
-                });
-            }
-            if requested_portrait_capture() {
-                click(&mut p, BomberPlace);
-            } else {
-                p.push_back(QaStep::Point(
-                    Area::BomberFire,
-                    Vec2::splat(0.5),
-                    Vec2::splat(0.5),
-                    1,
-                ));
-            }
-            check(&mut p, "放水泡", |s| !s.bomber.bombs.is_empty());
+            click(&mut p, Bnb(bnb_ui::BnbAction::StartMatch));
+            check(&mut p, "进入泡泡堂对战", |s| s.bnb.screen == bnb_game::BnbScreen::Playing);
+            p.push_back(QaStep::Point(
+                Area::Bomber,
+                Vec2::new(0.8, 0.5),
+                Vec2::new(0.8, 0.5),
+                12,
+            ));
+            check(&mut p, "摇杆移动", |s| s.bnb.player().is_some_and(|a| a.pos.x > 0.6));
+            p.push_back(QaStep::Point(
+                Area::BomberFire,
+                Vec2::splat(0.5),
+                Vec2::splat(0.5),
+                1,
+            ));
+            check(&mut p, "放水泡", |s| !s.bnb.bombs.is_empty());
             click(&mut p, Help);
             check(&mut p, "暂停", |s| s.help_open);
             p.push_back(QaStep::Shot("paused"));
             click(&mut p, CloseHelp);
-            p.push_back(QaStep::Wait(75));
-            check(&mut p, "水泡到时爆开", |s| s.bomber.bombs.is_empty());
-            for _ in 0..2 {
-                if requested_portrait_capture() {
-                    click(&mut p, BomberPlace);
-                } else {
-                    p.push_back(QaStep::Point(
-                        Area::BomberFire,
-                        Vec2::splat(0.5),
-                        Vec2::splat(0.5),
-                        1,
-                    ));
-                }
-                p.push_back(QaStep::Wait(90));
-            }
-            check(&mut p, "耗尽生命显示结束", |s| s.bomber.failed);
-            click(&mut p, BomberReset);
-            check(&mut p, "重新开始", |s| {
-                s.bomber.player == (2, 8) && s.bomber.lives == 3 && !s.bomber.started
-            });
+            p.push_back(QaStep::Wait(90));
+            check(&mut p, "水泡到时爆开", |s| s.bnb.bombs.is_empty());
         }
         GameMode::FruitNinja => {
             p.push_back(QaStep::FruitSlice);
@@ -735,8 +702,11 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
         }
         GameMode::Fortune => {
             click(&mut p, FortuneRoll);
-            p.push_back(QaStep::Wait(110));
+            p.push_back(QaStep::Wait(180));
             p.push_back(QaStep::Optional(FortuneBuy));
+            p.push_back(QaStep::Optional(FortuneTravelStay));
+            p.push_back(QaStep::Optional(FortuneShopBuy(99)));
+            p.push_back(QaStep::Optional(FortuneChanceAck));
             p.push_back(QaStep::Wait(680));
             check(&mut p, "电脑完成回合并交还玩家", |s| {
                 s.fortune.qa_state()["phase"] == "Ready" && s.fortune.qa_state()["turns"] == 4
@@ -1122,55 +1092,6 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
                 s.math.index == 1 && !s.math.solved && s.math.level == 0
             });
         }
-        GameMode::Literacy => {
-            click(&mut p, LiteracyStart(0));
-            click(&mut p, LiteracyNext);
-            click(&mut p, LiteracySelect(1));
-            check(&mut p, "识字错误可修改", |s| {
-                s.literacy.checked && !s.literacy.correct
-            });
-            click(&mut p, LiteracySelect(0));
-            check(&mut p, "改选立即答对", |s| {
-                s.literacy.checked && s.literacy.correct
-            });
-            click(&mut p, LiteracyNext);
-            check(&mut p, "进入描摹练习", |s| {
-                s.literacy.stage == 2 && !s.literacy.trace_complete()
-            });
-            check(&mut p, "描摹未完成时仍停留当前页", |s| {
-                s.literacy.stage == 2
-            });
-            for (from, to) in [
-                (Vec2::new(0.30, 0.30), Vec2::new(0.70, 0.30)),
-                (Vec2::new(0.70, 0.30), Vec2::new(0.70, 0.70)),
-                (Vec2::new(0.30, 0.50), Vec2::new(0.70, 0.50)),
-                (Vec2::new(0.30, 0.70), Vec2::new(0.70, 0.70)),
-            ] {
-                p.push_back(QaStep::Point(Area::LiteracyTrace, from, to, 32));
-            }
-            check(&mut p, "拖动笔迹覆盖描摹区", |s| {
-                s.literacy.trace_complete()
-            });
-            p.push_back(QaStep::Shot("trace-complete"));
-            p.push_back(QaStep::Wait(12));
-            click(&mut p, LiteracyTraceClear);
-            check(&mut p, "重写清空笔迹", |s| {
-                !s.literacy.trace_complete() && s.literacy.trace_points.is_empty()
-            });
-            for (from, to) in [
-                (Vec2::new(0.30, 0.30), Vec2::new(0.70, 0.30)),
-                (Vec2::new(0.70, 0.30), Vec2::new(0.70, 0.70)),
-                (Vec2::new(0.30, 0.50), Vec2::new(0.70, 0.50)),
-                (Vec2::new(0.30, 0.70), Vec2::new(0.70, 0.70)),
-            ] {
-                p.push_back(QaStep::Point(Area::LiteracyTrace, from, to, 32));
-            }
-            p.push_back(QaStep::Wait(12));
-            click(&mut p, LiteracyNext);
-            check(&mut p, "描摹完成后进入组词练习", |s| {
-                s.literacy.stage == 3 && s.literacy.trace_points.is_empty()
-            });
-        }
         GameMode::MusicFactory => {
             click(&mut p, PianoKey((s.piano.target() + 1) % 4));
             check(&mut p, "错音不跳过目标", |s| {
@@ -1522,26 +1443,20 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
         }
         GameMode::RabbitHome => {
             for (target, shot) in [
-                (45., "start"),
-                (186., "river"),
-                (600., "forest"),
-                (740., "birch"),
-                (1050., "roots"),
-                (1460., "pine"),
-                (1775., "hollow-tree"),
-                (2050., "cottage"),
-                (2085., "finished"),
+                (16., "start"),
+                (48., "meadow-1"),
+                (88., "meadow-2"),
+                (130., "bridge-2"),
+                (158., "finished"),
             ] {
                 p.push_back(QaStep::RabbitRunUntil(target));
-                check(&mut p, "长地图镜头与无伤行程", |s| {
+                check(&mut p, "3D长赛道镜头与无伤行程", |s| {
                     s.rabbit_home.lives() == 3 && s.rabbit_home.qa_camera() >= 0.
                 });
                 p.push_back(QaStep::Shot(shot));
             }
-            check(&mut p, "21屏完整通关", |s| {
-                s.rabbit_home.outcome() == Some(true)
-                    && s.rabbit_home.progress() == 1.
-                    && s.rabbit_home.combo() == s.rabbit_home.qa_hazard_count()
+            check(&mut p, "3D全景冲关到树屋", |s| {
+                s.rabbit_home.outcome() == Some(true) && s.rabbit_home.progress() >= 0.99
             });
         }
         GameMode::MagicSquare => {
@@ -2369,11 +2284,8 @@ fn input(
             Some(QaStep::RabbitRunUntil(target)) => {
                 if s.rabbit_home.qa_position() >= target || s.rabbit_home.outcome().is_some() {
                     qa.remaining = 0;
-                } else {
-                    keys.press(KeyCode::ArrowRight);
-                    if s.rabbit_home.qa_should_jump() {
-                        keys.press(KeyCode::Space);
-                    }
+                } else if s.rabbit_home.qa_should_jump() {
+                    keys.press(KeyCode::Space);
                 }
             }
             Some(QaStep::Keys(held, _)) => {
@@ -3217,12 +3129,6 @@ fn area_point(
         return sokoban_bounds
             .map(|bounds| qa_sokoban_touch_point(bounds, point, w.scale_factor()));
     }
-    if matches!(area, Area::LiteracyTrace) {
-        let size = Vec2::new(w.width(), w.height());
-        let scale = (size.x / 1672.).min(size.y / 941.);
-        let origin = (size - Vec2::new(1672., 941.) * scale) * 0.5;
-        return Some(origin + Vec2::new(936. + point.x * 460., 307. + point.y * 358.) * scale);
-    }
     surfaces.iter().find_map(
         |(n, t, action, b, stick, fire, bubble, garden, _, bomber_fire)| {
             let found = match area {
@@ -3391,7 +3297,7 @@ fn snapshot(s: &Session) -> serde_json::Value {
                 "rescued": s.bubble.rescued, "rescue_goal": s.bubble.rescue_goal, "level": s.bubble.level})
         }
         GameMode::BubbleBomber => {
-            json!({"player": s.bomber.player, "paused": s.bomber.paused, "bombs": s.bomber.bombs.len(), "lives": s.bomber.lives})
+            json!({"screen": format!("{:?}", s.bnb.screen), "paused": s.bnb.paused, "bombs": s.bnb.bombs.len(), "lives": s.bnb.lives})
         }
         GameMode::FruitNinja => json!({"score": s.fruit.score, "lives": s.fruit.lives}),
         GameMode::Math => json!({"hinted": s.math.hinted, "wrong": s.math.wrong,

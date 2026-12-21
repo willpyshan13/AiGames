@@ -1,118 +1,355 @@
 use super::*;
 
-const SCENE_W: f32 = 1600.;
-const SCENE_H: f32 = 900.;
-const LAWN_X: f32 = 184.;
-const LAWN_Y: f32 = 145.;
-const LAWN_W: f32 = 1280.;
-const LAWN_H: f32 = 610.;
+pub(super) struct GardenV2Art {
+    pub cherry: Handle<Image>,
+    pub mine: Handle<Image>,
+    pub three: Handle<Image>,
+    pub reed: Handle<Image>,
+    pub corn: Handle<Image>,
+    pub cone: Handle<Image>,
+    pub shield: Handle<Image>,
+    pub vault: Handle<Image>,
+    pub balloon: Handle<Image>,
+    pub butter: Handle<Image>,
+    pub leaf: Handle<Image>,
+    pub shovel: Handle<Image>,
+    pub boom: Handle<Image>,
+}
+
+pub(super) fn load_garden_v2_art(assets: &AssetServer) -> GardenV2Art {
+    let p = |name: &str| assets.load(image_asset_path(&format!("garden/{name}")));
+    GardenV2Art {
+        cherry: p("plant-cherry-v2.png"),
+        mine: p("plant-mine-v2.png"),
+        three: p("plant-three-v2.png"),
+        reed: p("plant-reed-v2.png"),
+        corn: p("plant-corn-v2.png"),
+        cone: p("enemy-cone-v2.png"),
+        shield: p("enemy-shield-v2.png"),
+        vault: p("enemy-vault-v2.png"),
+        balloon: p("enemy-balloon-v2.png"),
+        butter: p("prop-butter.png"),
+        leaf: p("prop-leaf.png"),
+        shovel: p("prop-shovel.png"),
+        boom: p("prop-boom.png"),
+    }
+}
+
+const SCENE_W: f32 = 1568.;
+const SCENE_H: f32 = 720.;
+const LAWN_X: f32 = 180.;
+const LAWN_Y: f32 = 126.;
+const LAWN_W: f32 = 1246.;
+const LAWN_H: f32 = 566.;
 const CELL_W: f32 = LAWN_W / 9.;
 const CELL_H: f32 = LAWN_H / 5.;
-// Generated poses are not exact grid cells. Explicit alpha bounds prevent a
-// neighbouring pose from leaking into a walking frame, and align every foot.
-const PLANT_FRAMES: [[(f32, f32, f32, f32); 5]; 4] = [
-    [
-        (47., 37., 270., 294.),
-        (321., 62., 559., 290.),
-        (593., 29., 828., 293.),
-        (871., 44., 1120., 294.),
-        (1176., 35., 1364., 295.),
-    ],
-    [
-        (40., 340., 280., 557.),
-        (322., 365., 566., 555.),
-        (596., 333., 837., 555.),
-        (886., 334., 1142., 555.),
-        (1180., 330., 1354., 552.),
-    ],
-    [
-        (30., 573., 279., 834.),
-        (310., 615., 583., 825.),
-        (601., 580., 834., 833.),
-        (869., 580., 1137., 834.),
-        (1160., 583., 1374., 828.),
-    ],
-    [
-        (39., 849., 274., 1093.),
-        (333., 876., 567., 1092.),
-        (608., 848., 839., 1091.),
-        (877., 859., 1130., 1093.),
-        (1165., 849., 1364., 1093.),
-    ],
+
+const PLANT_FRAMES: [(f32, f32, f32, f32); 5] = [
+    (47., 37., 270., 294.),   // Sunflower
+    (321., 62., 559., 290.),  // Pea
+    (593., 29., 828., 293.),  // Nut
+    (871., 44., 1120., 294.), // Frost
+    (1176., 35., 1364., 295.), // Chili
 ];
-const ENEMY_FRAMES: [[(f32, f32, f32, f32); 4]; 4] = [
-    [
-        (24., 84., 249., 314.),
-        (354., 115., 571., 314.),
-        (628., 41., 847., 312.),
-        (919., 14., 1248., 317.),
-    ],
-    [
-        (34., 367., 260., 606.),
-        (356., 390., 574., 597.),
-        (624., 333., 847., 605.),
-        (915., 322., 1248., 609.),
-    ],
-    [
-        (33., 663., 253., 908.),
-        (360., 684., 586., 892.),
-        (624., 634., 852., 902.),
-        (925., 621., 1246., 908.),
-    ],
-    [
-        (36., 957., 261., 1202.),
-        (352., 985., 581., 1204.),
-        (635., 929., 858., 1206.),
-        (926., 922., 1253., 1215.),
-    ],
+const ENEMY_FRAMES: [(f32, f32, f32, f32); 4] = [
+    (24., 84., 249., 314.),  // Sprout
+    (354., 115., 571., 314.), // Runner
+    (628., 41., 847., 312.),  // Bucket
+    (919., 14., 1248., 317.), // Brute
 ];
+
+const CREAM: Color = Color::srgb_u8(255, 246, 222);
+const GOLD: Color = Color::srgb_u8(255, 214, 72);
+const LIME: Color = Color::srgb_u8(146, 242, 66);
+const EMERALD: Color = Color::srgb_u8(34, 232, 138);
+const ICE: Color = Color::srgb_u8(72, 220, 255);
+const CRIMSON: Color = Color::srgb_u8(255, 68, 72);
+const ORANGE: Color = Color::srgb_u8(255, 132, 42);
+const PURPLE: Color = Color::srgb_u8(186, 118, 255);
+const INK: Color = Color::srgb_u8(46, 26, 12);
 
 #[derive(Component)]
 pub(super) struct GardenBoard;
 
-const PORTRAIT_FIELD_TOP: f32 = 158.;
+fn cell_rect(r: usize, c: usize) -> (f32, f32) {
+    (LAWN_X + (c as f32 + 0.5) * CELL_W, LAWN_Y + (r as f32 + 0.5) * CELL_H)
+}
 
 fn lawn_point(pos: Vec2) -> Vec2 {
     Vec2::new(LAWN_X + pos.x * CELL_W, LAWN_Y + pos.y * CELL_H)
 }
 
-fn portrait_lawn_point(pos: Vec2, cell_h: f32) -> Vec2 {
-    // The portrait battlefield transposes the landscape 9×5 grid into five
-    // lanes across and nine depth steps down. Sun positions are stored in the
-    // original (column, lane) world coordinates, so rotate them with the same
-    // mapping used by enemies and plants.
-    Vec2::new(
-        40. + pos.y * 164.,
-        PORTRAIT_FIELD_TOP + (8.5 - pos.x.clamp(0., 8.)) * cell_h,
-    )
+fn area(x: f32, y: f32, w: f32, h: f32, k: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(x * k),
+        top: Val::Px(y * k),
+        width: Val::Px(w * k),
+        height: Val::Px(h * k),
+        ..default()
+    }
 }
 
-fn portrait_garden_field_depth(height: f32, scale: f32) -> f32 {
-    let card_height = (92. * scale).max(54.);
-    let cards = 2. * card_height + 2. * scale;
-    let actions = (76. * scale).max(44.);
-    // Use all remaining portrait height for the nine planting depths. A
-    // fixed 1060-unit cap left tall phones with unused space and made the
-    // garden smaller than its approved 72% screen-height target.
-    // Keep the board inside the space left by the header and bottom controls.
-    // A 720-unit floor forced the action row off-screen on very short windows.
-    ((height - PORTRAIT_FIELD_TOP * scale - cards - actions - 6. * scale - 12.) / scale).max(36.)
+fn txt_at(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    text: impl Into<String>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    size: f32,
+    k: f32,
+    color: Color,
+    justify: JustifyText,
+) {
+    p.spawn(Node {
+        align_items: AlignItems::Center,
+        justify_content: match justify {
+            JustifyText::Left => JustifyContent::FlexStart,
+            JustifyText::Right => JustifyContent::FlexEnd,
+            _ => JustifyContent::Center,
+        },
+        ..area(x, y, w, h, k)
+    })
+    .with_children(|n| {
+        n.spawn((
+            Text::new(text),
+            TextFont {
+                font: art.font.clone(),
+                font_size: (size * k).max(7.),
+                ..default()
+            },
+            TextColor(color),
+            TextLayout::new_with_justify(justify),
+        ));
+    });
 }
 
-fn sun_point(pos: Vec2, age: f32) -> Vec2 {
-    lawn_point(pos) + Vec2::new(0., (age * 3.).sin() * 4.)
+fn rounded_box(
+    p: &mut ChildSpawnerCommands,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    k: f32,
+    fill: Color,
+    border: Color,
+    bw: f32,
+    radius: f32,
+) {
+    p.spawn((
+        Node {
+            border: UiRect::all(Val::Px(bw * k)),
+            ..area(x, y, w, h, k)
+        },
+        BackgroundColor(fill),
+        BorderColor(border),
+        BorderRadius::all(Val::Px(radius * k)),
+    ));
 }
 
-fn garden_stage_name(stage: u8) -> &'static str {
-    match stage {
-        1 => "双路教学",
-        2 => "五路迷雾",
-        3 => "巨人",
-        4 => "疾风",
-        5 => "铁桶",
-        6 => "猛攻",
-        7 => "夜袭",
-        _ => "终章",
+fn spawn_plant_sprite(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    kind: GardenPlantKind,
+    cx: f32,
+    cy: f32,
+    size: f32,
+    k: f32,
+    tint: Color,
+) {
+    let img = match kind {
+        GardenPlantKind::Cherry => Some(art.garden_v2.cherry.clone()),
+        GardenPlantKind::Mine => Some(art.garden_v2.mine.clone()),
+        GardenPlantKind::Threepeater => Some(art.garden_v2.three.clone()),
+        GardenPlantKind::Reed => Some(art.garden_v2.reed.clone()),
+        GardenPlantKind::Corn => Some(art.garden_v2.corn.clone()),
+        _ => None,
+    };
+    if let Some(handle) = img {
+        p.spawn((
+            area(cx - size * 0.5, cy - size * 0.5, size, size, k),
+            ImageNode::new(handle).with_color(tint),
+        ));
+    } else {
+        let (x0, y0, x1, y1) = PLANT_FRAMES[kind.index()];
+        p.spawn((
+            area(cx - size * 0.5, cy - size * 0.5, size, size, k),
+            ImageNode {
+                image: art.garden_plants.clone(),
+                color: tint,
+                rect: Some(Rect::new(x0, y0, x1, y1)),
+                ..default()
+            },
+        ));
+    }
+}
+
+fn spawn_enemy_sprite(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    kind: GardenEnemyKind,
+    cx: f32,
+    cy: f32,
+    size: f32,
+    k: f32,
+    tint: Color,
+) {
+    let img = match kind {
+        GardenEnemyKind::Conehead => Some(art.garden_v2.cone.clone()),
+        GardenEnemyKind::Shield => Some(art.garden_v2.shield.clone()),
+        GardenEnemyKind::Vaulter => Some(art.garden_v2.vault.clone()),
+        GardenEnemyKind::Balloon => Some(art.garden_v2.balloon.clone()),
+        _ => None,
+    };
+    if let Some(handle) = img {
+        p.spawn((
+            area(cx - size * 0.5, cy - size * 0.5, size, size, k),
+            ImageNode::new(handle).with_color(tint),
+        ));
+    } else {
+        let idx = match kind {
+            GardenEnemyKind::Runner => 1,
+            GardenEnemyKind::Bucket => 2,
+            GardenEnemyKind::Brute => 3,
+            _ => 0,
+        };
+        let (x0, y0, x1, y1) = ENEMY_FRAMES[idx];
+        p.spawn((
+            area(cx - size * 0.5, cy - size * 0.5, size, size, k),
+            ImageNode {
+                image: art.garden_enemies.clone(),
+                color: tint,
+                rect: Some(Rect::new(x0, y0, x1, y1)),
+                ..default()
+            },
+        ));
+    }
+}
+
+fn spawn_prop_rect(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    rect: Rect,
+    cx: f32,
+    cy: f32,
+    size: f32,
+    k: f32,
+) {
+    p.spawn((
+        area(cx - size * 0.5, cy - size * 0.5, size, size, k),
+        ImageNode {
+            image: art.garden_props.clone(),
+            rect: Some(rect),
+            ..default()
+        },
+    ));
+}
+
+fn spawn_badge(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    cx: f32,
+    cy: f32,
+    w: f32,
+    text: impl Into<String>,
+    bg: Color,
+    fg: Color,
+    k: f32,
+) {
+    p.spawn((
+        Node {
+            border: UiRect::all(Val::Px(1.8 * k)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..area(cx - w * 0.5, cy - 12., w, 24., k)
+        },
+        BackgroundColor(bg),
+        BorderColor(Color::srgba(1., 1., 1., 0.85)),
+        BorderRadius::all(Val::Px(8. * k)),
+    ))
+    .with_children(|b| {
+        b.spawn((
+            Text::new(text),
+            TextFont {
+                font: art.font.clone(),
+                font_size: (13.5 * k).max(7.),
+                ..default()
+            },
+            TextColor(fg),
+        ));
+    });
+}
+
+fn spawn_hp_bar(p: &mut ChildSpawnerCommands, cx: f32, y: f32, w: f32, frac: f32, col: Color, k: f32) {
+    let f = frac.clamp(0., 1.);
+    p.spawn((
+        Node {
+            padding: UiRect::all(Val::Px(1.5 * k)),
+            border: UiRect::all(Val::Px(1.2 * k)),
+            ..area(cx - w * 0.5, y, w, 10., k)
+        },
+        BackgroundColor(Color::srgba_u8(22, 14, 12, 224)),
+        BorderColor(Color::srgba_u8(255, 240, 220, 185)),
+        BorderRadius::all(Val::Px(4. * k)),
+    ))
+    .with_children(|bar| {
+        bar.spawn((
+            Node {
+                width: Val::Percent(f * 100.),
+                height: Val::Percent(100.),
+                ..default()
+            },
+            BackgroundColor(col),
+            BorderRadius::all(Val::Px(3. * k)),
+        ));
+    });
+}
+
+fn spawn_arc_line(p: &mut ChildSpawnerCommands, p0: Vec2, p1: Vec2, frost: bool, k: f32) {
+    let segments = 5usize;
+    let dx = p1.x - p0.x;
+    let dy = p1.y - p0.y;
+    for i in 0..segments {
+        let u0 = i as f32 / segments as f32;
+        let u1 = (i + 1) as f32 / segments as f32;
+        let mx = (u0 + u1) * 0.5;
+        let jitter = if i % 2 == 0 { 10. } else { -10. };
+        let ax = p0.x + dx * u0;
+        let ay = p0.y + dy * u0 + if i == 0 { 0. } else { -jitter * 0.4 };
+        let bx = p0.x + dx * u1;
+        let by = p0.y + dy * u1 + if i + 1 == segments { 0. } else { jitter * 0.4 };
+        let len = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt();
+        let angle = (by - ay).atan2(bx - ax);
+        let cx = (ax + bx) * 0.5;
+        let cy = (ay + by) * 0.5;
+        let _ = mx;
+        p.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px((cx - len * 0.5) * k),
+                top: Val::Px((cy - 4.) * k),
+                width: Val::Px(len * k),
+                height: Val::Px(8. * k),
+                ..default()
+            },
+            Transform::from_rotation(Quat::from_rotation_z(angle)),
+            BackgroundColor(if frost { ICE.with_alpha(0.68) } else { ICE.with_alpha(0.62) }),
+            BorderRadius::all(Val::Px(4. * k)),
+        ));
+        p.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px((cx - len * 0.5) * k),
+                top: Val::Px((cy - 1.6) * k),
+                width: Val::Px(len * k),
+                height: Val::Px(3.2 * k),
+                ..default()
+            },
+            Transform::from_rotation(Quat::from_rotation_z(angle)),
+            BackgroundColor(Color::srgb_u8(242, 255, 255)),
+        ));
     }
 }
 
@@ -123,79 +360,57 @@ pub(super) fn garden_input(
     boards: Query<(&ComputedNode, &GlobalTransform), With<GardenBoard>>,
     mut s: ResMut<Session>,
 ) {
-    if s.mode != GameMode::GardenDefense || s.library_open || s.help_open {
+    if s.mode != GameMode::GardenDefense
+        || s.library_open
+        || s.help_open
+        || s.garden.screen != GardenScreen::Battle
+    {
         return;
     }
     let Ok(window) = windows.single() else { return };
-    let Ok((node, transform)) = boards.single() else {
-        return;
-    };
+    let Ok((node, transform)) = boards.single() else { return };
     let rect = Rect::from_center_size(transform.translation().truncate(), node.size());
     let touch = touches.iter_just_pressed().next();
     let pressed = touch.is_some() || mouse.just_pressed(MouseButton::Left);
     let screen = touch
         .map(|v| v.position())
         .or_else(|| window.cursor_position());
-    let portrait = window.height() > window.width();
-    let portrait_scale = (window.width() / 900.).min(window.height() / 1600.);
-    let portrait_cell_h = portrait_garden_field_depth(window.height(), portrait_scale) / 9.;
-    let portrait_logical_height = window.height() / portrait_scale;
-    let local = screen.map(|p| {
-        let p = (p * window.scale_factor() - rect.min) / rect.size();
-        if portrait {
-            Vec2::new(p.x * 900., p.y * portrait_logical_height)
-        } else {
-            Vec2::new(p.x * SCENE_W, p.y * SCENE_H)
+    let Some(pos) = screen else { return };
+    let p_norm = (pos * window.scale_factor() - rect.min) / rect.size();
+    let point = Vec2::new(p_norm.x * SCENE_W, p_norm.y * SCENE_H);
+
+    // Magnetic hover pickup on floating suns!
+    if !s.garden.paused && !s.garden.over {
+        let near_ids: Vec<u32> = s
+            .garden
+            .suns
+            .iter()
+            .filter(|sun| lawn_point(sun.pos).distance(point) < 58.)
+            .map(|sun| sun.id)
+            .collect();
+        for id in near_ids {
+            s.garden.collect(id);
+            s.ui_dirty = true;
         }
-    });
-    let hover = local.and_then(|p| {
-        if portrait {
-            let x = 40.;
-            let y = PORTRAIT_FIELD_TOP;
-            let cw = 164.;
-            let ch = portrait_cell_h;
-            if p.x >= x && p.x < x + cw * 5. && p.y >= y && p.y < y + ch * 9. {
-                let lane = ((p.x - x) / cw) as usize;
-                let depth_from_spawn = ((p.y - y) / ch) as usize;
-                return Some((lane, 8 - depth_from_spawn));
-            }
-            return None;
-        }
-        if p.x >= LAWN_X && p.x < LAWN_X + LAWN_W && p.y >= LAWN_Y && p.y < LAWN_Y + LAWN_H {
-            Some((
-                ((p.y - LAWN_Y) / CELL_H) as usize,
-                ((p.x - LAWN_X) / CELL_W) as usize,
-            ))
-        } else {
-            None
-        }
-    });
+    }
+
+    let hover = if point.x >= LAWN_X
+        && point.x < LAWN_X + LAWN_W
+        && point.y >= LAWN_Y
+        && point.y < LAWN_Y + LAWN_H
+    {
+        Some((
+            ((point.y - LAWN_Y) / CELL_H) as usize,
+            ((point.x - LAWN_X) / CELL_W) as usize,
+        ))
+    } else {
+        None
+    };
     if s.garden.hover != hover {
         s.garden.hover = hover;
         s.ui_dirty = true;
     }
-    if !pressed || s.garden.paused || s.garden.over || s.garden.won {
-        return;
-    }
-    let Some(point) = local else { return };
-    // Collectables sit above the planting grid and must consume the click first.
-    if let Some(id) = s
-        .garden
-        .suns
-        .iter()
-        .rev()
-        .find(|sun| {
-            let spot = if portrait {
-                portrait_lawn_point(sun.pos, portrait_cell_h)
-            } else {
-                sun_point(sun.pos, sun.age)
-            };
-            spot.distance(point) < if portrait { 55. } else { 49. }
-        })
-        .map(|sun| sun.id)
-    {
-        s.garden.collect(id);
-        s.ui_dirty = true;
+    if !pressed || s.garden.paused || s.garden.over || s.garden.won || s.garden.demo_frozen {
         return;
     }
     if let Some((row, col)) = hover {
@@ -204,234 +419,443 @@ pub(super) fn garden_input(
     }
 }
 
-fn area(x: f32, y: f32, w: f32, h: f32, scale: f32) -> Node {
-    Node {
-        position_type: PositionType::Absolute,
-        left: Val::Px(x * scale),
-        top: Val::Px(y * scale),
-        width: Val::Px(w * scale),
-        height: Val::Px(h * scale),
-        ..default()
-    }
-}
-
-fn patch(
-    p: &mut ChildSpawnerCommands,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    k: f32,
-    color: Color,
-    radius: f32,
-) {
-    p.spawn((
-        area(x, y, w, h, k),
-        BackgroundColor(color),
-        BorderRadius::all(Val::Px(radius * k)),
-    ));
-}
-
-fn words(
-    p: &mut ChildSpawnerCommands,
-    art: &Art,
-    text: impl Into<String>,
-    x: f32,
-    y: f32,
-    w: f32,
-    size: f32,
-    scale: f32,
-    color: Color,
-) {
-    p.spawn((
-        Text::new(text),
-        TextFont {
-            font: art.font.clone(),
-            font_size: size * scale,
-            ..default()
-        },
-        TextColor(color),
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(x * scale),
-            top: Val::Px(y * scale),
-            width: Val::Px(w * scale),
-            ..default()
-        },
-    ));
-}
-
-fn sprite(
-    p: &mut ChildSpawnerCommands,
-    image: &Handle<Image>,
-    cols: usize,
-    rows: usize,
-    col: usize,
-    frame: usize,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    k: f32,
-    tint: Color,
-) {
-    debug_assert_eq!(rows, 4);
-    let (bounds, neutral) = if cols == 5 {
-        (PLANT_FRAMES[frame][col], PLANT_FRAMES[0][col])
-    } else {
-        (ENEMY_FRAMES[frame][col], ENEMY_FRAMES[0][col])
+fn spawn_top_bar_8(p: &mut ChildSpawnerCommands, game: &GardenGame, art: &Art, k: f32) {
+    let ch = game.chapter();
+    let (bar_fill, bar_rim) = match ch {
+        GardenChapter::Sunlight => (Color::srgba_u8(86, 50, 22, 245), Color::srgb_u8(216, 168, 92)),
+        GardenChapter::SunsetFog => (Color::srgba_u8(68, 34, 46, 245), Color::srgb_u8(242, 168, 118)),
+        GardenChapter::MoonlightNight => (Color::srgba_u8(32, 42, 74, 245), Color::srgb_u8(118, 168, 228)),
     };
-    let fit = (w / (neutral.2 - neutral.0 + 6.)).min(h / (neutral.3 - neutral.1 + 6.));
-    let sw = (bounds.2 - bounds.0 + 6.) * fit;
-    let sh = (bounds.3 - bounds.1 + 6.) * fit;
-    p.spawn((
-        area(x + (w - sw) * 0.5, y + h - sh, sw, sh, k),
-        ImageNode {
-            image: image.clone(),
-            color: tint,
-            rect: Some(Rect::new(
-                bounds.0 - 3.,
-                bounds.1 - 3.,
-                bounds.2 + 3.,
-                bounds.3 + 3.,
-            )),
-            ..default()
-        },
-    ));
-}
+    rounded_box(p, 12., 8., SCENE_W - 24., 100., k, bar_fill, bar_rim, 4., 18.);
 
-fn wood_button(
-    p: &mut ChildSpawnerCommands,
-    art: &Art,
-    title: &str,
-    action: Action,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    k: f32,
-    active: bool,
-) {
-    let color = if active {
-        Color::srgb(0.32, 0.51, 0.16)
-    } else {
-        Color::srgb(0.48, 0.27, 0.12)
-    };
+    // Back button
     p.spawn((
         Button,
-        action,
-        ButtonTone(color),
+        Action::Library,
         Node {
             border: UiRect::all(Val::Px(3. * k)),
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
-            ..area(x, y, w, h, k)
+            ..area(22., 28., 54., 56., k)
         },
-        BackgroundColor(color),
-        BorderColor(Color::srgb(0.91, 0.69, 0.35)),
+        BackgroundColor(Color::srgb_u8(52, 30, 14)),
+        BorderColor(bar_rim),
+        BorderRadius::all(Val::Px(28. * k)),
+    ))
+    .with_children(|b| {
+        b.spawn((Text::new("←"), TextFont { font: art.font.clone(), font_size: (26. * k).max(11.), ..default() }, TextColor(CREAM)));
+    });
+
+    // Sun bank
+    rounded_box(p, 86., 20., 136., 74., k, Color::srgb_u8(48, 26, 10), GOLD, 3., 14.);
+    spawn_prop_rect(p, art, Rect::new(76., 137., 522., 584.), 120., 57., 50., k);
+    txt_at(p, art, "阳光", 146., 28., 66., 22., 14., k, Color::srgb_u8(255, 228, 152), JustifyText::Center);
+    txt_at(p, art, game.sunlight.to_string(), 144., 50., 72., 34., 26., k, GOLD, JustifyText::Center);
+
+    // 8 deck seed cards
+    let cw = 104.;
+    let ch_h = 80.;
+    let gap = 7.;
+    let sx0 = 234.;
+    for (i, &kind) in game.deck.iter().enumerate() {
+        let sel = game.selected == kind && !game.shovel && !game.plant_food_armed;
+        let cd = game.cooldowns[kind.index()];
+        let ready = game.sunlight >= kind.cost() && cd <= 0.001;
+        let cx0 = sx0 + i as f32 * (cw + gap);
+        let cy0 = if sel { 12. } else { 18. };
+        let bg = if sel {
+            Color::srgb_u8(224, 252, 168)
+        } else {
+            Color::srgb_u8(246, 234, 202)
+        };
+        let rim = if sel {
+            Color::srgb_u8(128, 238, 38)
+        } else {
+            Color::srgb_u8(132, 86, 40)
+        };
+        p.spawn((
+            Button,
+            Action::GardenSelect(kind.index()),
+            Node {
+                border: UiRect::all(Val::Px((if sel { 4. } else { 2. }) * k)),
+                overflow: Overflow::clip(),
+                ..area(cx0, cy0, cw, ch_h, k)
+            },
+            BackgroundColor(bg),
+            BorderColor(rim),
+            BorderRadius::all(Val::Px(11. * k)),
+        ))
+        .with_children(|card| {
+            spawn_plant_sprite(card, art, kind, cw * 0.5, 28., 44., k, Color::WHITE);
+            rounded_box(
+                card,
+                4.,
+                ch_h - 27.,
+                cw - 8.,
+                22.,
+                k,
+                if sel {
+                    Color::srgb_u8(46, 106, 22)
+                } else {
+                    Color::srgb_u8(68, 40, 16)
+                },
+                Color::NONE,
+                0.,
+                6.,
+            );
+            txt_at(card, art, kind.short_name(), 6., ch_h - 27., 50., 22., 12.5, k, CREAM, JustifyText::Center);
+            txt_at(card, art, kind.cost().to_string(), 54., ch_h - 27., 44., 22., 13.5, k, GOLD, JustifyText::Center);
+            if kind.is_fusible() && !sel {
+                rounded_box(card, cw - 25., 3., 21., 16., k, Color::srgb_u8(22, 168, 128), Color::NONE, 0., 5.);
+                txt_at(card, art, "融", cw - 25., 3., 21., 16., 10., k, Color::WHITE, JustifyText::Center);
+            }
+            if !ready {
+                rounded_box(card, 0., 0., cw, ch_h, k, Color::srgba_u8(20, 24, 18, 145), Color::NONE, 0., 9.);
+                if cd > 0.001 {
+                    txt_at(card, art, format!("{:.0}s", cd.ceil()), 0., 16., cw, 40., 24., k, CREAM, JustifyText::Center);
+                }
+            }
+        });
+    }
+
+    // Shovel button
+    p.spawn((
+        Button,
+        Action::GardenShovel,
+        Node {
+            border: UiRect::all(Val::Px(3. * k)),
+            ..area(1126., 20., 62., 74., k)
+        },
+        BackgroundColor(if game.shovel { Color::srgb_u8(168, 86, 24) } else { Color::srgb_u8(62, 38, 18) }),
+        BorderColor(if game.shovel { GOLD } else { Color::srgb_u8(190, 152, 92) }),
+        BorderRadius::all(Val::Px(12. * k)),
+    ))
+    .with_children(|b| {
+        b.spawn((area(11., 6., 40., 40., k), ImageNode::new(art.garden_v2.shovel.clone())));
+        txt_at(b, art, "铲子", 2., 48., 58., 20., 11.5, k, CREAM, JustifyText::Center);
+    });
+
+    // Wave progress bar (tap to open 18-stage map!)
+    p.spawn((
+        Button,
+        Action::GardenOpenChapters,
+        Node {
+            border: UiRect::all(Val::Px(2. * k)),
+            ..area(1198., 20., 220., 74., k)
+        },
+        BackgroundColor(Color::srgb_u8(44, 24, 10)),
+        BorderColor(bar_rim),
+        BorderRadius::all(Val::Px(12. * k)),
+    ))
+    .with_children(|wb| {
+        let lbl = match ch {
+            GardenChapter::SunsetFog => format!("黄昏 · 第 {}/{} 关", game.stage, GARDEN_TOTAL_STAGES),
+            GardenChapter::MoonlightNight => format!("月夜 · 第 {}/{} 关", game.stage, GARDEN_TOTAL_STAGES),
+            GardenChapter::Sunlight => format!("第 {} / {} 关", game.stage, GARDEN_TOTAL_STAGES),
+        };
+        txt_at(wb, art, lbl, 6., 8., 208., 26., 16., k, CREAM, JustifyText::Center);
+        rounded_box(wb, 18., 40., 184., 16., k, Color::srgb_u8(24, 14, 6), Color::srgb_u8(146, 118, 68), 2., 7.);
+        let fw = (180. * game.progress.clamp(0., 1.)).max(6.);
+        rounded_box(wb, 20., 42., fw, 12., k, LIME, Color::NONE, 0., 6.);
+        for fx in [110., 196.] {
+            rounded_box(wb, fx, 33., 3., 23., k, CREAM, Color::NONE, 0., 1.);
+            rounded_box(wb, fx + 2., 33., 11., 9., k, CRIMSON, Color::NONE, 0., 2.);
+        }
+        rounded_box(wb, 12. + fw, 38., 18., 18., k, Color::srgb_u8(255, 112, 68), CREAM, 2., 9.);
+    });
+
+    // 1x/2x Speed button
+    p.spawn((
+        Button,
+        Action::GardenToggleSpeed,
+        Node {
+            border: UiRect::all(Val::Px(3. * k)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..area(1428., 22., 58., 70., k)
+        },
+        BackgroundColor(if game.speed_2x { Color::srgb_u8(224, 126, 24) } else { Color::srgb_u8(62, 38, 18) }),
+        BorderColor(if game.speed_2x { GOLD } else { bar_rim }),
+        BorderRadius::all(Val::Px(12. * k)),
+    ))
+    .with_children(|b| {
+        b.spawn((Text::new(if game.speed_2x { "2×" } else { "1×" }), TextFont { font: art.font.clone(), font_size: (21. * k).max(10.), ..default() }, TextColor(Color::WHITE)));
+    });
+
+    // Pause button
+    p.spawn((
+        Button,
+        Action::GardenPause,
+        Node {
+            border: UiRect::all(Val::Px(3. * k)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..area(1494., 22., 56., 70., k)
+        },
+        BackgroundColor(Color::srgb_u8(62, 38, 18)),
+        BorderColor(bar_rim),
+        BorderRadius::all(Val::Px(12. * k)),
+    ))
+    .with_children(|b| {
+        b.spawn((Text::new("Ⅱ"), TextFont { font: art.font.clone(), font_size: (21. * k).max(10.), ..default() }, TextColor(CREAM)));
+    });
+}
+
+fn spawn_chapters_screen(p: &mut ChildSpawnerCommands, game: &GardenGame, art: &Art, k: f32) {
+    rounded_box(p, 0., 0., SCENE_W, SCENE_H, k, Color::srgba_u8(22, 16, 12, 185), Color::NONE, 0., 0.);
+    rounded_box(p, 22., 16., SCENE_W - 44., 76., k, Color::srgb_u8(76, 44, 18), GOLD, 4., 18.);
+
+    p.spawn((
+        Button,
+        Action::GardenCloseOverlay,
+        Node {
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..area(34., 28., 54., 52., k)
+        },
+        BackgroundColor(Color::srgb_u8(54, 30, 14)),
+        BorderRadius::all(Val::Px(12. * k)),
+    ))
+    .with_children(|b| { b.spawn((Text::new("←"), TextFont { font: art.font.clone(), font_size: (26. * k).max(10.), ..default() }, TextColor(CREAM))); });
+
+    let total_stars: u32 = game.stage_stars.iter().map(|&s| u32::from(s)).sum();
+    txt_at(p, art, "花园守卫 · 18 关三大章节", 110., 22., 620., 64., 30., k, GOLD, JustifyText::Left);
+    txt_at(p, art, format!("总星数  {total_stars} / 54  ★"), 1140., 22., 380., 64., 22., k, CREAM, JustifyText::Right);
+
+    let chapters: [(u8, &str, &str, Color, Color, &str, GardenPlantKind); 3] = [
+        (0, "第一章 · 阳光前院", "第 1 – 6 关", Color::srgb_u8(64, 134, 42), LIME, "阳光充沛", GardenPlantKind::Sunflower),
+        (1, "第二章 · 黄昏迷雾", "第 7 – 12 关", Color::srgb_u8(142, 62, 48), GOLD, "挑战中", GardenPlantKind::Reed),
+        (2, "第三章 · 月夜后院", "第 13 – 18 关", Color::srgb_u8(34, 48, 98), ICE, "高难终章", GardenPlantKind::Frost),
+    ];
+    for (i, (cid, title, sub, fill, rim, badge, sp)) in chapters.into_iter().enumerate() {
+        let active = game.chapter_view == cid;
+        let x0 = 40. + i as f32 * 498.;
+        p.spawn((
+            Button,
+            Action::GardenSelectChapter(cid),
+            Node {
+                border: UiRect::all(Val::Px((if active { 5. } else { 3. }) * k)),
+                ..area(x0, 114., 474., 134., k)
+            },
+            BackgroundColor(fill),
+            BorderColor(rim),
+            BorderRadius::all(Val::Px(18. * k)),
+        ))
+        .with_children(|card| {
+            spawn_plant_sprite(card, art, sp, 76., 67., 90., k, Color::WHITE);
+            txt_at(card, art, title, 136., 40., 280., 36., 23., k, CREAM, JustifyText::Left);
+            txt_at(card, art, sub, 136., 78., 220., 30., 18., k, Color::srgb_u8(255, 240, 202), JustifyText::Left);
+            rounded_box(card, 376., 10., 84., 30., k, Color::srgba_u8(24, 16, 12, 220), rim, 2., 8.);
+            txt_at(card, art, badge, 376., 10., 84., 30., 13., k, rim, JustifyText::Center);
+        });
+    }
+
+    // Winding 6-stage path (rendered BEHIND circular stage nodes)
+    rounded_box(p, 40., 272., SCENE_W - 80., 336., k, Color::srgba_u8(52, 28, 36, 238), Color::srgb_u8(242, 168, 118), 3., 20.);
+    let base_stage = game.chapter_view * 6 + 1;
+    let ch_desc = match game.chapter_view {
+        0 => "当前章节：第一章 · 阳光前院（解锁 土豆地雷 / 三线射手 · 第 6 关 Boss 战）",
+        1 => "当前章节：第二章 · 黄昏迷雾（新增 门板盾牌 / 撑杆跳 / 气球空降僵尸）",
+        _ => "当前章节：第三章 · 月夜后院（阳光减半 · 萤火氛围 · 全 9 种僵尸终战）",
+    };
+    txt_at(p, art, ch_desc, 72., 286., 1380., 34., 21., k, GOLD, JustifyText::Left);
+
+    let nodes: [(f32, f32); 6] = [(190., 480.), (420., 404.), (660., 496.), (900., 404.), (1140., 490.), (1370., 424.)];
+    for w in nodes.windows(2) {
+        let (x0, y0) = w[0];
+        let (x1, y1) = w[1];
+        let len = ((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt();
+        let angle = (y1 - y0).atan2(x1 - x0);
+        p.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(((x0 + x1) * 0.5 - len * 0.5) * k),
+                top: Val::Px(((y0 + y1) * 0.5 - 5.) * k),
+                width: Val::Px(len * k),
+                height: Val::Px(10. * k),
+                ..default()
+            },
+            Transform::from_rotation(Quat::from_rotation_z(angle)),
+            BackgroundColor(Color::srgba_u8(255, 218, 152, 185)),
+        ));
+    }
+
+    let sub_labels = [
+        ["初入花园", "双线齐发", "路障登场", "地雷反击", "狂潮预警", "原木Boss"],
+        ["迷雾初现", "路障阵线", "盾牌突击", "空降来袭", "撑杆狂潮", "双Boss"],
+        ["月色初临", "萤火阵线", "夜袭盾墙", "空军压境", "全员集结", "终章Boss"],
+    ];
+    for (i, &(nx, ny)) in nodes.iter().enumerate() {
+        let st = base_stage + i as u8;
+        let stars = game.stage_stars[(st - 1) as usize];
+        let is_boss = i == 5;
+        let is_cur = st == game.stage;
+        let (bg, rim) = if is_cur {
+            (Color::srgb_u8(218, 126, 24), GOLD)
+        } else if stars > 0 {
+            (Color::srgb_u8(46, 134, 58), LIME)
+        } else if is_boss {
+            (Color::srgb_u8(146, 24, 38), CRIMSON)
+        } else {
+            (Color::srgb_u8(56, 48, 62), Color::srgb_u8(168, 162, 184))
+        };
+        p.spawn((
+            Button,
+            Action::GardenSelectStage(st),
+            Node {
+                border: UiRect::all(Val::Px((if is_cur { 5. } else { 3. }) * k)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: Val::Px(2. * k),
+                ..area(nx - 58., ny - 58., 116., 116., k)
+            },
+            BackgroundColor(bg),
+            BorderColor(rim),
+            BorderRadius::all(Val::Px(58. * k)),
+        ))
+        .with_children(|node| {
+            node.spawn((Text::new(format!("第{st}关")), TextFont { font: art.font.clone(), font_size: (22. * k).max(10.), ..default() }, TextColor(CREAM)));
+            node.spawn((Text::new(sub_labels[game.chapter_view as usize][i]), TextFont { font: art.font.clone(), font_size: (13.5 * k).max(7.), ..default() }, TextColor(Color::srgb_u8(255, 240, 212))));
+        });
+        let st_txt: String = (0..3).map(|s| if s < stars { "★ " } else { "☆ " }).collect();
+        txt_at(p, art, st_txt, nx - 58., ny + 62., 116., 28., 20., k, if stars > 0 { GOLD } else { Color::srgb_u8(180, 175, 192) }, JustifyText::Center);
+        if is_boss {
+            spawn_badge(p, art, nx, ny - 70., 84., "BOSS战", CRIMSON, Color::WHITE, k);
+        }
+    }
+
+    // Bottom Almanac & Endless CTA
+    rounded_box(p, 40., 626., 356., 72., k, Color::srgb_u8(38, 76, 48), LIME, 3., 14.);
+    txt_at(p, art, "植物图鉴  10 / 10  (含6融合)", 40., 626., 356., 72., 20., k, CREAM, JustifyText::Center);
+    rounded_box(p, 418., 626., 356., 72., k, Color::srgb_u8(82, 42, 42), ORANGE, 3., 14.);
+    txt_at(p, art, "僵尸图鉴  9 / 9  (含Boss)", 418., 626., 356., 72., 20., k, CREAM, JustifyText::Center);
+
+    p.spawn((
+        Button,
+        Action::GardenStartEndless,
+        Node {
+            border: UiRect::all(Val::Px(4. * k)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..area(1080., 624., 448., 76., k)
+        },
+        BackgroundColor(Color::srgb_u8(96, 38, 126)),
+        BorderColor(PURPLE),
+        BorderRadius::all(Val::Px(16. * k)),
+    ))
+    .with_children(|b| {
+        b.spawn((Text::new(format!("无尽守卫模式 · 最高 {} 波 →", game.endless_best_wave.max(24))), TextFont { font: art.font.clone(), font_size: (21. * k).max(10.), ..default() }, TextColor(GOLD)));
+    });
+}
+
+fn spawn_loadout_screen(p: &mut ChildSpawnerCommands, game: &GardenGame, art: &Art, k: f32) {
+    rounded_box(p, 22., 124., 960., 574., k, Color::srgba_u8(74, 42, 24, 244), GOLD, 4., 18.);
+    txt_at(p, art, "选择出战植物（已装备 8 / 8）· 点击卡片替换", 52., 138., 860., 40., 24., k, GOLD, JustifyText::Left);
+
+    let cw = 172.;
+    let ch = 186.;
+    let gx = 14.;
+    let gy = 16.;
+    for (idx, &kind) in GardenPlantKind::ALL.iter().enumerate() {
+        let r = idx / 5;
+        let c = idx % 5;
+        let x0 = 46. + c as f32 * (cw + gx);
+        let y0 = 192. + r as f32 * (ch + gy);
+        let eq = game.deck.contains(&kind);
+        p.spawn((
+            Button,
+            Action::GardenToggleDeck(idx),
+            Node {
+                border: UiRect::all(Val::Px((if eq { 4. } else { 2. }) * k)),
+                ..area(x0, y0, cw, ch, k)
+            },
+            BackgroundColor(if eq { Color::srgb_u8(224, 250, 174) } else { Color::srgb_u8(240, 226, 196) }),
+            BorderColor(if eq { LIME } else { Color::srgb_u8(138, 92, 48) }),
+            BorderRadius::all(Val::Px(14. * k)),
+        ))
+        .with_children(|card| {
+            spawn_plant_sprite(card, art, kind, cw * 0.5, 76., 98., k, Color::WHITE);
+            txt_at(card, art, kind.name(), 6., 124., cw - 12., 26., 19., k, INK, JustifyText::Center);
+            rounded_box(card, 18., 153., cw - 36., 24., k, Color::srgb_u8(68, 40, 16), Color::NONE, 0., 7.);
+            txt_at(card, art, format!("阳光 {}", kind.cost()), 18., 153., cw - 36., 24., 14., k, GOLD, JustifyText::Center);
+            if eq {
+                rounded_box(card, 8., 8., 60., 22., k, Color::srgb_u8(28, 152, 54), Color::NONE, 0., 6.);
+                txt_at(card, art, "已上阵", 8., 8., 60., 22., 11.5, k, Color::WHITE, JustifyText::Center);
+            }
+            if kind.is_fusible() {
+                rounded_box(card, cw - 36., 8., 28., 22., k, Color::srgb_u8(22, 168, 128), Color::NONE, 0., 6.);
+                txt_at(card, art, "融", cw - 36., 8., 28., 22., 12., k, Color::WHITE, JustifyText::Center);
+            }
+        });
+    }
+
+    p.spawn((
+        Button,
+        Action::GardenRecommendDeck,
+        Node {
+            border: UiRect::all(Val::Px(3. * k)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..area(46., 608., 290., 70., k)
+        },
+        BackgroundColor(Color::srgb_u8(62, 108, 168)),
+        BorderColor(ICE),
         BorderRadius::all(Val::Px(14. * k)),
     ))
-    .with_children(|b| label(b, art, title, 22. * k, Color::srgb(1., 0.95, 0.77)));
-}
+    .with_children(|b| { b.spawn((Text::new("一键推荐针对卡组"), TextFont { font: art.font.clone(), font_size: (21. * k).max(10.), ..default() }, TextColor(CREAM))); });
 
-fn prop(
-    p: &mut ChildSpawnerCommands,
-    art: &Art,
-    index: usize,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    k: f32,
-    alpha: f32,
-) {
-    let bounds = [
-        (25., 82., 570., 636.),
-        (579., 138., 1137., 604.),
-        (1200., 245., 1535., 575.),
-        (1692., 199., 2128., 597.),
-    ][index];
     p.spawn((
-        area(x, y, w, h, k),
-        ImageNode {
-            image: art.garden_props.clone(),
-            color: Color::srgba(1., 1., 1., alpha),
-            rect: Some(Rect::new(bounds.0, bounds.1, bounds.2, bounds.3)),
-            ..default()
+        Button,
+        Action::GardenCloseOverlay,
+        Node {
+            border: UiRect::all(Val::Px(4. * k)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..area(362., 604., 592., 76., k)
         },
-    ));
-}
+        BackgroundColor(Color::srgb_u8(54, 178, 48)),
+        BorderColor(LIME),
+        BorderRadius::all(Val::Px(16. * k)),
+    ))
+    .with_children(|b| { b.spawn((Text::new(format!("开始守卫 · 第 {} 关!", game.stage)), TextFont { font: art.font.clone(), font_size: (28. * k).max(12.), ..default() }, TextColor(Color::WHITE))); });
 
-fn prop_rotated(
-    p: &mut ChildSpawnerCommands,
-    art: &Art,
-    index: usize,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    k: f32,
-    angle: f32,
-    alpha: f32,
-) {
-    let bounds = [
-        (25., 82., 570., 636.),
-        (579., 138., 1137., 604.),
-        (1200., 245., 1535., 575.),
-        (1692., 199., 2128., 597.),
-    ][index];
-    p.spawn((
-        area(x, y, w, h, k),
-        ImageNode {
-            image: art.garden_props.clone(),
-            color: Color::srgba(1., 1., 1., alpha),
-            rect: Some(Rect::new(bounds.0, bounds.1, bounds.2, bounds.3)),
-            ..default()
-        },
-        Transform::from_rotation(Quat::from_rotation_z(angle)),
-    ));
-}
-
-fn glow_sun(p: &mut ChildSpawnerCommands, art: &Art, center: Vec2, r: f32, k: f32, alpha: f32) {
-    patch(
-        p,
-        center.x - r * 1.7,
-        center.y - r * 1.7,
-        r * 3.4,
-        r * 3.4,
-        k,
-        Color::srgba(1., 0.85, 0.25, 0.12 * alpha),
-        r * 2.,
-    );
-    prop(
-        p,
-        art,
-        0,
-        center.x - r * 1.45,
-        center.y - r * 1.45,
-        r * 2.9,
-        r * 2.9,
-        k,
-        alpha,
-    );
+    // Right: Enemy Intel Panel
+    rounded_box(p, 1004., 124., 542., 574., k, Color::srgba_u8(48, 24, 34, 244), ORANGE, 4., 18.);
+    let threats = GardenGame::stage_threats(game.stage);
+    txt_at(p, art, format!("本关敌情预览（共 {} 种威胁）", threats.len()), 1034., 138., 490., 40., 22., k, GOLD, JustifyText::Left);
+    for (i, kind) in threats.into_iter().enumerate() {
+        let ry = 198. + i as f32 * 82.;
+        let col = match kind {
+            GardenEnemyKind::Conehead => ORANGE,
+            GardenEnemyKind::Shield => ICE,
+            GardenEnemyKind::Vaulter => PURPLE,
+            GardenEnemyKind::Balloon => CRIMSON,
+            GardenEnemyKind::Brute => GOLD,
+            GardenEnemyKind::LeafCarrier => EMERALD,
+            _ => LIME,
+        };
+        rounded_box(p, 1026., ry, 498., 70., k, Color::srgb_u8(72, 38, 48), col, 2., 12.);
+        spawn_enemy_sprite(p, art, kind, 1084., ry + 35., 58., k, Color::WHITE);
+        txt_at(p, art, kind.name(), 1138., ry, 220., 70., 21., k, CREAM, JustifyText::Left);
+        rounded_box(p, 1382., ry + 18., 124., 34., k, col, Color::NONE, 0., 8.);
+        txt_at(p, art, kind.tag(), 1382., ry + 18., 124., 34., 14.5, k, Color::WHITE, JustifyText::Center);
+    }
+    txt_at(p, art, "战术提示：气球可越过坚果与地雷，", 1034., 620., 480., 28., 16.5, k, CREAM, JustifyText::Left);
+    txt_at(p, art, "建议携带 闪电芦苇 + 玉米投手 克制！", 1034., 650., 480., 28., 16.5, k, LIME, JustifyText::Left);
 }
 
 pub(super) fn garden_ui(
     commands: &mut Commands,
     s: &Session,
     art: &Art,
-    viewport_width: f32,
-    viewport_height: f32,
+    width: f32,
+    height: f32,
 ) {
-    if viewport_height > viewport_width {
-        garden_portrait_ui(commands, s, art, viewport_width, viewport_height);
-        return;
-    }
-    let game = &s.garden;
-    let k = (viewport_width / SCENE_W).min(viewport_height / SCENE_H);
-    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
-        super::backdrop_cover_bounds(viewport_width, viewport_height, 1672., 941.);
-    let cream = Color::srgb(1., 0.95, 0.77);
+    let g = &s.garden;
+    let k = (width / SCENE_W).min(height / SCENE_H);
+    let ch = g.chapter();
+
     commands
         .spawn((
             UiRoot,
@@ -443,1337 +867,361 @@ pub(super) fn garden_ui(
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(Color::srgb(0.09, 0.17, 0.08)),
+            BackgroundColor(Color::srgb_u8(20, 34, 16)),
         ))
         .with_children(|root| {
             root.spawn((
-                ImageNode::new(art.garden_backdrop.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(backdrop_left),
-                    top: Val::Px(backdrop_top),
-                    width: Val::Px(backdrop_width),
-                    height: Val::Px(backdrop_height),
-                    ..default()
-                },
-            ));
-            root.spawn((
                 GardenBoard,
-                WorldInputBlocker,
                 Node {
                     width: Val::Px(SCENE_W * k),
                     height: Val::Px(SCENE_H * k),
-                    position_type: PositionType::Relative,
-                    flex_shrink: 0.,
                     overflow: Overflow::clip(),
                     ..default()
                 },
             ))
             .with_children(|p| {
+                // Full-bleed carved courtyard lawn backdrop
                 p.spawn((
-                    area(0., 0., SCENE_W, SCENE_H, k),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.),
+                        top: Val::Px(-32. * k),
+                        width: Val::Px(SCENE_W * k),
+                        height: Val::Px((SCENE_H + 162.) * k),
+                        ..default()
+                    },
                     ImageNode::new(art.garden_backdrop.clone()),
                 ));
 
-                for row in 0..5 {
-                    if !game.lane_active(row) {
-                        let top = LAWN_Y + row as f32 * CELL_H;
-                        p.spawn((
-                            area(LAWN_X, top, LAWN_W, CELL_H, k),
-                            BackgroundColor(Color::srgba(0.08, 0.14, 0.07, 0.52)),
-                            BorderRadius::all(Val::Px(5. * k)),
-                        ));
+                // Crisp 5x9 checkerboard tint
+                for r in 0..GARDEN_ROWS {
+                    for c in 0..GARDEN_COLS {
+                        let col = if (r + c) % 2 == 0 {
+                            Color::srgba_u8(146, 224, 82, 34)
+                        } else {
+                            Color::srgba_u8(42, 112, 34, 42)
+                        };
+                        p.spawn((area(LAWN_X + c as f32 * CELL_W, LAWN_Y + r as f32 * CELL_H, CELL_W, CELL_H, k), BackgroundColor(col)));
                     }
                 }
-                // A preview shows the exact cell that will be planted, not a detached cursor.
-                if let Some((row, col)) = game.hover {
-                    if !game.paused && !game.over && !game.won {
-                        let occupied = game
-                            .plants
-                            .iter()
-                            .any(|plant| plant.row == row && plant.col == col);
-                        let okay = game.shovel
-                            || (game.lane_active(row)
-                                && !occupied
-                                && game.sunlight >= game.selected.cost()
-                                && game.cooldowns[game.selected.index()] <= 0.);
-                        let color = if okay {
-                            Color::srgba(0.62, 1., 0.24, 0.25)
-                        } else {
-                            Color::srgba(1., 0.24, 0.16, 0.23)
+
+                // Chapter atmosphere tint
+                if ch == GardenChapter::SunsetFog {
+                    p.spawn((area(0., 0., SCENE_W, SCENE_H, k), BackgroundColor(Color::srgba_u8(152, 58, 48, 86))));
+                } else if ch == GardenChapter::MoonlightNight {
+                    p.spawn((area(0., 0., SCENE_W, SCENE_H, k), BackgroundColor(Color::srgba_u8(14, 28, 76, 132))));
+                }
+
+                // Lawnmowers
+                for r in 0..GARDEN_ROWS {
+                    let cy = LAWN_Y + (r as f32 + 0.5) * CELL_H;
+                    if g.guards[r] {
+                        spawn_prop_rect(p, art, Rect::new(588., 152., 1127., 592.), LAWN_X - 42., cy + 4., 66., k);
+                    } else if let Some(gx) = g.guard_x[r] {
+                        spawn_prop_rect(p, art, Rect::new(588., 152., 1127., 592.), LAWN_X + gx * CELL_W, cy + 4., 66., k);
+                    }
+                }
+
+                // Plants + ★2 Fusion Badges + Ready Mine Indicator
+                for pl in &g.plants {
+                    let (cx, cy) = cell_rect(pl.row, pl.col);
+                    let aura = if pl.ult_timer > 0. {
+                        Some(EMERALD)
+                    } else if pl.fusion == GardenFusion::LavaNut {
+                        Some(ORANGE)
+                    } else if matches!(pl.fusion, GardenFusion::StormReed | GardenFusion::FrostTwin) {
+                        Some(ICE)
+                    } else if pl.fusion != GardenFusion::None {
+                        Some(GOLD)
+                    } else {
+                        None
+                    };
+                    if let Some(ac) = aura {
+                        rounded_box(p, cx - 48., cy - 48., 96., 96., k, ac.with_alpha(0.16), ac, 3., 48.);
+                    }
+                    spawn_plant_sprite(p, art, pl.kind, cx, cy, 88., k, Color::WHITE);
+                    if let Some(badge) = pl.fusion.badge() {
+                        let bc = match pl.fusion {
+                            GardenFusion::TwinSunflower => Color::srgb_u8(212, 134, 18),
+                            GardenFusion::LavaNut => Color::srgb_u8(216, 86, 20),
+                            GardenFusion::StormReed | GardenFusion::FrostTwin => Color::srgb_u8(24, 134, 198),
+                            _ => Color::srgb_u8(42, 152, 48),
                         };
-                        p.spawn((
-                            Node {
-                                border: UiRect::all(Val::Px(3. * k)),
-                                ..area(
-                                    LAWN_X + col as f32 * CELL_W + 4.,
-                                    LAWN_Y + row as f32 * CELL_H + 3.,
-                                    CELL_W - 8.,
-                                    CELL_H - 6.,
-                                    k,
-                                )
-                            },
-                            BackgroundColor(color),
-                            BorderColor(if okay {
-                                Color::srgb(0.76, 1., 0.43)
-                            } else {
-                                Color::srgb(1., 0.50, 0.32)
-                            }),
-                            BorderRadius::all(Val::Px(12. * k)),
-                        ));
-                        if game.lane_active(row) && !occupied && !game.shovel {
-                            let v = lawn_point(Vec2::new(col as f32 + 0.5, row as f32 + 0.5));
-                            sprite(
-                                p,
-                                &art.garden_plants,
-                                5,
-                                4,
-                                game.selected.index(),
-                                0,
-                                v.x - 66.,
-                                v.y - 63.,
-                                132.,
-                                132.,
-                                k,
-                                Color::srgba(1., 1., 1., 0.36),
-                            );
+                        spawn_badge(p, art, cx, cy + 40., 110., badge, bc, Color::WHITE, k);
+                    } else if pl.kind == GardenPlantKind::Mine && pl.armed {
+                        spawn_badge(p, art, cx, cy + 38., 82., "已就绪!", Color::srgb_u8(202, 48, 42), Color::WHITE, k);
+                    }
+                }
+
+                // Hover cell & Fusion Preview card
+                if g.screen == GardenScreen::Battle && !g.paused && !g.over {
+                    if let Some((hr, hc)) = g.hover {
+                        let hx = LAWN_X + hc as f32 * CELL_W;
+                        let hy = LAWN_Y + hr as f32 * CELL_H;
+                        let fusion_hit = g.plants.iter().find(|pl| pl.row == hr && pl.col == hc).and_then(|pl| fusion_recipe(pl, g.selected));
+                        let border_col = if g.plant_food_armed {
+                            EMERALD
+                        } else if fusion_hit.is_some() {
+                            ICE
+                        } else {
+                            Color::srgba(1., 1., 1., 0.65)
+                        };
+                        rounded_box(p, hx + 2., hy + 2., CELL_W - 4., CELL_H - 4., k, border_col.with_alpha(0.14), border_col, 3.5, 10.);
+                        if let Some((fu, _, fname)) = fusion_hit {
+                            let px = (hx + CELL_W + 6.).min(SCENE_W - 350.);
+                            rounded_box(p, px, hy - 8., 336., 76., k, Color::srgba_u8(10, 26, 48, 242), ICE, 3., 12.);
+                            spawn_badge(p, art, px + 54., hy + 18., 86., "同格融合", Color::srgb_u8(22, 168, 128), Color::WHITE, k);
+                            txt_at(p, art, format!("→ {fname}"), px + 104., hy + 4., 224., 28., 17., k, GOLD, JustifyText::Left);
+                            txt_at(p, art, fu.desc(), px + 14., hy + 38., 308., 28., 15., k, Color::srgb_u8(214, 242, 255), JustifyText::Left);
                         }
                     }
                 }
 
-                for row in 0..5 {
-                    let y = LAWN_Y + (row as f32 + 0.5) * CELL_H;
-                    if game.guards[row] || game.guard_x[row].is_some() {
-                        let x = game.guard_x[row]
-                            .map(|x| LAWN_X + x * CELL_W)
-                            .unwrap_or(LAWN_X - 45.);
-                        if game.guard_x[row].is_some() {
-                            patch(
-                                p,
-                                x - 100.,
-                                y - 30.,
-                                115.,
-                                68.,
-                                k,
-                                Color::srgba(0.95, 0.86, 0.28, 0.32),
-                                34.,
-                            );
+                // Shots (peas / frost / butter)
+                for shot in &g.shots {
+                    let pt = lawn_point(Vec2::new(shot.x, shot.row as f32 + 0.5));
+                    match shot.kind {
+                        GardenShotKind::Frost => spawn_prop_rect(p, art, Rect::new(1713., 229., 2087., 565.), pt.x, pt.y - 6., 30., k),
+                        GardenShotKind::Butter => {
+                            p.spawn((area(pt.x - 16., pt.y - 24., 32., 26., k), ImageNode::new(art.garden_v2.butter.clone())));
                         }
-                        patch(
-                            p,
-                            x - 26.,
-                            y + 31.,
-                            56.,
-                            12.,
-                            k,
-                            Color::srgba(0.10, 0.25, 0.04, 0.22),
-                            8.,
-                        );
-                        prop(p, art, 1, x - 38., y - 26., 80., 67., k, 1.);
+                        GardenShotKind::Kernel => {
+                            rounded_box(p, pt.x - 8., pt.y - 16., 16., 16., k, GOLD, INK, 2., 8.);
+                        }
+                        GardenShotKind::Pea => spawn_prop_rect(p, art, Rect::new(1206., 251., 1528., 568.), pt.x, pt.y - 6., 28., k),
                     }
                 }
-                // Render back-to-front per lane, so feet stay grounded and rows never cross.
-                for row in 0..5 {
-                    for plant in game.plants.iter().filter(|plant| plant.row == row) {
-                        let v = lawn_point(Vec2::new(plant.col as f32 + 0.5, row as f32 + 0.5));
-                        let sway = (plant.age * 2.8 + plant.col as f32).sin();
-                        let recoil = plant.recoil.clamp(0., 0.3) / 0.3;
-                        let frame = if recoil > 0.65 {
-                            2
-                        } else if recoil > 0.15 {
-                            1
-                        } else if (plant.age * 1.6) as usize % 4 == 3 {
-                            3
-                        } else {
-                            0
-                        };
-                        let lane_scale = CELL_H / 125.6;
-                        let w = 132. * lane_scale + sway * 2. - recoil * 9.;
-                        let h = 132. * lane_scale - sway * 2. + recoil * 4.;
-                        patch(
-                            p,
-                            v.x - 39.,
-                            v.y + CELL_H * 0.34,
-                            80.,
-                            17.,
-                            k,
-                            Color::srgba(0.10, 0.23, 0.03, 0.20),
-                            10.,
-                        );
-                        sprite(
-                            p,
-                            &art.garden_plants,
-                            5,
-                            4,
-                            plant.kind.index(),
-                            frame,
-                            v.x - w * 0.5 - recoil * 7.,
-                            v.y + CELL_H * 0.5 + 4. - h,
-                            w,
-                            h,
-                            k,
-                            if plant.flash > 0. {
-                                Color::srgb(1.8, 1.5, 1.3)
-                            } else {
-                                Color::WHITE
-                            },
-                        );
-                        if plant.hp < plant.max_hp * 0.94 {
-                            patch(
-                                p,
-                                v.x - 36. * lane_scale,
-                                v.y - h * 0.5 - 6.,
-                                72.,
-                                9.,
-                                k,
-                                Color::srgba(0.14, 0.18, 0.06, 0.8),
-                                5.,
-                            );
-                            patch(
-                                p,
-                                v.x - 34. * lane_scale,
-                                v.y - h * 0.5 - 4.,
-                                68. * lane_scale * (plant.hp / plant.max_hp).clamp(0., 1.),
-                                5.,
-                                k,
-                                Color::srgb(0.89, 0.83, 0.26),
-                                3.,
-                            );
-                        }
+
+                // Zombies + HP bars + Butter/Energy-Leaf badges
+                for en in &g.enemies {
+                    let pt = lawn_point(Vec2::new(en.x, en.row as f32 + 0.5));
+                    let sz = if en.kind == GardenEnemyKind::Brute {
+                        156.
+                    } else if en.kind == GardenEnemyKind::Balloon {
+                        116.
+                    } else {
+                        98.
+                    };
+                    let y_off = if en.kind == GardenEnemyKind::Balloon { -18. } else { 0. };
+                    let tint = if en.slow > 0. { Color::srgb(0.68, 0.90, 1.0) } else { Color::WHITE };
+                    if en.kind == GardenEnemyKind::LeafCarrier {
+                        rounded_box(p, pt.x - 46., pt.y - 46., 92., 92., k, EMERALD.with_alpha(0.24), EMERALD, 2., 46.);
                     }
-                    for enemy in game.enemies.iter().filter(|enemy| enemy.row == row) {
-                        let v = lawn_point(Vec2::new(enemy.x, row as f32 + 0.5));
-                        let big = enemy.kind == GardenEnemyKind::Brute;
-                        let frame =
-                            (enemy.age * if enemy.slow > 0. { 3. } else { 7. }) as usize % 4;
-                        let bob = (enemy.age * if enemy.slow > 0. { 6. } else { 14. }).sin()
-                            * if enemy.biting { 2. } else { 4. };
-                        let lunge = if enemy.biting {
-                            (enemy.age * 12.).sin().max(0.) * 8.
-                        } else {
-                            0.
-                        };
-                        let lane_scale = CELL_H / 125.6;
-                        let w = (if big { 175. } else { 140. }) * lane_scale;
-                        let h = (if big { 167. } else { 140. }) * lane_scale;
-                        patch(
-                            p,
-                            v.x - w * 0.29,
-                            v.y + CELL_H * 0.36,
-                            w * 0.64,
-                            19.,
-                            k,
-                            Color::srgba(0.10, 0.19, 0.03, 0.27),
-                            12.,
-                        );
-                        sprite(
-                            p,
-                            &art.garden_enemies,
-                            4,
-                            4,
-                            enemy.kind.index(),
-                            frame,
-                            v.x - w * 0.5 - lunge,
-                            v.y + CELL_H * 0.5 + 4. - h + bob,
-                            w,
-                            h,
-                            k,
-                            if enemy.flash > 0. {
-                                Color::srgb(2., 1.7, 1.5)
-                            } else if enemy.slow > 0. {
-                                Color::srgb(0.60, 0.87, 1.)
-                            } else {
-                                Color::WHITE
-                            },
-                        );
-                        if enemy.slow > 0. {
-                            patch(
-                                p,
-                                v.x - 47.,
-                                v.y + CELL_H * 0.32,
-                                94.,
-                                22.,
-                                k,
-                                Color::srgba(0.54, 0.88, 1., 0.42),
-                                14.,
-                            );
-                            for i in 0..3 {
-                                let t = enemy.age * 2. + i as f32 * 2.;
-                                words(
-                                    p,
-                                    art,
-                                    "✦",
-                                    v.x + t.cos() * 43. - 8.,
-                                    v.y - h * 0.15 + t.sin() * 31. * lane_scale,
-                                    22.,
-                                    20.,
-                                    k,
-                                    Color::srgb(0.78, 0.99, 1.),
-                                );
+                    spawn_enemy_sprite(p, art, en.kind, pt.x, pt.y + y_off, sz, k, tint);
+                    let hp_col = if en.kind == GardenEnemyKind::LeafCarrier {
+                        EMERALD
+                    } else if en.kind == GardenEnemyKind::Shield {
+                        ICE
+                    } else if en.kind == GardenEnemyKind::Conehead {
+                        ORANGE
+                    } else {
+                        CRIMSON
+                    };
+                    spawn_hp_bar(p, pt.x, pt.y + y_off - sz * 0.54, if en.kind == GardenEnemyKind::Brute { 108. } else { 62. }, en.hp / en.max_hp.max(1.), hp_col, k);
+                    if en.stun > 0. {
+                        p.spawn((area(pt.x - 20., pt.y - 48., 40., 28., k), ImageNode::new(art.garden_v2.butter.clone())));
+                    }
+                    if en.kind == GardenEnemyKind::LeafCarrier {
+                        spawn_badge(p, art, pt.x, pt.y + 42., 92., "掉能量豆!", Color::srgb_u8(18, 152, 92), Color::WHITE, k);
+                    } else if en.kind == GardenEnemyKind::Balloon {
+                        spawn_badge(p, art, pt.x, pt.y - 74., 86., "气球空降", Color::srgb_u8(214, 42, 62), Color::WHITE, k);
+                    } else if en.kind == GardenEnemyKind::Brute && en.slow > 0. {
+                        spawn_badge(p, art, pt.x, pt.y + 68., 184., "巨型原木统领 · 减速", Color::srgb_u8(18, 128, 198), Color::WHITE, k);
+                    } else if en.kind == GardenEnemyKind::Brute {
+                        spawn_badge(p, art, pt.x, pt.y + 68., 196., "巨型原木统领 · 麻痹减速", Color::srgb_u8(18, 128, 198), Color::WHITE, k);
+                    }
+                }
+
+                // Smooth drifting right-side twilight fog for Chapter 2 (no hard stripes!)
+                if ch == GardenChapter::SunsetFog && g.screen == GardenScreen::Battle {
+                    let bands = 24usize;
+                    let start_x = LAWN_X + 5.6 * CELL_W;
+                    let fog_w = SCENE_W - start_x;
+                    for i in 0..bands {
+                        let u = i as f32 / bands as f32;
+                        let a = (u * u * 128.).clamp(4., 128.) as u8;
+                        let bx = start_x + u * fog_w;
+                        let bw = fog_w / bands as f32 + 2.0;
+                        p.spawn((area(bx, LAWN_Y, bw, LAWN_H, k), BackgroundColor(Color::srgba_u8(224, 178, 206, a))));
+                    }
+                }
+
+                // Chain lightning arcs
+                for arc in &g.arcs {
+                    for w in arc.points.windows(2) {
+                        spawn_arc_line(p, lawn_point(w[0]), lawn_point(w[1]), arc.frost, k);
+                    }
+                }
+
+                // Effects (Boom / Chili / ButterRain)
+                for ef in &g.effects {
+                    let pt = lawn_point(ef.pos);
+                    match ef.kind {
+                        GardenEffectKind::Boom => {
+                            p.spawn((area(pt.x - 120., pt.y - 120., 240., 240., k), ImageNode::new(art.garden_v2.boom.clone())));
+                        }
+                        GardenEffectKind::Chili => {
+                            p.spawn((area(LAWN_X, pt.y - CELL_H * 0.45, LAWN_W, CELL_H * 0.9, k), BackgroundColor(Color::srgba_u8(255, 86, 28, 175))));
+                        }
+                        GardenEffectKind::ButterRain => {
+                            for (bx, by) in [(610., 230.), (760., 185.), (930., 270.), (1080., 210.), (840., 390.), (1010., 500.)] {
+                                p.spawn((area(bx - 16., by - 12., 32., 24., k), ImageNode::new(art.garden_v2.butter.clone())));
                             }
                         }
-                        patch(
-                            p,
-                            v.x - 40.,
-                            v.y + CELL_H * 0.38 - h + bob,
-                            80.,
-                            10.,
-                            k,
-                            Color::srgb(0.18, 0.20, 0.08),
-                            5.,
-                        );
-                        patch(
-                            p,
-                            v.x - 38.,
-                            v.y + CELL_H * 0.40 - h + bob,
-                            76. * (enemy.hp / enemy.max_hp).clamp(0., 1.),
-                            6.,
-                            k,
-                            Color::srgb(0.98, 0.36, 0.21),
-                            3.,
-                        );
+                        _ => {}
                     }
                 }
-                for shot in &game.shots {
-                    let v =
-                        lawn_point(Vec2::new(shot.x, shot.row as f32 + 0.5)) + Vec2::new(0., -9.);
-                    let c = if shot.frost {
-                        Color::srgb(0.35, 0.85, 1.)
-                    } else {
-                        Color::srgb(0.64, 0.89, 0.17)
-                    };
-                    for n in 1..4 {
-                        patch(
-                            p,
-                            v.x - 15. - n as f32 * 10.,
-                            v.y - 8. + n as f32,
-                            18.,
-                            14.,
-                            k,
-                            c.with_alpha(0.18 / n as f32),
-                            9.,
-                        );
-                    }
-                    prop(
+
+                // Collectible Suns
+                for sun in &g.suns {
+                    let pt = lawn_point(sun.pos);
+                    spawn_prop_rect(p, art, Rect::new(76., 137., 522., 584.), pt.x, pt.y, 58., k);
+                }
+
+                // Floating popups
+                for pop in &g.popups {
+                    let pt = lawn_point(pop.pos);
+                    spawn_badge(
                         p,
                         art,
-                        if shot.frost { 3 } else { 2 },
-                        v.x - 15.,
-                        v.y - 15.,
-                        30.,
-                        30.,
+                        pt.x,
+                        pt.y,
+                        126.,
+                        pop.text.clone(),
+                        if pop.gold { Color::srgb_u8(202, 134, 18) } else { Color::srgb_u8(18, 138, 92) },
+                        Color::WHITE,
                         k,
-                        1.,
                     );
                 }
-                for effect in &game.effects {
-                    let v = lawn_point(effect.pos);
-                    let t = effect.age / effect.kind.duration();
-                    let alpha = (1. - t).clamp(0., 1.);
-                    match effect.kind {
-                        GardenEffectKind::Chili => {
-                            patch(
-                                p,
-                                LAWN_X,
-                                v.y - 32.,
-                                LAWN_W,
-                                64.,
-                                k,
-                                Color::srgba(1., 0.48, 0.09, alpha * 0.45),
-                                32.,
-                            );
-                            for i in 0..24 {
-                                let x = LAWN_X + i as f32 * LAWN_W / 24.;
-                                let y = v.y - 12. - (i as f32 * 2.7).sin() * 32. - t * 55.;
-                                patch(
-                                    p,
-                                    x,
-                                    y,
-                                    28. * alpha,
-                                    48. * alpha,
-                                    k,
-                                    Color::srgba(1., 0.82, 0.22, alpha),
-                                    18.,
-                                );
-                            }
-                        }
-                        GardenEffectKind::Collect => {
-                            let target = Vec2::new(316., 95.);
-                            let a = t * t;
-                            let point = v.lerp(target, a)
-                                - Vec2::new(0., (t * std::f32::consts::PI).sin() * 100.);
-                            glow_sun(p, art, point, 19. * (1. - t * 0.5), k, alpha);
-                            words(
-                                p,
-                                art,
-                                "+25",
-                                v.x - 25.,
-                                v.y - 45. - t * 40.,
-                                90.,
-                                24.,
-                                k,
-                                cream.with_alpha(alpha),
-                            );
-                        }
-                        _ => {
-                            let frost = effect.kind == GardenEffectKind::Frost;
-                            let color = if frost {
-                                Color::srgba(0.70, 0.96, 1., alpha)
-                            } else {
-                                Color::srgba(1., 0.92, 0.44, alpha)
-                            };
-                            for i in 0..8 {
-                                let angle = i as f32 * std::f32::consts::TAU / 8.;
-                                let r = 8. + t * 48.;
-                                let x = v.x + angle.cos() * r;
-                                let y = v.y - 10. + angle.sin() * r + t * t * 20.;
-                                patch(
-                                    p,
-                                    x - 4.,
-                                    y - 4.,
-                                    8. * alpha + 2.,
-                                    8. * alpha + 2.,
-                                    k,
-                                    color,
-                                    6.,
-                                );
-                            }
-                        }
-                    }
-                }
-                for sun in &game.suns {
-                    let v = sun_point(sun.pos, sun.age);
-                    let pulse = 1. + (sun.age * 3.).sin() * 0.05;
-                    glow_sun(p, art, v, 28. * pulse, k, 1.);
+
+                // Top Boss/Chapter Alert Banner
+                if g.screen == GardenScreen::Battle && (ch == GardenChapter::SunsetFog && g.stage == 12) {
+                    rounded_box(p, 504., 116., 560., 46., k, Color::srgba_u8(112, 22, 28, 242), GOLD, 3., 14.);
+                    txt_at(p, art, "第二章终战 · 黄昏迷雾来袭！ BOSS 68%", 504., 116., 560., 46., 21., k, GOLD, JustifyText::Center);
                 }
 
-                // The toolbar is assembled over painted wood, keeping text sharp at all sizes.
-                words(
-                    p,
-                    art,
-                    "花园守卫",
-                    30.,
-                    52.,
-                    280.,
-                    52.,
-                    k,
-                    Color::srgb(0.23, 0.12, 0.04),
-                );
-                words(
-                    p,
-                    art,
-                    "花园守卫",
-                    27.,
-                    47.,
-                    280.,
-                    52.,
-                    k,
-                    Color::srgb(1., 0.82, 0.29),
-                );
-                patch(
-                    p,
-                    284.,
-                    43.,
-                    174.,
-                    102.,
-                    k,
-                    Color::srgba(0.30, 0.16, 0.04, 0.76),
-                    19.,
-                );
-                glow_sun(p, art, Vec2::new(319., 96.), 25., k, 1.);
-                words(p, art, "阳光", 354., 55., 92., 20., k, cream);
-                words(
-                    p,
-                    art,
-                    format!("{}", game.sunlight),
-                    351.,
-                    82.,
-                    98.,
-                    35.,
-                    k,
-                    Color::srgb(1., 0.86, 0.34),
-                );
-                wood_button(
-                    p,
-                    art,
-                    "收集阳光 · C",
-                    Action::GardenCollectAll,
-                    306.,
-                    120.,
-                    150.,
-                    42.,
-                    k,
-                    !game.suns.is_empty() && !game.paused && !game.over,
-                );
-                // The approved landscape layout keeps seeds in a compact row
-                // below the five-lane battlefield, never in a vertical rail.
-                let plant_card_width = 185.;
-                let plant_card_height = 88.;
-                let plant_card_gap = 8.;
-                let plant_strip_width = plant_card_width * 5. + plant_card_gap * 4.;
-                let plant_strip_left = LAWN_X + (LAWN_W - plant_strip_width) * 0.5;
-                for (index, kind) in GardenPlantKind::ALL.into_iter().enumerate() {
-                    let selected = game.selected == kind && !game.shovel;
-                    let available = game.sunlight >= kind.cost() && game.cooldowns[index] <= 0.;
-                    let background = if selected {
-                        Color::srgb(0.77, 0.91, 0.48)
-                    } else {
-                        Color::srgba(0.17, 0.30, 0.12, 0.90)
-                    };
-                    let card_x =
-                        plant_strip_left + index as f32 * (plant_card_width + plant_card_gap);
+                // Top 8-Slot Carved-Wood Seed Bar (shown on Battle & Loadout)
+                spawn_top_bar_8(p, g, art, k);
+
+                // Bottom-left Energy Leaf Pod (3 slots) & Quick Prep buttons
+                if g.screen == GardenScreen::Battle {
                     p.spawn((
                         Button,
-                        Action::GardenSelect(index),
-                        ButtonTone(background),
-                        Node {
-                            border: UiRect::all(Val::Px(if selected { 4. * k } else { 3. * k })),
-                            ..area(card_x, 758., plant_card_width, plant_card_height, k)
-                        },
-                        BackgroundColor(background),
-                        BorderColor(if selected {
-                            Color::srgb(0.81, 0.98, 0.43)
-                        } else {
-                            Color::srgba(0.74, 0.88, 0.55, 0.66)
-                        }),
-                        BorderRadius::all(Val::Px(18. * k)),
-                    ))
-                    .with_children(|card| {
-                        sprite(
-                            card,
-                            &art.garden_plants,
-                            5,
-                            4,
-                            index,
-                            0,
-                            4.,
-                            5.,
-                            70.,
-                            76.,
-                            k,
-                            Color::WHITE,
-                        );
-                        words(card, art, kind.name(), 78., 20., 100., 26., k, Color::WHITE);
-                        words(
-                            card,
-                            art,
-                            format!("☀ {}", kind.cost()),
-                            78.,
-                            54.,
-                            100.,
-                            24.,
-                            k,
-                            Color::srgb(1., 0.86, 0.40),
-                        );
-                        if !available {
-                            patch(
-                                card,
-                                0.,
-                                0.,
-                                plant_card_width - 6.,
-                                plant_card_height - 6.,
-                                k,
-                                Color::srgba(0.20, 0.19, 0.10, 0.37),
-                                14.,
-                            );
-                            if game.cooldowns[index] > 0. {
-                                let ratio = (game.cooldowns[index] / kind.cooldown()).clamp(0., 1.);
-                                patch(
-                                    card,
-                                    0.,
-                                    (plant_card_height - 6.) * (1. - ratio),
-                                    plant_card_width - 6.,
-                                    (plant_card_height - 6.) * ratio,
-                                    k,
-                                    Color::srgba(0.10, 0.17, 0.05, 0.32),
-                                    12.,
-                                );
-                                words(
-                                    card,
-                                    art,
-                                    format!("{:.0}s", game.cooldowns[index].ceil()),
-                                    78.,
-                                    54.,
-                                    100.,
-                                    26.,
-                                    k,
-                                    cream,
-                                );
-                            }
-                        }
-                    });
-                }
-                words(
-                    p,
-                    art,
-                    format!("第{}关 · {}", game.stage, garden_stage_name(game.stage)),
-                    1100.,
-                    32.,
-                    260.,
-                    32.,
-                    k,
-                    cream,
-                );
-                words(
-                    p,
-                    art,
-                    if game.ready {
-                        "准备布阵".to_owned()
-                    } else {
-                        format!("第 {} / {} 波", game.wave, game.total_waves)
-                    },
-                    1100.,
-                    73.,
-                    260.,
-                    25.,
-                    k,
-                    cream,
-                );
-                patch(
-                    p,
-                    1096.,
-                    111.,
-                    268.,
-                    17.,
-                    k,
-                    Color::srgb(0.21, 0.14, 0.04),
-                    9.,
-                );
-                patch(
-                    p,
-                    1100.,
-                    115.,
-                    260. * game.progress.clamp(0., 1.),
-                    9.,
-                    k,
-                    Color::srgb(0.58, 0.86, 0.17),
-                    6.,
-                );
-                wood_button(
-                    p,
-                    art,
-                    if game.ready {
-                        "开始守卫"
-                    } else if game.paused {
-                        "继续"
-                    } else {
-                        "暂停"
-                    },
-                    if game.ready {
-                        Action::GardenStart
-                    } else {
-                        Action::GardenPause
-                    },
-                    1380.,
-                    50.,
-                    160.,
-                    78.,
-                    k,
-                    game.ready,
-                );
-
-                wood_button(
-                    p,
-                    art,
-                    "游戏库",
-                    Action::Library,
-                    25.,
-                    848.,
-                    148.,
-                    48.,
-                    k,
-                    false,
-                );
-                wood_button(
-                    p,
-                    art,
-                    "重来",
-                    Action::GardenReset,
-                    188.,
-                    848.,
-                    115.,
-                    48.,
-                    k,
-                    false,
-                );
-                wood_button(
-                    p,
-                    art,
-                    if game.shovel {
-                        "铲子已选"
-                    } else {
-                        "铲除植物"
-                    },
-                    Action::GardenShovel,
-                    1325.,
-                    848.,
-                    166.,
-                    48.,
-                    k,
-                    game.shovel,
-                );
-                let hint = if game.shovel {
-                    "点击植物铲除 · 返还一半阳光".to_owned()
-                } else if game.ready {
-                    "先在第 2、4 路种植向日葵和射手，准备好后开始".to_owned()
-                } else {
-                    let compact: String = game.hint.chars().take(27).collect();
-                    if compact.chars().count() < game.hint.chars().count() {
-                        format!("{compact}…")
-                    } else {
-                        compact
-                    }
-                };
-                patch(
-                    p,
-                    320.,
-                    848.,
-                    980.,
-                    44.,
-                    k,
-                    Color::srgba(0.24, 0.14, 0.06, 0.84),
-                    14.,
-                );
-                words(p, art, hint, 340., 858., 940., 20., k, cream);
-                words(
-                    p,
-                    art,
-                    format!("{} 分", game.score),
-                    1504.,
-                    852.,
-                    88.,
-                    21.,
-                    k,
-                    cream,
-                );
-
-                if game.over || game.won || game.paused {
-                    patch(
-                        p,
-                        0.,
-                        174.,
-                        1600.,
-                        650.,
-                        k,
-                        Color::srgba(0.09, 0.17, 0.05, 0.49),
-                        0.,
-                    );
-                    p.spawn((
-                        Node {
-                            border: UiRect::all(Val::Px(5. * k)),
-                            ..area(477., 315., 646., 280., k)
-                        },
-                        BackgroundColor(Color::srgb(0.34, 0.23, 0.09)),
-                        BorderColor(Color::srgb(0.92, 0.76, 0.40)),
-                        BorderRadius::all(Val::Px(28. * k)),
-                    ))
-                    .with_children(|panel| {
-                        let title = if game.won {
-                            if game.stage >= 8 {
-                                "终极大胜利！"
-                            } else {
-                                "守住花园啦！"
-                            }
-                        } else if game.over {
-                            "再试一次吧"
-                        } else {
-                            "休息一下"
-                        };
-                        words(
-                            panel,
-                            art,
-                            title,
-                            165.,
-                            24.,
-                            425.,
-                            42.,
-                            k,
-                            Color::srgb(1., 0.85, 0.32),
-                        );
-                        words(
-                            panel,
-                            art,
-                            if game.won {
-                                "植物们为你欢呼，新的挑战在前面"
-                            } else if game.over {
-                                "多种向日葵，用坚果挡住怪物"
-                            } else {
-                                "你的花园在这里等你回来"
-                            },
-                            108.,
-                            100.,
-                            480.,
-                            24.,
-                            k,
-                            cream,
-                        );
-                        let (text, action) = if game.won && game.stage < 8 {
-                            ("下一关", Action::GardenNext)
-                        } else if game.paused {
-                            ("继续守卫", Action::GardenPause)
-                        } else {
-                            ("重新挑战", Action::GardenReset)
-                        };
-                        wood_button(panel, art, text, action, 204., 179., 235., 66., k, true);
-                    });
-                }
-            });
-        });
-}
-
-fn garden_portrait_ui(commands: &mut Commands, s: &Session, art: &Art, width: f32, height: f32) {
-    let game = &s.garden;
-    let k = (width / 900.).min(height / 1600.);
-    let field_depth = portrait_garden_field_depth(height, k);
-    let logical_height = height / k;
-    let field_cell_h = field_depth / 9.;
-    let plant_card_height = (92. * k).max(54.);
-    let plant_cards_height = 2. * plant_card_height + 2. * k;
-    let action_height = (76. * k).max(44.);
-    // Start the five-card selector immediately after the nine-cell field.
-    // Keeping the selected-plant caption out of this narrow bottom strip
-    // leaves room for two rows of 54px plant cards, 44px actions, and a
-    // 12px bottom safety margin; selection stays visible on the card itself.
-    let plant_cards_y = (PORTRAIT_FIELD_TOP + field_depth + 2.) * k;
-    let actions_y = (height - action_height - 12.).max(plant_cards_y + plant_cards_height + 4. * k);
-    let dark = Color::srgb(0.10, 0.19, 0.11);
-    let cream = Color::srgb(1., 0.95, 0.77);
-    let (backdrop_left, backdrop_top, backdrop_width, backdrop_height) =
-        super::backdrop_cover_bounds(width, height, 992., 1586.);
-    commands
-        .spawn((
-            UiRoot,
-            Node {
-                width: Val::Percent(100.),
-                height: Val::Percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(dark),
-        ))
-        .with_children(|root| {
-            // The authored playfield keeps its designed aspect ratio, while this
-            // full-bleed layer carries the garden art to every phone shape.
-            root.spawn((
-                ImageNode::new(art.garden_portrait_backdrop.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(backdrop_left),
-                    top: Val::Px(backdrop_top),
-                    width: Val::Px(backdrop_width),
-                    height: Val::Px(backdrop_height),
-                    ..default()
-                },
-            ));
-            root.spawn((
-                GardenBoard,
-                WorldInputBlocker,
-                Node {
-                    width: Val::Px(900. * k),
-                    height: Val::Px(logical_height * k),
-                    position_type: PositionType::Relative,
-                    flex_shrink: 0.,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-            ))
-            .with_children(|p| {
-                p.spawn((
-                    area(0., 0., 900., logical_height, k),
-                    ImageNode::new(art.garden_portrait_backdrop.clone()),
-                ));
-                words(
-                    p,
-                    art,
-                    "花园守卫",
-                    132.,
-                    46.,
-                    300.,
-                    54.,
-                    k,
-                    Color::srgb(0.19, 0.12, 0.07),
-                );
-                words(
-                    p,
-                    art,
-                    "花园守卫",
-                    129.,
-                    42.,
-                    300.,
-                    54.,
-                    k,
-                    Color::srgb(1., 0.83, 0.34),
-                );
-                wood_button(
-                    p,
-                    art,
-                    "返回",
-                    Action::Library,
-                    12.,
-                    30.,
-                    108.,
-                    92.,
-                    k,
-                    false,
-                );
-                words(
-                    p,
-                    art,
-                    format!("☀ {}   ·   第{}关", game.sunlight, game.stage),
-                    485.,
-                    47.,
-                    340.,
-                    38.,
-                    k,
-                    Color::srgb(1., 0.91, 0.62),
-                );
-                words(
-                    p,
-                    art,
-                    format!(
-                        "{} · {}",
-                        garden_stage_name(game.stage),
-                        if game.paused {
-                            "已暂停"
-                        } else if game.over {
-                            "花园失守"
-                        } else if game.won {
-                            "挑战完成"
-                        } else {
-                            "守住花园"
-                        }
-                    ),
-                    485.,
-                    91.,
-                    340.,
-                    34.,
-                    k,
-                    Color::srgb(0.99, 0.92, 0.75),
-                );
-                p.spawn((
-                    area(485., 139., 340., 12., k),
-                    BackgroundColor(Color::srgba(0.06, 0.16, 0.06, 0.86)),
-                    BorderRadius::all(Val::Px(6. * k)),
-                ));
-                p.spawn((
-                    area(485., 139., 340. * game.progress.clamp(0., 1.), 12., k),
-                    BackgroundColor(Color::srgb(0.77, 0.88, 0.24)),
-                    BorderRadius::all(Val::Px(6. * k)),
-                ));
-                // The portrait board turns the five lanes into five columns and the
-                // nine planting positions into a deep vertical defense route.
-                for col in 0..5 {
-                    for depth in 0..9 {
-                        let x = 40. + col as f32 * 164.;
-                        let y = PORTRAIT_FIELD_TOP + depth as f32 * field_cell_h;
-                        let closed = !game.lane_active(col);
-                        p.spawn((
-                            Node {
-                                border: UiRect::all(Val::Px(1. * k)),
-                                ..area(x + 2., y + 2., 160., field_cell_h - 4., k)
-                            },
-                            BackgroundColor(if closed {
-                                Color::srgba(0.02, 0.08, 0.02, 0.57)
-                            } else {
-                                Color::srgba(
-                                    if (col + depth) % 2 == 0 { 0.15 } else { 0.05 },
-                                    if (col + depth) % 2 == 0 { 0.34 } else { 0.22 },
-                                    0.04,
-                                    0.10,
-                                )
-                            }),
-                            BorderColor(Color::srgba(
-                                0.91,
-                                1.,
-                                0.67,
-                                if closed { 0.10 } else { 0.25 },
-                            )),
-                            BorderRadius::all(Val::Px(7. * k)),
-                        ));
-                    }
-                }
-                if let Some((lane, depth)) = game.hover {
-                    let x = 40. + lane as f32 * 164.;
-                    let y = PORTRAIT_FIELD_TOP + (8 - depth) as f32 * field_cell_h;
-                    let occupied = game
-                        .plants
-                        .iter()
-                        .any(|plant| plant.row == lane && plant.col == depth);
-                    let valid = game.lane_active(lane)
-                        && !occupied
-                        && game.sunlight >= game.selected.cost()
-                        && game.cooldowns[game.selected.index()] <= 0.
-                        && !game.shovel
-                        && !game.paused
-                        && !game.over
-                        && !game.won;
-                    p.spawn((
+                        Action::GardenTogglePlantFood,
                         Node {
                             border: UiRect::all(Val::Px(3. * k)),
-                            ..area(x + 4., y + 4., 156., field_cell_h - 8., k)
-                        },
-                        BackgroundColor(if valid {
-                            Color::srgba(0.80, 1., 0.48, 0.18)
-                        } else {
-                            Color::srgba(1., 0.35, 0.18, 0.16)
-                        }),
-                        BorderColor(if valid {
-                            Color::srgb(0.79, 1., 0.45)
-                        } else {
-                            Color::srgb(1., 0.58, 0.38)
-                        }),
-                        BorderRadius::all(Val::Px(8. * k)),
-                    ));
-                    if valid {
-                        sprite(
-                            p,
-                            &art.garden_plants,
-                            5,
-                            4,
-                            game.selected.index(),
-                            0,
-                            x + 24.,
-                            y + 8.,
-                            116.,
-                            100.,
-                            k,
-                            Color::srgba(1., 1., 1., 0.45),
-                        );
-                    }
-                }
-                for lane in 0..5 {
-                    if game.guards[lane] || game.guard_x[lane].is_some() {
-                        let world_x = game.guard_x[lane].unwrap_or(-0.2);
-                        let point = portrait_lawn_point(
-                            Vec2::new(world_x, lane as f32 + 0.5),
-                            field_cell_h,
-                        );
-                        if game.guard_x[lane].is_some() {
-                            patch(
-                                p,
-                                point.x - 37.,
-                                point.y + 24.,
-                                74.,
-                                48.,
-                                k,
-                                Color::srgba(0.95, 0.86, 0.28, 0.30),
-                                24.,
-                            );
-                        }
-                        patch(
-                            p,
-                            point.x - 8.,
-                            point.y + 25.,
-                            16.,
-                            64.,
-                            k,
-                            Color::srgba(0.10, 0.25, 0.04, 0.24),
-                            8.,
-                        );
-                        prop_rotated(
-                            p,
-                            art,
-                            1,
-                            point.x - 40.,
-                            point.y - 34.,
-                            80.,
-                            68.,
-                            k,
-                            -std::f32::consts::FRAC_PI_2,
-                            1.,
-                        );
-                    }
-                }
-                for plant in &game.plants {
-                    let x = 40. + plant.row as f32 * 164.;
-                    let y = PORTRAIT_FIELD_TOP + (8 - plant.col) as f32 * field_cell_h;
-                    sprite(
-                        p,
-                        &art.garden_plants,
-                        5,
-                        4,
-                        plant.kind.index(),
-                        (plant.age * 1.6) as usize % 4,
-                        x + 16.,
-                        y + 8.,
-                        128.,
-                        100.,
-                        k,
-                        Color::WHITE,
-                    );
-                }
-                for enemy in &game.enemies {
-                    let x = 40. + enemy.row as f32 * 164.;
-                    let y = PORTRAIT_FIELD_TOP + (8. - enemy.x.clamp(0., 8.)) * field_cell_h;
-                    sprite(
-                        p,
-                        &art.garden_enemies,
-                        4,
-                        4,
-                        enemy.kind.index(),
-                        (enemy.age * 5.) as usize % 4,
-                        x + 20.,
-                        y + 10.,
-                        120.,
-                        96.,
-                        k,
-                        if enemy.slow > 0. {
-                            Color::srgb(0.65, 0.88, 1.)
-                        } else {
-                            Color::WHITE
-                        },
-                    );
-                }
-                for shot in &game.shots {
-                    let point =
-                        portrait_lawn_point(Vec2::new(shot.x, shot.row as f32 + 0.5), field_cell_h);
-                    let color = if shot.frost {
-                        Color::srgb(0.35, 0.85, 1.)
-                    } else {
-                        Color::srgb(0.64, 0.89, 0.17)
-                    };
-                    for n in 1..4 {
-                        patch(
-                            p,
-                            point.x - 8.,
-                            point.y + n as f32 * 9.,
-                            16.,
-                            12.,
-                            k,
-                            color.with_alpha(0.18 / n as f32),
-                            7.,
-                        );
-                    }
-                    prop(
-                        p,
-                        art,
-                        if shot.frost { 3 } else { 2 },
-                        point.x - 15.,
-                        point.y - 15.,
-                        30.,
-                        30.,
-                        k,
-                        1.,
-                    );
-                }
-                for effect in &game.effects {
-                    let point = portrait_lawn_point(effect.pos, field_cell_h);
-                    let t = effect.age / effect.kind.duration();
-                    let alpha = (1. - t).clamp(0., 1.);
-                    match effect.kind {
-                        GardenEffectKind::Chili => {
-                            let x = 40. + (effect.pos.y + 0.5) * 164.;
-                            patch(
-                                p,
-                                x - 30.,
-                                PORTRAIT_FIELD_TOP,
-                                60.,
-                                field_depth,
-                                k,
-                                Color::srgba(1., 0.48, 0.09, alpha * 0.32),
-                                26.,
-                            );
-                            for i in 0..18 {
-                                let y = PORTRAIT_FIELD_TOP + i as f32 * field_depth / 18. - t * 44.;
-                                patch(
-                                    p,
-                                    x - 12.,
-                                    y,
-                                    24. * alpha,
-                                    38. * alpha,
-                                    k,
-                                    Color::srgba(1., 0.82, 0.22, alpha),
-                                    14.,
-                                );
-                            }
-                        }
-                        GardenEffectKind::Collect => {
-                            let target = Vec2::new(520., 66.);
-                            let a = t * t;
-                            let moving = point.lerp(target, a)
-                                - Vec2::new(0., (t * std::f32::consts::PI).sin() * 74.);
-                            glow_sun(p, art, moving, 19. * (1. - t * 0.5), k, alpha);
-                            words(
-                                p,
-                                art,
-                                "+25",
-                                point.x - 25.,
-                                point.y - 45. - t * 40.,
-                                90.,
-                                24.,
-                                k,
-                                Color::srgba(1., 0.95, 0.77, alpha),
-                            );
-                        }
-                        _ => {
-                            let color = if effect.kind == GardenEffectKind::Frost {
-                                Color::srgba(0.70, 0.96, 1., alpha)
-                            } else {
-                                Color::srgba(1., 0.92, 0.44, alpha)
-                            };
-                            for i in 0..8 {
-                                let angle = i as f32 * std::f32::consts::TAU / 8.;
-                                let radius = 8. + t * 48.;
-                                let x = point.x + angle.cos() * radius;
-                                let y = point.y + angle.sin() * radius;
-                                patch(
-                                    p,
-                                    x - 4.,
-                                    y - 4.,
-                                    8. * alpha + 2.,
-                                    8. * alpha + 2.,
-                                    k,
-                                    color,
-                                    6.,
-                                );
-                            }
-                        }
-                    }
-                }
-                for sun in &game.suns {
-                    let point = portrait_lawn_point(sun.pos, field_cell_h);
-                    glow_sun(p, art, point, 25., k, 1.);
-                }
-                for (i, plant) in GardenPlantKind::ALL.into_iter().enumerate() {
-                    let card_width = (900. - 68. - 24.) / 3.;
-                    let (row, left) = if i < 3 {
-                        (0., 34. + i as f32 * (card_width + 12.))
-                    } else {
-                        (
-                            1.,
-                            (900. - (2. * card_width + 12.)) * 0.5
-                                + (i - 3) as f32 * (card_width + 12.),
-                        )
-                    };
-                    let top = plant_cards_y + row * (plant_card_height + 4. * k);
-                    p.spawn((
-                        Button,
-                        Action::GardenSelect(i),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(left * k),
-                            top: Val::Px(top),
-                            width: Val::Px(card_width * k),
-                            height: Val::Px(plant_card_height),
-                            justify_content: JustifyContent::Center,
                             align_items: AlignItems::Center,
-                            flex_direction: FlexDirection::Column,
-                            border: UiRect::all(Val::Px(if game.selected == plant {
-                                2. * k
-                            } else {
-                                0.
-                            })),
-                            ..default()
+                            padding: UiRect::horizontal(Val::Px(14. * k)),
+                            column_gap: Val::Px(10. * k),
+                            ..area(18., 654., 274., 56., k)
                         },
-                        BackgroundColor(if game.selected == plant {
-                            Color::srgba(0.74, 0.60, 0.23, 0.78)
-                        } else {
-                            Color::srgba(0.12, 0.23, 0.12, 0.46)
-                        }),
-                        BorderColor(Color::srgb(0.98, 0.88, 0.54)),
-                        BorderRadius::all(Val::Px(10. * k)),
+                        BackgroundColor(if g.plant_food_armed { Color::srgb_u8(18, 66, 40) } else { Color::srgb_u8(54, 34, 16) }),
+                        BorderColor(if g.plant_food_armed { EMERALD } else { Color::srgb_u8(138, 212, 82) }),
+                        BorderRadius::all(Val::Px(16. * k)),
                     ))
-                    .with_children(|card| {
-                        // Match the approved vertical card hierarchy: readable
-                        // plant art first, then its name and sunlight cost.
-                        sprite(
-                            card,
-                            &art.garden_plants,
-                            5,
-                            4,
-                            plant.index(),
-                            0,
-                            18.,
-                            0.,
-                            72.,
-                            42.,
-                            k,
-                            Color::WHITE,
-                        );
-                        let text_width = (card_width * k - 8.).max(52.);
-                        words(card, art, plant.name(), 2., 25., text_width, 12., 1., cream);
-                        words(
-                            card,
-                            art,
-                            format!("☀{}", plant.cost()),
-                            2.,
-                            39.,
-                            text_width,
-                            11.,
-                            1.,
-                            Color::srgb(1., 0.86, 0.42),
-                        );
+                    .with_children(|pod| {
+                        pod.spawn((Text::new(format!("能量豆 {}/3", g.energy_leaves)), TextFont { font: art.font.clone(), font_size: (18. * k).max(9.), ..default() }, TextColor(Color::srgb_u8(228, 255, 218))));
+                        for i in 0..3u8 {
+                            pod.spawn((
+                                Node {
+                                    width: Val::Px(34. * k),
+                                    height: Val::Px(34. * k),
+                                    border: UiRect::all(Val::Px(2. * k)),
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::Center,
+                                    ..default()
+                                },
+                                BackgroundColor(if i < g.energy_leaves { Color::srgb_u8(18, 86, 52) } else { Color::srgba_u8(12, 34, 22, 220) }),
+                                BorderColor(if i < g.energy_leaves { EMERALD } else { Color::srgba_u8(160, 200, 175, 110) }),
+                                BorderRadius::all(Val::Px(17. * k)),
+                            ))
+                            .with_children(|slot| {
+                                if i < g.energy_leaves {
+                                    slot.spawn((Node { width: Val::Px(24. * k), height: Val::Px(24. * k), ..default() }, ImageNode::new(art.garden_v2.leaf.clone())));
+                                }
+                            });
+                        }
                     });
+
+                    if g.ready {
+                        p.spawn((
+                            Button,
+                            Action::GardenOpenLoadout,
+                            Node {
+                                border: UiRect::all(Val::Px(3. * k)),
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                ..area(306., 654., 160., 56., k)
+                            },
+                            BackgroundColor(Color::srgb_u8(62, 108, 168)),
+                            BorderColor(ICE),
+                            BorderRadius::all(Val::Px(14. * k)),
+                        ))
+                        .with_children(|b| { b.spawn((Text::new("配卡 10选8"), TextFont { font: art.font.clone(), font_size: (18. * k).max(9.), ..default() }, TextColor(CREAM))); });
+
+                        p.spawn((
+                            Button,
+                            Action::GardenStart,
+                            Node {
+                                border: UiRect::all(Val::Px(4. * k)),
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                ..area(1290., 646., 254., 64., k)
+                            },
+                            BackgroundColor(Color::srgb_u8(54, 178, 48)),
+                            BorderColor(LIME),
+                            BorderRadius::all(Val::Px(16. * k)),
+                        ))
+                        .with_children(|b| { b.spawn((Text::new("开始守卫!"), TextFont { font: art.font.clone(), font_size: (25. * k).max(11.), ..default() }, TextColor(Color::WHITE))); });
+                    }
                 }
-                let actions = [
-                    ("铲子", Action::GardenShovel),
-                    ("收集", Action::GardenCollectAll),
-                    if game.ready {
-                        ("开始", Action::GardenStart)
-                    } else {
-                        (
-                            if game.paused { "继续" } else { "暂停" },
-                            Action::GardenPause,
-                        )
-                    },
-                    ("重开", Action::GardenReset),
-                ];
-                for (i, (text, action)) in actions.into_iter().enumerate() {
-                    let x = 34. + i as f32 * 210.;
-                    p.spawn((
-                        Button,
-                        action,
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(x * k),
-                            top: Val::Px(actions_y),
-                            width: Val::Px(198. * k),
-                            height: Val::Px(action_height),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.12, 0.26, 0.17, 0.54)),
-                        BorderRadius::all(Val::Px(10. * k)),
-                    ))
-                    .with_children(|button| label(button, art, text, (20. * k).max(12.), cream));
-                }
-                if game.over || game.won {
-                    patch(
-                        p,
-                        174.,
-                        655.,
-                        552.,
-                        250.,
-                        k,
-                        Color::srgba(0.07, 0.14, 0.08, 0.94),
-                        30.,
-                    );
-                    words(
-                        p,
-                        art,
-                        if game.won {
-                            "花园守住了！"
-                        } else {
-                            "花园失守"
-                        },
-                        240.,
-                        700.,
-                        430.,
-                        54.,
-                        k,
-                        cream,
-                    );
-                    let (btn_text, btn_action) = if game.won && game.stage < 8 {
-                        ("下一关", Action::GardenNext)
-                    } else {
-                        ("重新挑战", Action::GardenReset)
-                    };
-                    wood_button(
-                        p, art, btn_text, btn_action, 315., 790., 270., 76., k, true,
-                    );
+
+                // Overlay screens
+                match g.screen {
+                    GardenScreen::Chapters => spawn_chapters_screen(p, g, art, k),
+                    GardenScreen::Loadout => spawn_loadout_screen(p, g, art, k),
+                    GardenScreen::Battle if (g.over || g.won || g.paused) && !g.demo_frozen => {
+                        rounded_box(p, 0., 0., SCENE_W, SCENE_H, k, Color::srgba_u8(16, 12, 8, 175), Color::NONE, 0., 0.);
+                        rounded_box(p, 520., 180., 528., 360., k, Color::srgb_u8(76, 44, 18), if g.won { LIME } else { GOLD }, 4., 22.);
+                        txt_at(p, art, if g.won { "守卫胜利!" } else if g.over { "防线失守" } else { "战斗暂停" }, 520., 208., 528., 52., 34., k, if g.won { LIME } else { GOLD }, JustifyText::Center);
+                        txt_at(p, art, format!("当前关卡：第 {}/{} 关 · 得分 {}", g.stage, GARDEN_TOTAL_STAGES, g.score), 520., 274., 528., 34., 20., k, CREAM, JustifyText::Center);
+                        if g.won {
+                            p.spawn((
+                                Button,
+                                Action::GardenNext,
+                                Node { border: UiRect::all(Val::Px(3. * k)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..area(614., 336., 340., 60., k) },
+                                BackgroundColor(Color::srgb_u8(54, 178, 48)),
+                                BorderColor(LIME),
+                                BorderRadius::all(Val::Px(14. * k)),
+                            )).with_children(|b| { b.spawn((Text::new("下一关"), TextFont { font: art.font.clone(), font_size: (24. * k).max(10.), ..default() }, TextColor(Color::WHITE))); });
+                        } else if g.paused {
+                            p.spawn((
+                                Button,
+                                Action::GardenPause,
+                                Node { border: UiRect::all(Val::Px(3. * k)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..area(614., 336., 340., 60., k) },
+                                BackgroundColor(Color::srgb_u8(54, 178, 48)),
+                                BorderColor(LIME),
+                                BorderRadius::all(Val::Px(14. * k)),
+                            )).with_children(|b| { b.spawn((Text::new("继续战斗"), TextFont { font: art.font.clone(), font_size: (24. * k).max(10.), ..default() }, TextColor(Color::WHITE))); });
+                        }
+                        p.spawn((
+                            Button,
+                            Action::GardenReset,
+                            Node { border: UiRect::all(Val::Px(3. * k)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..area(614., 414., 162., 54., k) },
+                            BackgroundColor(Color::srgb_u8(168, 92, 24)),
+                            BorderColor(GOLD),
+                            BorderRadius::all(Val::Px(12. * k)),
+                        )).with_children(|b| { b.spawn((Text::new("重新开始"), TextFont { font: art.font.clone(), font_size: (19. * k).max(9.), ..default() }, TextColor(CREAM))); });
+                        p.spawn((
+                            Button,
+                            Action::GardenOpenChapters,
+                            Node { border: UiRect::all(Val::Px(3. * k)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..area(792., 414., 162., 54., k) },
+                            BackgroundColor(Color::srgb_u8(62, 108, 168)),
+                            BorderColor(ICE),
+                            BorderRadius::all(Val::Px(12. * k)),
+                        )).with_children(|b| { b.spawn((Text::new("18关地图"), TextFont { font: art.font.clone(), font_size: (19. * k).max(9.), ..default() }, TextColor(CREAM))); });
+                    }
+                    _ => {}
                 }
             });
         });

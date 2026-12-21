@@ -459,6 +459,9 @@ impl TangramGame {
     }
 
     fn persist(&self) {
+        if cfg!(test) {
+            return;
+        }
         let save = TangramSave {
             level_idx: self.level_idx,
             solved_levels: self.solved_levels.clone(),
@@ -472,10 +475,14 @@ impl TangramGame {
     pub(super) fn new() -> Self {
         let levels = build_all_levels();
         let n = levels.len();
-        let loaded = fs::read(Self::save_path())
-            .ok()
-            .and_then(|b| serde_json::from_slice::<TangramSave>(&b).ok())
-            .filter(|s| s.solved_levels.len() == n && s.level_idx < n);
+        let loaded = if cfg!(test) {
+            None
+        } else {
+            fs::read(Self::save_path())
+                .ok()
+                .and_then(|b| serde_json::from_slice::<TangramSave>(&b).ok())
+                .filter(|s| s.solved_levels.len() == n && s.level_idx < n)
+        };
         let (start_idx, solved_levels) = match loaded {
             Some(s) => (s.level_idx, s.solved_levels),
             None => (0, vec![false; n]),
@@ -994,6 +1001,7 @@ mod tests {
     #[test]
     fn classic_square_solves_and_swaps_identical_triangles() {
         let mut g = TangramGame::new();
+        g.load_level(0);
         let targets = g.levels[0].targets;
         // Swap LargeTri 0 and 1, and SmallTri 3 and 4, and rotate Square by 90 deg!
         let perm = [1, 0, 2, 4, 3, 5, 6];

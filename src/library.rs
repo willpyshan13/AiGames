@@ -20,7 +20,6 @@ const CARDS: &[(GameMode, Color)] = &[
     (GameMode::RabbitHome, Color::srgb(0.39, 0.60, 0.28)),
     (GameMode::Tetris, Color::srgb(0.34, 0.38, 0.82)),
     (GameMode::Math, Color::srgb(0.32, 0.38, 0.78)),
-    (GameMode::Literacy, Color::srgb(0.23, 0.63, 0.39)),
     (GameMode::Firefighters, Color::srgb(0.88, 0.30, 0.22)),
     (GameMode::Detective, Color::srgb(0.42, 0.30, 0.66)),
     (GameMode::SpaceFarm, Color::srgb(0.18, 0.56, 0.70)),
@@ -146,7 +145,6 @@ fn library_category(mode: GameMode) -> &'static str {
         GameMode::FreeBuild => "自由创作",
         GameMode::GardenDefense => "塔防策略",
         GameMode::Math
-        | GameMode::Literacy
         | GameMode::Firefighters
         | GameMode::Detective
         | GameMode::SpaceFarm

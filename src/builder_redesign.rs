@@ -72,8 +72,8 @@ pub(super) fn load_builder_art(server: &AssetServer) -> BuilderArt {
         scenery: image("builders/redesign-v1/scenery.png"),
     }
 }
-pub(super) fn builder_mode(s: &Session) -> bool {
-    matches!(s.mode, GameMode::Island | GameMode::CloudBridge)
+pub(super) fn builder_mode(_s: &Session) -> bool {
+    false
 }
 pub(super) fn builder_illustrated(s: &Session) -> bool {
     builder_mode(s) && !s.island_3d_view
