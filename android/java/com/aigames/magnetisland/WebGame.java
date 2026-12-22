@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.app.Application;
 import android.app.Dialog;
 import android.graphics.Color;
+import android.graphics.PixelFormat;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -104,7 +105,6 @@ public final class WebGame {
         root.setBackgroundColor(Color.parseColor("#071324"));
         WebView web = new WebView(activity);
         web.setBackgroundColor(Color.parseColor("#071324"));
-        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -152,7 +152,12 @@ public final class WebGame {
 
         Application.ActivityLifecycleCallbacks lifecycle = new Application.ActivityLifecycleCallbacks() {
             public void onActivityPaused(Activity a) { if (a == activity) web.onPause(); }
-            public void onActivityResumed(Activity a) { if (a == activity) web.onResume(); }
+            public void onActivityResumed(Activity a) {
+                if (a == activity) {
+                    web.onResume();
+                    immersive(dialog.getWindow());
+                }
+            }
             public void onActivityDestroyed(Activity a) { if (a == activity) dialog.dismiss(); }
             public void onActivityCreated(Activity a, Bundle b) {}
             public void onActivityStarted(Activity a) {}
@@ -182,12 +187,11 @@ public final class WebGame {
         dialog.show();
         Window window = dialog.getWindow();
         if (window != null) {
+            window.setFormat(PixelFormat.OPAQUE);
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
             immersive(window);
-            window.getDecorView().setOnSystemUiVisibilityChangeListener(visibility -> {
-                if ((visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) immersive(window);
-            });
         }
         active = new WeakReference<>(dialog);
         web.loadUrl(GATEFRONT_URL);
@@ -262,7 +266,12 @@ public final class WebGame {
         });
         Application.ActivityLifecycleCallbacks lifecycle = new Application.ActivityLifecycleCallbacks() {
             public void onActivityPaused(Activity a) { if (a == activity) web.onPause(); }
-            public void onActivityResumed(Activity a) { if (a == activity) web.onResume(); }
+            public void onActivityResumed(Activity a) {
+                if (a == activity) {
+                    web.onResume();
+                    immersive(dialog.getWindow());
+                }
+            }
             public void onActivityDestroyed(Activity a) { if (a == activity) dialog.dismiss(); }
             public void onActivityCreated(Activity a, Bundle b) {}
             public void onActivityStarted(Activity a) {}
@@ -288,12 +297,11 @@ public final class WebGame {
         dialog.show();
         Window window = dialog.getWindow();
         if (window != null) {
+            window.setFormat(PixelFormat.OPAQUE);
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
             immersive(window);
-            window.getDecorView().setOnSystemUiVisibilityChangeListener(visibility -> {
-                if ((visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) immersive(window);
-            });
         }
         active = new WeakReference<>(dialog);
         web.loadUrl(URL);

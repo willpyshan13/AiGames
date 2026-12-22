@@ -649,8 +649,7 @@
     if (steer !== 0) r.targetX = Math.max(-3.9, Math.min(3.9, r.targetX + steer * 7.8 * sens * dt));
     r.heroX += (r.targetX - r.heroX) * Math.min(1, effDt * 14);
 
-    // Subtle parallax harbor backdrop
-    bgCoast.style.transform = `translateX(${(-r.heroX * 3.8).toFixed(1)}px)`;
+    // Horizontal parallax handled inside opaque WebGL2 backdrop pass (zero CSS layer thrashing)
 
     const fwdSpeed = state.mode === "boss" ? 1.6 : 6.4;
     state.scrollDist += fwdSpeed * effDt;
@@ -982,37 +981,67 @@
         <div class="air-ribbon" id="hudAirLbl">${pct >= 100 ? "点击释放!" : "火力支援"}</div>
       </div>`;
   }
+  let hudCache = {};
   function updateBattleHUD() {
     const r = state.run; if (!r || !state.hudRefs) return;
     const ref = state.hudRefs, hpPct = Math.max(0, Math.min(100, (r.hp / r.maxHp) * 100));
-    if (ref.hpBar) { ref.hpBar.style.width = `${hpPct}%`; ref.hpBar.classList.toggle("low", hpPct < 30); }
-    if (ref.hpTxt) ref.hpTxt.textContent = `${Math.ceil(r.hp)} / ${r.maxHp}`;
-    if (ref.squadLbl) ref.squadLbl.textContent = state.mode === "boss" ? `小队 ×${r.squad} · 火力过载` : (r.squad > 1 ? `小队 ×${r.squad}` : "单人作战");
-    if (ref.shield) ref.shield.innerHTML = `${SVG.shield}${[0,1,2,3,4].map(i => `<div class="s-pip ${i < r.armor ? "on" : ""}"></div>`).join("")}`;
-    if (ref.dist) ref.dist.textContent = `${Math.floor(r.dist)} m`;
-    if (ref.bossCnt) ref.bossCnt.textContent = `首领 ×${r.bosses}`;
-    if (ref.sector) ref.sector.textContent = `苍港高架 · 第 ${r.sector} 段`;
-    if (ref.score) ref.score.textContent = r.score.toLocaleString();
-    if (ref.leftLeak) { ref.leftLeak.textContent = `左路 ${r.leftLeak}/10`; ref.leftLeak.classList.toggle("warn", r.leftLeak >= 7); }
-    if (ref.rightLeak) { ref.rightLeak.textContent = `右路 ${r.rightLeak}/10`; ref.rightLeak.classList.toggle("warn", r.rightLeak >= 7); }
-    if (ref.midOc) { ref.midOc.className = r.ocTimer > 0 ? "ls-cell mid" : "ls-cell mid-blue"; ref.midOc.textContent = r.ocTimer > 0 ? "超频 +1积分" : `击破 ${r.ocKills}/30`; }
-    if (ref.comboBox && ref.comboVal) { ref.comboBox.style.opacity = r.combo > 1 ? "1" : "0"; ref.comboVal.textContent = r.combo; }
+    const hpW = `${hpPct.toFixed(1)}%`;
+    if (ref.hpBar && hudCache.hpW !== hpW) { hudCache.hpW = hpW; ref.hpBar.style.width = hpW; ref.hpBar.classList.toggle("low", hpPct < 30); }
+    const hpTxt = `${Math.ceil(r.hp)} / ${r.maxHp}`;
+    if (ref.hpTxt && hudCache.hpTxt !== hpTxt) { hudCache.hpTxt = hpTxt; ref.hpTxt.textContent = hpTxt; }
+    const sqLbl = state.mode === "boss" ? `小队 ×${r.squad} · 火力过载` : (r.squad > 1 ? `小队 ×${r.squad}` : "单人作战");
+    if (ref.squadLbl && hudCache.sqLbl !== sqLbl) { hudCache.sqLbl = sqLbl; ref.squadLbl.textContent = sqLbl; }
+    if (ref.shield && hudCache.armor !== r.armor) {
+      hudCache.armor = r.armor;
+      ref.shield.innerHTML = `${SVG.shield}${[0,1,2,3,4].map(i => `<div class="s-pip ${i < r.armor ? "on" : ""}"></div>`).join("")}`;
+    }
+    const distTxt = `${Math.floor(r.dist)} m`;
+    if (ref.dist && hudCache.distTxt !== distTxt) { hudCache.distTxt = distTxt; ref.dist.textContent = distTxt; }
+    const bCnt = `首领 ×${r.bosses}`;
+    if (ref.bossCnt && hudCache.bCnt !== bCnt) { hudCache.bCnt = bCnt; ref.bossCnt.textContent = bCnt; }
+    const secTxt = `苍港高架 · 第 ${r.sector} 段`;
+    if (ref.sector && hudCache.secTxt !== secTxt) { hudCache.secTxt = secTxt; ref.sector.textContent = secTxt; }
+    const scTxt = r.score.toLocaleString();
+    if (ref.score && hudCache.scTxt !== scTxt) { hudCache.scTxt = scTxt; ref.score.textContent = scTxt; }
+    if (ref.leftLeak && hudCache.lLeak !== r.leftLeak) { hudCache.lLeak = r.leftLeak; ref.leftLeak.textContent = `左路 ${r.leftLeak}/10`; ref.leftLeak.classList.toggle("warn", r.leftLeak >= 7); }
+    if (ref.rightLeak && hudCache.rLeak !== r.rightLeak) { hudCache.rLeak = r.rightLeak; ref.rightLeak.textContent = `右路 ${r.rightLeak}/10`; ref.rightLeak.classList.toggle("warn", r.rightLeak >= 7); }
+    const ocKey = r.ocTimer > 0 ? "OC" : `K${r.ocKills}`;
+    if (ref.midOc && hudCache.ocKey !== ocKey) {
+      hudCache.ocKey = ocKey;
+      ref.midOc.className = r.ocTimer > 0 ? "ls-cell mid" : "ls-cell mid-blue";
+      ref.midOc.textContent = r.ocTimer > 0 ? "超频 +1积分" : `击破 ${r.ocKills}/30`;
+    }
+    const cbKey = `${r.combo}`;
+    if (ref.comboBox && ref.comboVal && hudCache.cbKey !== cbKey) {
+      hudCache.cbKey = cbKey;
+      ref.comboBox.style.opacity = r.combo > 1 ? "1" : "0"; ref.comboVal.textContent = r.combo;
+    }
     if (state.boss && ref.bossBar && ref.bossPct) {
-      const bp = Math.max(0, Math.min(100, (state.boss.hp / state.boss.maxHp) * 100));
-      ref.bossBar.style.width = `${bp}%`; ref.bossPct.textContent = `${Math.ceil(bp)}%`;
+      const bp = Math.max(0, Math.min(100, Math.ceil((state.boss.hp / state.boss.maxHp) * 100)));
+      if (hudCache.bp !== bp) { hudCache.bp = bp; ref.bossBar.style.width = `${bp}%`; ref.bossPct.textContent = `${bp}%`; }
     }
     const wep = WEAPONS[r.weapon] || WEAPONS.falcon, ocMul = r.ocTimer > 0 ? 1.38 : 1.0;
-    if (ref.wepStats) ref.wepStats.innerHTML = `<span>威力 <strong>${Math.round(r.dmgMul*100)}%</strong></span><span>射速 <strong>${Math.round(r.rateMul*ocMul*100)}% · ${(wep.baseRate*r.rateMul*ocMul).toFixed(1)}/s</strong></span><span>射程 <strong>${wep.range+r.rangeBonus}m</strong></span>`;
-    if (ref.wepName) ref.wepName.textContent = wep.name;
-    if (ref.wepSub) ref.wepSub.innerHTML = `${SVG.bullets} ×${r.bullets} ${wep.ammoLbl}`;
-    if (ref.hint) ref.hint.textContent = state.hintText;
+    const wsKey = `${Math.round(r.dmgMul*100)}_${Math.round(r.rateMul*ocMul*100)}_${wep.range+r.rangeBonus}`;
+    if (ref.wepStats && hudCache.wsKey !== wsKey) {
+      hudCache.wsKey = wsKey;
+      ref.wepStats.innerHTML = `<span>威力 <strong>${Math.round(r.dmgMul*100)}%</strong></span><span>射速 <strong>${Math.round(r.rateMul*ocMul*100)}% · ${(wep.baseRate*r.rateMul*ocMul).toFixed(1)}/s</strong></span><span>射程 <strong>${wep.range+r.rangeBonus}m</strong></span>`;
+    }
+    if (ref.wepName && hudCache.wName !== wep.name) { hudCache.wName = wep.name; ref.wepName.textContent = wep.name; }
+    const subKey = `${r.bullets}_${wep.ammoLbl}`;
+    if (ref.wepSub && hudCache.subKey !== subKey) { hudCache.subKey = subKey; ref.wepSub.innerHTML = `${SVG.bullets} ×${r.bullets} ${wep.ammoLbl}`; }
+    if (ref.hint && hudCache.hint !== state.hintText) { hudCache.hint = state.hintText; ref.hint.textContent = state.hintText; }
     const pct = Math.max(0, Math.min(100, Math.round(r.airPct))), circ = 2 * Math.PI * 44;
-    if (ref.airArc) ref.airArc.setAttribute("stroke-dashoffset", `${circ * (1 - pct / 100)}`);
-    if (ref.airPct) ref.airPct.textContent = `${pct}%`;
-    if (ref.airBtn) ref.airBtn.classList.toggle("ready", pct >= 100);
-    if (ref.airLbl) ref.airLbl.textContent = pct >= 100 ? "点击释放!" : "火力支援";
-    ocAura.style.opacity = r.ocTimer > 0 ? "1" : "0";
-    dodgeFlash.style.opacity = String(state.dodgeAlpha);
+    if (hudCache.airPct !== pct) {
+      hudCache.airPct = pct;
+      if (ref.airArc) ref.airArc.setAttribute("stroke-dashoffset", `${circ * (1 - pct / 100)}`);
+      if (ref.airPct) ref.airPct.textContent = `${pct}%`;
+      if (ref.airBtn) ref.airBtn.classList.toggle("ready", pct >= 100);
+      if (ref.airLbl) ref.airLbl.textContent = pct >= 100 ? "点击释放!" : "火力支援";
+    }
+    const ocOp = r.ocTimer > 0 ? "1" : "0";
+    if (hudCache.ocOp !== ocOp) { hudCache.ocOp = ocOp; ocAura.style.opacity = ocOp; }
+    const dOp = state.dodgeAlpha.toFixed(2);
+    if (hudCache.dOp !== dOp) { hudCache.dOp = dOp; dodgeFlash.style.opacity = dOp; }
   }
   function renderModalHTML() {
     const m = state.modal; if (!m) return "";
@@ -1128,11 +1157,27 @@
   }
   function escapeHtml(s) { return String(s).replace(/[&<>"']/g, ch => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[ch])); }
 
+  let uiScale = 1.0, virtW = 1568, virtH = 720;
+  function syncLayoutScale() {
+    const ww = Math.max(320, window.innerWidth), wh = Math.max(200, window.innerHeight);
+    uiScale = Math.max(0.35, Math.min(1.5, Math.min(ww / 1568, wh / 720)));
+    virtW = ww / uiScale;
+    virtH = wh / uiScale;
+    hud.style.width = `${virtW}px`;
+    hud.style.height = `${virtH}px`;
+    hud.style.transform = `scale(${uiScale})`;
+  }
+  window.addEventListener("resize", () => { syncLayoutScale(); renderFrame(); });
+
   function rebuildHUD() {
+    syncLayoutScale();
+    hudCache = {};
     const isCover = state.mode === "hangar", hasModal = Boolean(state.modal);
     bgCoast.className = isCover ? "cover" : (state.mode === "boss" ? "boss" : "day");
+    // Hide DOM backdrop during battle/boss: opaque WebGL2 pass renders it directly with zero flicker!
+    bgCoast.style.display = isCover ? "block" : "none";
     vig.className = isCover ? "cover-vig" : "";
-    if (isCover) bgCoast.style.transform = "";
+    vig.style.display = isCover ? "block" : "none";
     glCanvas.style.display = isCover ? "none" : "block";
     fxCanvas.style.display = isCover ? "none" : "block";
     sceneMirror.style.display = (!isCover && IS_CAPTURE) ? "block" : "none";
@@ -1238,9 +1283,79 @@
     return "exit";
   };
 
-  // ========== ENHANCED WEBGL2 3D RENDERER (Alloy PBR + Sculpted Bevels + 4 Weapons + Floor Gates) ==========
-  const gl = glCanvas.getContext("webgl2", { alpha: true, antialias: true, preserveDrawingBuffer: IS_CAPTURE });
+  // ========== ENHANCED OPAQUE WEBGL2 3D RENDERER (Zero-Flicker Single Pass + Alloy PBR + Floor Gates) ==========
+  const gl = glCanvas.getContext("webgl2", { alpha: false, antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: IS_CAPTURE });
   const fxCtx = fxCanvas.getContext("2d");
+
+  // Fullscreen opaque backdrop shader (eliminates transparent WebGL over CSS layer-fighting flicker!)
+  const BG_VS = `#version 300 es
+    precision highp float;
+    out vec2 vUV;
+    void main() {
+      vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+      vUV = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+      gl_Position = vec4(p, 0.999, 1.0);
+    }`;
+  const BG_FS = `#version 300 es
+    precision highp float;
+    in vec2 vUV;
+    uniform sampler2D uBgTex;
+    uniform float uViewAsp, uImgAsp, uParallax;
+    uniform int uHasBg;
+    out vec4 outColor;
+    void main() {
+      vec3 col = vec3(0.03, 0.08, 0.16);
+      if (uHasBg == 1) {
+        vec2 uv = vUV;
+        if (uViewAsp > uImgAsp) {
+          float sy = uImgAsp / uViewAsp;
+          uv.y = (uv.y - 0.42) * sy + 0.42;
+        } else {
+          float sx = uViewAsp / uImgAsp;
+          uv.x = (uv.x - 0.5) * sx + 0.5;
+        }
+        uv.x = clamp(uv.x + uParallax, 0.0, 1.0);
+        uv.y = clamp(uv.y, 0.0, 1.0);
+        col = texture(uBgTex, uv).rgb;
+      }
+      // Subtle top/bottom vignette baked directly into opaque WebGL pass
+      float vigTop = smoothstep(0.0, 0.18, vUV.y);
+      float vigBot = smoothstep(1.0, 0.78, vUV.y);
+      col *= mix(0.58, 1.0, vigTop) * mix(0.52, 1.0, vigBot);
+      outColor = vec4(col, 1.0);
+    }`;
+  const bgComp = (t, s) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
+  const bgProg = gl.createProgram();
+  gl.attachShader(bgProg, bgComp(gl.VERTEX_SHADER, BG_VS));
+  gl.attachShader(bgProg, bgComp(gl.FRAGMENT_SHADER, BG_FS));
+  gl.linkProgram(bgProg);
+  const bgU = {
+    tex: gl.getUniformLocation(bgProg, "uBgTex"),
+    viewAsp: gl.getUniformLocation(bgProg, "uViewAsp"),
+    imgAsp: gl.getUniformLocation(bgProg, "uImgAsp"),
+    par: gl.getUniformLocation(bgProg, "uParallax"),
+    has: gl.getUniformLocation(bgProg, "uHasBg"),
+  };
+  const bgVao = gl.createVertexArray();
+  function loadBgTex(src) {
+    const entry = { tex: gl.createTexture(), ready: false, asp: 1568 / 720 };
+    const img = new Image();
+    img.onload = () => {
+      entry.asp = img.width / Math.max(1, img.height);
+      gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      entry.ready = true;
+      if (IS_CAPTURE) renderFrame();
+    };
+    img.src = src;
+    return entry;
+  }
+  const BG_DAY = loadBgTex("./coast_day.webp");
+  const BG_BOSS = loadBgTex("./coast_boss.webp");
 
   const VS = `#version 300 es
     precision highp float;
@@ -1737,12 +1852,31 @@
     if (state.mode === "hangar") return;
     const qDpr = save.settings.quality === 0 ? 1.0 : (save.settings.quality === 2 ? 2.0 : 1.5);
     const dpr = Math.min(window.devicePixelRatio || 1, qDpr);
-    const w = window.innerWidth, h = window.innerHeight, rw = Math.round(w*dpr), rh = Math.round(h*dpr);
+    const w = Math.max(320, window.innerWidth), h = Math.max(200, window.innerHeight);
+    const rw = Math.round(w*dpr), rh = Math.round(h*dpr);
     if (glCanvas.width !== rw || glCanvas.height !== rh) { glCanvas.width = rw; glCanvas.height = rh; fxCanvas.width = rw; fxCanvas.height = rh; }
-    gl.viewport(0, 0, rw, rh); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-
     const r = state.run || makeNewRun(), bossMood = state.mode === "boss";
+    gl.viewport(0, 0, rw, rh);
+    gl.clearColor(0.03, 0.08, 0.16, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // Draw opaque harbor backdrop FIRST inside WebGL2 (zero compositor flicker!)
+    const bgEntry = bossMood ? BG_BOSS : BG_DAY;
+    gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND);
+    gl.useProgram(bgProg); gl.bindVertexArray(bgVao);
+    gl.uniform1f(bgU.viewAsp, w / h);
+    gl.uniform1f(bgU.imgAsp, bgEntry.asp);
+    gl.uniform1f(bgU.par, Math.max(-0.04, Math.min(0.04, r.heroX * 0.008)));
+    if (bgEntry.ready) {
+      gl.uniform1i(bgU.has, 1);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, bgEntry.tex);
+      gl.uniform1i(bgU.tex, 0);
+    } else gl.uniform1i(bgU.has, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(prog);
+
     const shk = state.shake * (save.settings.fxShake / 100);
     const sx = shk > 0 ? (Math.random() - 0.5) * shk * 0.65 : 0, sy = shk > 0 ? (Math.random() - 0.5) * shk * 0.45 : 0;
     const follow = (save.settings.camFollow / 100) * 0.22;
@@ -1840,9 +1974,10 @@
       if (f.big) drawMesh(MESH.ring, [f.x,by,f.z], [.22,0,-.15], [sc*2.1,1,sc*2.1], [1,.82,.32], { em:[1,.65,.12], alpha:.88, metal:0 });
     });
 
-    // Layer 2: Both Gate Styles + Boss Reticle + Jet Contrails + Arcs + Popups
-    fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0); fxCtx.clearRect(0, 0, w, h);
-    const P = pt => M4.project(vp, pt, w, h);
+    // Layer 2: Virtual-scaled coordinate space (1568x720+ matched identically to #hud!)
+    fxCtx.setTransform(dpr * uiScale, 0, 0, dpr * uiScale, 0, 0);
+    fxCtx.clearRect(0, 0, virtW, virtH);
+    const P = pt => M4.project(vp, pt, virtW, virtH);
 
     // Wingtip contrail streaks for airstrike fighter jets
     state.jets.forEach(j => {
