@@ -1284,7 +1284,7 @@
   };
 
   // ========== ENHANCED OPAQUE WEBGL2 3D RENDERER (Zero-Flicker Single Pass + Alloy PBR + Floor Gates) ==========
-  const gl = glCanvas.getContext("webgl2", { alpha: false, antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: IS_CAPTURE });
+  const gl = glCanvas.getContext("webgl2", { alpha: false, antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: true });
   const fxCtx = fxCanvas.getContext("2d");
 
   // Fullscreen opaque backdrop shader (eliminates transparent WebGL over CSS layer-fighting flicker!)

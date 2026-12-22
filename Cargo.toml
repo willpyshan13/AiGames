@@ -1,6 +1,6 @@
 [package]
 name = "magnet_island"
-version = "0.1.23"
+version = "0.1.24"
 edition = "2024"
 description = "小游戏中心 — 离线儿童小游戏合集"
 license = "MIT"
@@ -53,6 +53,7 @@ target_sdk_version = 35
 [package.metadata.android.application]
 label = "小游戏中心"
 theme = "@android:style/Theme.Material.Light.NoActionBar.Fullscreen"
+has_code = true
 
 [package.metadata.android.application.activity]
 # Start in landscape; runtime switches only SkyRaid to portrait.

@@ -94,7 +94,10 @@ fn call_android_static(method: &str) -> Result<(), String> {
         }
         Ok(())
     });
-    result.map_err(|error| error.to_string())
+    result.map_err(|error| {
+        eprintln!("WebGame.{method} JNI failed: {error}");
+        error.to_string()
+    })
 }
 
 #[cfg(target_os = "android")]

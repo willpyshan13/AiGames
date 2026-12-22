@@ -4632,6 +4632,7 @@ fn launch_game(s: &mut Session, mode: GameMode) {
                 return;
             }
             Err(error) => {
+                eprintln!("Gatefront offline WebView failed: {error}");
                 s.message = format!("离线 WebGL 启动失败，已回退内置版本：{error}");
             }
         }

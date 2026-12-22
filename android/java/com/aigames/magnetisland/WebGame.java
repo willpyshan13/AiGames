@@ -13,7 +13,9 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -99,6 +101,7 @@ public final class WebGame {
     }
 
     private static void showOfflineGatefront(Activity activity) {
+        android.util.Log.i("WebGame", "Opening offline Gatefront WebView");
         Dialog dialog = new Dialog(activity, android.R.style.Theme_Material_NoActionBar_Fullscreen);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         FrameLayout root = new FrameLayout(activity);
@@ -119,7 +122,13 @@ public final class WebGame {
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         dialog.setContentView(root);
 
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage msg) {
+                android.util.Log.w("WebGameJS", msg.messageLevel() + " [" + msg.sourceId() + ":" + msg.lineNumber() + "] " + msg.message());
+                return false;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -147,6 +156,17 @@ public final class WebGame {
                 } catch (IOException error) {
                     return emptyResponse(404, "Not Found");
                 }
+            }
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                android.util.Log.e("WebGame", "WebView error (" + request.getUrl() + "): "
+                    + error.getErrorCode() + " " + error.getDescription());
+            }
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                android.util.Log.e("WebGame", "WebView render process gone, crashed=" + detail.didCrash());
+                if (dialog.isShowing()) dialog.dismiss();
+                return true;
             }
         });
 
@@ -184,13 +204,15 @@ public final class WebGame {
             active.clear();
         });
         activity.getApplication().registerActivityLifecycleCallbacks(lifecycle);
-        dialog.show();
         Window window = dialog.getWindow();
         if (window != null) {
             window.setFormat(PixelFormat.OPAQUE);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
+        }
+        dialog.show();
+        if (window != null) {
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             immersive(window);
         }
         active = new WeakReference<>(dialog);
@@ -294,13 +316,15 @@ public final class WebGame {
             active.clear();
         });
         activity.getApplication().registerActivityLifecycleCallbacks(lifecycle);
-        dialog.show();
         Window window = dialog.getWindow();
         if (window != null) {
             window.setFormat(PixelFormat.OPAQUE);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
+        }
+        dialog.show();
+        if (window != null) {
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             immersive(window);
         }
         active = new WeakReference<>(dialog);
