@@ -1520,6 +1520,13 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             check(&mut p, "切换到第 2 关", |s| s.tangram.level_idx == 1);
             click(&mut p, TangramReset);
         }
+        GameMode::Gatefront => {
+            click(&mut p, Gatefront(gatefront_ui::GatefrontAction::StartRun));
+            check(&mut p, "从机库出击进入战斗", |s| {
+                s.gatefront.screen == gatefront_game::GatefrontScreen::Battle
+            });
+            p.push_back(QaStep::Wait(30));
+        }
     }
     p.push_back(QaStep::Shot("checked"));
     if !matches!(s.mode, GameMode::Descent | GameMode::GoldRunner) {

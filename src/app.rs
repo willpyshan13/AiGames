@@ -94,6 +94,9 @@ use crate::magcube_game;
 #[path = "bnb_ui.rs"]
 mod bnb_ui;
 use crate::bnb_game;
+#[path = "gatefront_ui.rs"]
+mod gatefront_ui;
+use crate::gatefront_game;
 #[cfg(debug_assertions)]
 #[path = "qa.rs"]
 mod qa;
@@ -188,6 +191,7 @@ enum GameMode {
     GardenDefense,
     SpaceCourier,
     RabbitHome,
+    Gatefront,
 }
 
 impl GameMode {
@@ -235,6 +239,7 @@ impl GameMode {
             Self::GardenDefense => "花园守卫",
             Self::SpaceCourier => "星球快递员",
             Self::RabbitHome => "小兔回家",
+            Self::Gatefront => "枪火军团 · GATEFRONT",
         }
     }
 
@@ -282,6 +287,7 @@ impl GameMode {
             Self::GardenDefense => "10种植物×9种僵尸×18关三大章节：同格融合★2、能量豆大招与倍速守卫",
             Self::SpaceCourier => "规划航线、送完六件包裹、破解终点谜题",
             Self::RabbitHome => "真 3D 追尾森林长赛道，自动向前奔跑，跳跃与翻滚冲刺回蘑菇树屋",
+            Self::Gatefront => "全离线 3D 跨海桥跑酷射击：竖立光门、红门翻转、首领弱点与宝箱三选一",
         }
     }
 
@@ -370,6 +376,9 @@ impl GameMode {
             }
             Self::RabbitHome => {
                 "小兔在真 3D 森林木桥与草坡上自动向前奔跑。左下方向键或左右滑动控制走位，避开滚落的橡果与河水；右下角「跳跃」支持二段跳，「翻滚」可前空翻加速并撞碎木箱，一路收集胡萝卜回到山顶发光蘑菇树屋！"
+            }
+            Self::Gatefront => {
+                "左右滑动屏幕或按 A/D 控制蓝隼机甲小队，自动开火射击并翻转红门为增益绿门。贴近红圈边缘可触发极限闪避火力过载，蓄满右下角释放火力支援轰炸巨蟹号 Boss 双肩炮与胸口蓝核！"
             }
         }
     }
@@ -3857,6 +3866,7 @@ struct Session {
     garden: GardenGame,
     courier: CourierGame,
     rabbit_home: RabbitHomeGame,
+    gatefront: gatefront_game::GatefrontGame,
     mission_step: usize,
     mission_done: bool,
     mission_wrong: Option<usize>,
@@ -4033,6 +4043,7 @@ impl Session {
             garden: GardenGame::new(),
             courier: CourierGame::load(),
             rabbit_home: RabbitHomeGame::new(),
+            gatefront: gatefront_game::GatefrontGame::new(load_gatefront()),
             descent: DescentGame::new(),
             gold_runner: GoldRunner::new(),
             mission_step: 0,
@@ -4259,6 +4270,12 @@ impl Session {
             select_game(&mut session, GameMode::BubbleBomber);
             if let Ok(scene) = std::env::var("MAGNET_CAPTURE_BOMBER_SCENE") {
                 session.bnb.prepare_preview_scene(&scene);
+            }
+        }
+        if std::env::var("MAGNET_START_GAME").as_deref() == Ok("gatefront") {
+            select_game(&mut session, GameMode::Gatefront);
+            if let Ok(scene) = std::env::var("MAGNET_CAPTURE_GATEFRONT_SCENE") {
+                session.gatefront.prepare_preview_scene(&scene);
             }
         }
         if std::env::var("MAGNET_START_GAME").as_deref() == Ok("fruit") {
@@ -4496,6 +4513,19 @@ impl Session {
             eprintln!("Could not save Magic Square: {error}");
         }
     }
+    fn persist_gatefront(&self) {
+        let path = save_directory().join("gatefront-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.gatefront.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save Gatefront: {error}");
+        }
+    }
     fn reset_run(&mut self) {
         if let Some(r) = self.runner.take() {
             self.work.world = r.before;
@@ -4590,6 +4620,22 @@ fn island_base_intact(work: &Work) -> bool {
 }
 
 fn launch_game(s: &mut Session, mode: GameMode) {
+    #[cfg(not(test))]
+    if mode == GameMode::Gatefront
+        && std::env::var_os("MAGNET_OFFSCREEN_CAPTURE").is_none()
+        && std::env::var_os("MAGNET_QA_NO_WEBVIEW").is_none()
+    {
+        match crate::web_game::open_gatefront() {
+            Ok(()) => {
+                s.library_open = true;
+                s.message = "已启动「枪火军团 · GATEFRONT」全离线版。".into();
+                return;
+            }
+            Err(error) => {
+                s.message = format!("离线 WebGL 启动失败，已回退内置版本：{error}");
+            }
+        }
+    }
     select_game(s, mode);
 }
 
@@ -4694,7 +4740,8 @@ fn select_game(s: &mut Session, mode: GameMode) {
             | GameMode::MagicSquare
             | GameMode::TwentyFour
             | GameMode::Tangram
-            | GameMode::RabbitHome => Work::default(),
+            | GameMode::RabbitHome
+            | GameMode::Gatefront => Work::default(),
             GameMode::Breakout => Work::default(),
             GameMode::ElementLab => Work::default(),
             GameMode::LightPath => Work::default(),
@@ -4772,6 +4819,9 @@ fn select_game(s: &mut Session, mode: GameMode) {
         if mode == GameMode::RabbitHome {
             s.rabbit_home.reset();
         }
+        if mode == GameMode::Gatefront {
+            s.gatefront.open_hangar();
+        }
         s.build = matches!(mode, GameMode::CrystalGarden | GameMode::FreeBuild)
             || (mode == GameMode::CloudBridge && s.work.level == 5);
         s.message = mode.intro().into();
@@ -4797,6 +4847,13 @@ fn select_game(s: &mut Session, mode: GameMode) {
     s.ui_dirty = true;
 }
 
+fn load_gatefront() -> gatefront_game::GatefrontSave {
+    let path = save_directory().join("gatefront-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
 fn save_directory() -> PathBuf {
     #[cfg(target_os = "android")]
     {
@@ -5098,6 +5155,7 @@ enum Action {
     FreeBuildV2(freebuild_v2::FbAction),
     MagCube(magcube_ui::MagCubeAction),
     Bnb(bnb_ui::BnbAction),
+    Gatefront(gatefront_ui::GatefrontAction),
     Finish,
     ToggleEditor,
 }
@@ -5564,6 +5622,14 @@ fn game_sounds(
             false,
             false,
         ),
+        GameMode::Gatefront => (
+            u64::from(s.gatefront.score),
+            s.gatefront.squad_count.min(u8::MAX as u32) as u8,
+            s.gatefront.screen == gatefront_game::GatefrontScreen::Defeat,
+            0,
+            s.gatefront.screen == gatefront_game::GatefrontScreen::Victory,
+            false,
+        ),
         GameMode::FruitNinja => (
             u64::from(s.fruit.score),
             s.fruit.lives,
@@ -5748,7 +5814,7 @@ pub fn run() {
         .init_resource::<GameSoundState>()
         .init_resource::<BreakoutPointer>()
         .add_plugins(plugins.set(bevy::render::texture::ImagePlugin::default_nearest()))
-        .add_systems(Startup, (setup, setup_descent, setup_gold, setup_forest, magcube_ui::setup_magcube_assets))
+        .add_systems(Startup, (setup, setup_descent, setup_gold, setup_forest, magcube_ui::setup_magcube_assets, gatefront_ui::setup_gatefront_assets))
         .add_systems(Update, forest_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, gold_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, descent_input.before(rebuild_ui).after(buttons))
@@ -5777,6 +5843,7 @@ pub fn run() {
                     garden_key_input,
                     courier_key_input,
                     rabbit_runner_input,
+                    gatefront_ui::gatefront_input,
                 )
                     .chain(),
                 (
@@ -5816,6 +5883,7 @@ pub fn run() {
                 (
                     rebuild_world,
                     magcube_ui::sync_magcube_3d,
+                    gatefront_ui::sync_gatefront_3d,
                     animate_robot,
                     sync_island_robot_billboard,
                     animate_crystals,
@@ -5842,6 +5910,15 @@ pub fn run() {
                     .chain(),
             )
                 .chain(),
+        )
+        .add_systems(
+            Update,
+            (
+                gatefront_ui::animate_gatefront_hud_stats,
+                gatefront_ui::animate_gatefront_hud_projections,
+            )
+                .after(rebuild_ui)
+                .before(capture_preview),
         )
         .add_systems(Update, normalize_game_buttons.after(rebuild_ui))
         .add_systems(
@@ -6874,7 +6951,7 @@ fn layout_camera(
     let Ok((cam_entity, mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
-    if s.mode == GameMode::RabbitHome {
+    if s.mode == GameMode::RabbitHome || s.mode == GameMode::Gatefront {
         for mut sun_vis in &mut main_sun {
             *sun_vis = Visibility::Hidden;
         }
@@ -7012,6 +7089,18 @@ fn layout_camera(
         };
         *transform = Transform::from_xyz(lane_x + shake, 6.2, 12.5)
             .looking_at(Vec3::new(lane_x, 0.3, -12.), Vec3::Y);
+        return;
+    }
+    if s.mode == GameMode::Gatefront && !s.library_open {
+        gatefront_ui::update_gatefront_camera(
+            &s.gatefront,
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+            &mut commands,
+            cam_entity,
+        );
         return;
     }
     if s.mode == GameMode::RabbitHome {
@@ -7543,6 +7632,7 @@ fn rebuild_world(
                     | GameMode::TwentyFour
                     | GameMode::Tangram
                     | GameMode::RabbitHome
+                    | GameMode::Gatefront
                     | GameMode::FreeBuild
                     | GameMode::CrystalGarden
             ) {
@@ -7561,6 +7651,9 @@ fn rebuild_world(
     }
     if s.mode == GameMode::RabbitHome {
         spawn_rabbit_home_3d_scene(&mut commands, &s.rabbit_home, &art.rabbit_3d, &mut meshes, &mut materials);
+        return;
+    }
+    if s.mode == GameMode::Gatefront {
         return;
     }
     if s.mode == GameMode::Tetris {
@@ -8659,6 +8752,16 @@ fn tick(
     }
     if s.mode == GameMode::BubbleBomber {
         if s.bnb.advance(time.delta_secs()) {
+            s.ui_dirty = true;
+        }
+        return;
+    }
+    if s.mode == GameMode::Gatefront {
+        s.gatefront.advance(time.delta_secs());
+        if s.gatefront.take_save_dirty() {
+            s.persist_gatefront();
+        }
+        if s.gatefront.take_ui_rebuild() {
             s.ui_dirty = true;
         }
         return;
@@ -11776,6 +11879,9 @@ fn buttons(
             Action::Bnb(a) => {
                 bnb_ui::apply_bnb_action(&mut s, a);
             }
+            Action::Gatefront(a) => {
+                gatefront_ui::apply_gatefront_action(&mut s, a);
+            }
             Action::ToggleFreeBuildTop => {
                 if s.mode == GameMode::FreeBuild {
                     s.freebuild_v2.apply(freebuild_v2::FbAction::ToggleTopView);
@@ -13159,6 +13265,16 @@ fn rebuild_ui(
     }
     if s.mode == GameMode::RabbitHome {
         rabbit_home_ui(
+            &mut commands,
+            &s,
+            &art,
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::Gatefront {
+        gatefront_ui::gatefront_ui(
             &mut commands,
             &s,
             &art,
@@ -24637,6 +24753,14 @@ fn library_icon(parent: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                     block(icon, 35., 14., 26., 26., 13., pale);
                     block(icon, 39., 43., 17., 17., 9., white);
                 }
+                GameMode::Gatefront => {
+                    let gold = Color::srgb(0.98, 0.75, 0.14);
+                    let cyan = Color::srgb(0.22, 0.86, 1.0);
+                    block(icon, 14., 18., 44., 36., 14., Color::srgb(0.16, 0.42, 0.82));
+                    block(icon, 32., 12., 8., 18., 3., gold);
+                    block(icon, 20., 30., 32., 9., 4., cyan);
+                    block(icon, 12., 48., 48., 12., 4., Color::srgb(0.82, 0.16, 0.20));
+                }
                 GameMode::PixelAssault => {
                     block(icon, 15., 25., 29., 15., 3., white);
                     block(icon, 42., 28., 20., 7., 2., white);
@@ -24998,6 +25122,7 @@ fn sync_game_orientation(
             | GameMode::SpaceFarm
             | GameMode::RabbitHome
             | GameMode::BubbleBomber
+            | GameMode::Gatefront
     ) && !s.library_open;
     // Lock orientation by default: only the few portrait-native games use portrait;
     // everything else (including the game library) stays locked to landscape.

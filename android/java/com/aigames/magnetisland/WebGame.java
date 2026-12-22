@@ -12,19 +12,27 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.ref.WeakReference;
+import java.util.Collections;
 
-/** Full-screen website overlay above the existing Bevy NativeActivity. */
+/** Full-screen WebView host above the existing Bevy NativeActivity. */
 public final class WebGame {
     private static final String URL = "https://www.yikm.net/play?id=4275";
+    private static final String GATEFRONT_HOST = "gatefront.offline";
+    private static final String GATEFRONT_URL = "https://" + GATEFRONT_HOST + "/";
     private static WeakReference<Dialog> active = new WeakReference<>(null);
 
     public static void open(Activity activity) {
@@ -39,6 +47,150 @@ public final class WebGame {
                 Toast.makeText(activity, "无法打开游戏网页，请检查系统 WebView。", Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    /** Launch the 100% offline bundled 「枪火军团 · GATEFRONT」 WebGL2 game. */
+    public static void openGatefront(Activity activity) {
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            Dialog previous = active.get();
+            if (previous != null && previous.isShowing()) return;
+            try {
+                showOfflineGatefront(activity);
+            } catch (RuntimeException error) {
+                android.util.Log.e("WebGame", "Cannot open offline Gatefront", error);
+                Toast.makeText(activity, "无法启动枪火军团，请检查系统 WebView。", Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private static String mimeForPath(String path) {
+        String lower = path.toLowerCase();
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
+        if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript";
+        if (lower.endsWith(".css")) return "text/css";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".json")) return "application/json";
+        return "application/octet-stream";
+    }
+
+    private static WebResourceResponse emptyResponse(int code, String reason) {
+        return new WebResourceResponse("text/plain", "UTF-8", code, reason,
+            Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+    }
+
+    private static final class GatefrontBridge {
+        private final Activity activity;
+        private final Dialog dialog;
+        GatefrontBridge(Activity activity, Dialog dialog) {
+            this.activity = activity;
+            this.dialog = dialog;
+        }
+        @JavascriptInterface
+        public void exitToLibrary() {
+            activity.runOnUiThread(() -> {
+                if (dialog.isShowing()) dialog.dismiss();
+            });
+        }
+    }
+
+    private static void showOfflineGatefront(Activity activity) {
+        Dialog dialog = new Dialog(activity, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        FrameLayout root = new FrameLayout(activity);
+        root.setBackgroundColor(Color.parseColor("#071324"));
+        WebView web = new WebView(activity);
+        web.setBackgroundColor(Color.parseColor("#071324"));
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setBlockNetworkLoads(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.addJavascriptInterface(new GatefrontBridge(activity, dialog), "GatefrontHost");
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        dialog.setContentView(root);
+
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                return !(uri != null && "https".equals(uri.getScheme()) && GATEFRONT_HOST.equals(uri.getHost()));
+            }
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (uri == null || !"https".equals(uri.getScheme()) || !GATEFRONT_HOST.equals(uri.getHost())) {
+                    return emptyResponse(403, "Offline Only");
+                }
+                String path = uri.getPath();
+                if (path == null || path.isEmpty() || "/".equals(path)) path = "/index.html";
+                String rel = path.startsWith("/") ? path.substring(1) : path;
+                if (rel.contains("..") || rel.contains("\\") || rel.startsWith("/")) {
+                    return emptyResponse(403, "Forbidden");
+                }
+                try {
+                    InputStream stream = activity.getAssets().open("gatefront_web/" + rel);
+                    String mime = mimeForPath(rel);
+                    String enc = mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json") || mime.contains("svg")
+                        ? "UTF-8" : null;
+                    return new WebResourceResponse(mime, enc, 200, "OK", Collections.emptyMap(), stream);
+                } catch (IOException error) {
+                    return emptyResponse(404, "Not Found");
+                }
+            }
+        });
+
+        Application.ActivityLifecycleCallbacks lifecycle = new Application.ActivityLifecycleCallbacks() {
+            public void onActivityPaused(Activity a) { if (a == activity) web.onPause(); }
+            public void onActivityResumed(Activity a) { if (a == activity) web.onResume(); }
+            public void onActivityDestroyed(Activity a) { if (a == activity) dialog.dismiss(); }
+            public void onActivityCreated(Activity a, Bundle b) {}
+            public void onActivityStarted(Activity a) {}
+            public void onActivityStopped(Activity a) {}
+            public void onActivitySaveInstanceState(Activity a, Bundle b) {}
+        };
+        dialog.setOnKeyListener((d, key, event) -> {
+            if (key != KeyEvent.KEYCODE_BACK) return false;
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                web.evaluateJavascript("window.__gatefrontBack ? window.__gatefrontBack() : 'exit'", value -> {
+                    if (value == null || value.contains("exit")) {
+                        if (dialog.isShowing()) dialog.dismiss();
+                    }
+                });
+            }
+            return true;
+        });
+        dialog.setOnDismissListener(d -> {
+            activity.getApplication().unregisterActivityLifecycleCallbacks(lifecycle);
+            web.stopLoading();
+            web.onPause();
+            root.removeView(web);
+            web.destroy();
+            active.clear();
+        });
+        activity.getApplication().registerActivityLifecycleCallbacks(lifecycle);
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            immersive(window);
+            window.getDecorView().setOnSystemUiVisibilityChangeListener(visibility -> {
+                if ((visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) immersive(window);
+            });
+        }
+        active = new WeakReference<>(dialog);
+        web.loadUrl(GATEFRONT_URL);
     }
 
     private static void show(Activity activity) {

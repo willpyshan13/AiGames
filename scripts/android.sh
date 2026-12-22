@@ -46,6 +46,12 @@ for source in Path("src").rglob("*.rs"):
                 referenced.add(path.with_suffix(".webp").as_posix().removeprefix("assets/"))
         elif path.suffix == ".webp" and path.with_suffix(".png").is_file():
             referenced.add(path.as_posix().removeprefix("assets/"))
+# Always include the 100% offline bundled Gatefront WebGL2 game assets.
+gatefront_dir = asset_root / "gatefront_web"
+if gatefront_dir.is_dir():
+    for path in gatefront_dir.rglob("*"):
+        if path.is_file():
+            referenced.add(path.as_posix().removeprefix("assets/"))
 
 def encode_webp(content):
     image = Image.open(io.BytesIO(content))
