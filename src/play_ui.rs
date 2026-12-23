@@ -3939,7 +3939,7 @@ pub(super) fn help_panel(commands: &mut Commands, s: &Session, art: &Art) {
 3  自己被困泡时立刻按「针」自救，或靠 2v2 队友碰触解救",
             "踢泡鞋可把水泡踢滑出去；飞镖可远程扎破敌方水泡或引爆水泡。海盗船长 Boss 关卡支持飞碟坐骑！",
         ),
-        GameMode::Gatefront => (
+        GameMode::Gatefront | GameMode::GatefrontWeb => (
             "1  整备机库可切换主武器、选择关卡与永久强化（本地离线自动存档）
 2  左右滑动屏幕控制蓝隼机甲小队，射击红门可翻转为增益绿门
 3  贴近红圈边缘触发极限闪避火力过载，蓄满释放火力支援轰炸巨蟹号 Boss",

@@ -14,9 +14,184 @@ pub(super) struct GardenV2Art {
     pub leaf: Handle<Image>,
     pub shovel: Handle<Image>,
     pub boom: Handle<Image>,
+    pub fog_bank: Handle<Image>,
+    pub tombstone: Handle<Image>,
+    pub tile_diamond: Handle<Image>,
+    pub wind_chevrons: Handle<Image>,
+    pub slam_target: Handle<Image>,
 }
 
-pub(super) fn load_garden_v2_art(assets: &AssetServer) -> GardenV2Art {
+fn make_rgba_image(w: u32, h: u32, data: Vec<u8>) -> Image {
+    let mut img = Image::new(
+        Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        bevy::render::render_asset::RenderAssetUsages::default(),
+    );
+    img.sampler = bevy::image::ImageSampler::linear();
+    img
+}
+
+fn build_fog_bank_image() -> Image {
+    let w = 256u32;
+    let h = 128u32;
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let v = y as f32 / (h - 1) as f32;
+        for x in 0..w {
+            let u = x as f32 / (w - 1) as f32;
+            // Smooth rolling mist edge (no vertical stripes!)
+            let wave = (v * 6.28318 * 1.6 + 0.4).sin() * 0.055
+                + (v * 6.28318 * 3.1 + 1.7).cos() * 0.028;
+            let edge = ((u + wave).clamp(0., 1.)).powf(1.35);
+            let cloud = 0.88
+                + 0.12
+                    * ((u * 8.2 + v * 5.0).sin() * (v * 7.4 - u * 4.2).cos());
+            let a = (edge * 0.80 * cloud).clamp(0., 0.86);
+            // Soft twilight lavender-rose gradient
+            let r = (212. + 24. * v).clamp(0., 255.) as u8;
+            let g = (176. + 20. * (1. - u)).clamp(0., 255.) as u8;
+            let b = (218. + 18. * u).clamp(0., 255.) as u8;
+            data.extend_from_slice(&[r, g, b, (a * 255.).round() as u8]);
+        }
+    }
+    make_rgba_image(w, h, data)
+}
+
+fn build_tombstone_image() -> Image {
+    let w = 128u32;
+    let h = 128u32;
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let ny = y as f32 / (h - 1) as f32;
+        for x in 0..w {
+            let nx = x as f32 / (w - 1) as f32;
+            let dx = nx - 0.5;
+            // Arched headstone body
+            let in_body = ny >= 0.40 && ny <= 0.86 && dx.abs() <= 0.30;
+            let arch_dist = ((dx / 0.30).powi(2) + ((ny - 0.40) / 0.27).powi(2)).sqrt();
+            let in_arch = ny < 0.40 && arch_dist <= 1.0;
+            let in_base = ny >= 0.84 && ny <= 0.94 && dx.abs() <= 0.38;
+            let inside = in_body || in_arch || in_base;
+            if !inside {
+                data.extend_from_slice(&[0, 0, 0, 0]);
+                continue;
+            }
+            let border = (in_body && !in_base && dx.abs() > 0.26)
+                || (in_arch && arch_dist > 0.87)
+                || (in_base && (dx.abs() > 0.34 || ny > 0.91 || ny < 0.86));
+            // Inner diamond rune
+            let rune = dx.abs() / 0.11 + (ny - 0.50).abs() / 0.14;
+            let is_rune = rune < 0.88;
+            let is_rune_rim = rune >= 0.88 && rune < 1.12;
+            let rgba = if border {
+                [28, 30, 44, 255]
+            } else if is_rune {
+                [172, 118, 255, 255]
+            } else if is_rune_rim {
+                [238, 224, 255, 255]
+            } else if in_base {
+                [66, 72, 92, 255]
+            } else {
+                let shade = 1.0 - (ny - 0.15).clamp(0., 0.8) * 0.26 - dx.abs() * 0.32;
+                [
+                    (116. * shade).clamp(32., 220.) as u8,
+                    (122. * shade).clamp(34., 220.) as u8,
+                    (148. * shade).clamp(42., 235.) as u8,
+                    255,
+                ]
+            };
+            data.extend_from_slice(&rgba);
+        }
+    }
+    make_rgba_image(w, h, data)
+}
+
+fn build_tile_diamond_image() -> Image {
+    let w = 128u32;
+    let h = 128u32;
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let ny = (y as f32 / (h - 1) as f32 - 0.5).abs() * 2.0;
+        for x in 0..w {
+            let nx = (x as f32 / (w - 1) as f32 - 0.5).abs() * 2.0;
+            let d = nx * 1.1 + ny * 1.1;
+            let outer_ring = d >= 0.72 && d <= 0.88;
+            let inner_ring = d >= 0.44 && d <= 0.56;
+            let core = d < 0.36;
+            let a: f32 = if outer_ring {
+                0.92
+            } else if inner_ring {
+                0.65
+            } else if core {
+                0.28
+            } else {
+                0.0
+            };
+            data.extend_from_slice(&[255, 255, 255, (a * 255.).round() as u8]);
+        }
+    }
+    make_rgba_image(w, h, data)
+}
+
+fn build_wind_chevrons_image() -> Image {
+    let w = 128u32;
+    let h = 128u32;
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let ny = y as f32 / (h - 1) as f32 - 0.5;
+        let ay = ny.abs();
+        for x in 0..w {
+            let nx = x as f32 / (w - 1) as f32;
+            let mut hit = 0.0f32;
+            if ay <= 0.28 {
+                for cx in [0.24f32, 0.48, 0.72] {
+                    let target_x = cx + (0.24 - ay) * 0.62;
+                    let dist = (nx - target_x).abs();
+                    if dist < 0.055 {
+                        hit = hit.max(1.0 - dist / 0.055);
+                    }
+                }
+            }
+            let a = (hit * 1.35).clamp(0., 0.96);
+            data.extend_from_slice(&[255, 255, 255, (a * 255.).round() as u8]);
+        }
+    }
+    make_rgba_image(w, h, data)
+}
+
+fn build_slam_target_image() -> Image {
+    let w = 128u32;
+    let h = 128u32;
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let ny = y as f32 / (h - 1) as f32;
+        let dy = (ny - 0.5).abs();
+        for x in 0..w {
+            let nx = x as f32 / (w - 1) as f32;
+            let dx = (nx - 0.5).abs();
+            let outer = dx > 0.41 || dy > 0.41;
+            let corner = outer && (dx > 0.26 && dy > 0.26);
+            let ring = ((dx * dx + dy * dy).sqrt() - 0.27).abs() < 0.032;
+            let cross = (dx < 0.025 && dy > 0.16 && dy < 0.36)
+                || (dy < 0.025 && dx > 0.16 && dx < 0.36);
+            let fill = if dx <= 0.41 && dy <= 0.41 { 0.22 } else { 0.0 };
+            let a: f32 = if corner || ring || cross { 0.94 } else { fill };
+            let r = if corner || ring || cross { 255 } else { 235 };
+            let g = if corner || ring || cross { 72 } else { 32 };
+            let b = if corner || ring || cross { 72 } else { 42 };
+            data.extend_from_slice(&[r, g, b, (a * 255.).round() as u8]);
+        }
+    }
+    make_rgba_image(w, h, data)
+}
+
+pub(super) fn load_garden_v2_art(assets: &AssetServer, images: &mut Assets<Image>) -> GardenV2Art {
     let p = |name: &str| assets.load(image_asset_path(&format!("garden/{name}")));
     GardenV2Art {
         cherry: p("plant-cherry-v2.png"),
@@ -32,6 +207,11 @@ pub(super) fn load_garden_v2_art(assets: &AssetServer) -> GardenV2Art {
         leaf: p("prop-leaf.png"),
         shovel: p("prop-shovel.png"),
         boom: p("prop-boom.png"),
+        fog_bank: images.add(build_fog_bank_image()),
+        tombstone: images.add(build_tombstone_image()),
+        tile_diamond: images.add(build_tile_diamond_image()),
+        wind_chevrons: images.add(build_wind_chevrons_image()),
+        slam_target: images.add(build_slam_target_image()),
     }
 }
 
@@ -845,6 +1025,322 @@ fn spawn_loadout_screen(p: &mut ChildSpawnerCommands, game: &GardenGame, art: &A
     txt_at(p, art, "建议携带 闪电芦苇 + 玉米投手 克制！", 1034., 650., 480., 28., 16.5, k, LIME, JustifyText::Left);
 }
 
+fn spawn_link_line(p: &mut ChildSpawnerCommands, p0: Vec2, p1: Vec2, purple: bool, k: f32) {
+    let len = p0.distance(p1);
+    let angle = (p1.y - p0.y).atan2(p1.x - p0.x);
+    let cx = (p0.x + p1.x) * 0.5;
+    let cy = (p0.y + p1.y) * 0.5;
+    let glow = if purple {
+        PURPLE.with_alpha(0.72)
+    } else {
+        ICE.with_alpha(0.72)
+    };
+    p.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px((cx - len * 0.5) * k),
+            top: Val::Px((cy - 5.) * k),
+            width: Val::Px(len * k),
+            height: Val::Px(10. * k),
+            ..default()
+        },
+        Transform::from_rotation(Quat::from_rotation_z(angle)),
+        BackgroundColor(glow),
+        BorderRadius::all(Val::Px(5. * k)),
+    ));
+    p.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px((cx - len * 0.5) * k),
+            top: Val::Px((cy - 1.8) * k),
+            width: Val::Px(len * k),
+            height: Val::Px(3.6 * k),
+            ..default()
+        },
+        Transform::from_rotation(Quat::from_rotation_z(angle)),
+        BackgroundColor(Color::srgb_u8(248, 255, 255)),
+    ));
+}
+
+fn spawn_special_tile_base(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    kind: GardenTileKind,
+    r: usize,
+    c: usize,
+    k: f32,
+) {
+    if kind == GardenTileKind::None {
+        return;
+    }
+    let tx = LAWN_X + c as f32 * CELL_W + 6.;
+    let ty = LAWN_Y + r as f32 * CELL_H + 6.;
+    let tw = CELL_W - 12.;
+    let th = CELL_H - 12.;
+    let (fill, border, icon, icon_col) = match kind {
+        GardenTileKind::PowerCyan => (
+            ICE.with_alpha(0.22),
+            ICE.with_alpha(0.92),
+            art.garden_v2.tile_diamond.clone(),
+            ICE.with_alpha(0.92),
+        ),
+        GardenTileKind::PowerPurple => (
+            PURPLE.with_alpha(0.26),
+            PURPLE.with_alpha(0.95),
+            art.garden_v2.tile_diamond.clone(),
+            PURPLE.with_alpha(0.95),
+        ),
+        GardenTileKind::SunFertile => (
+            GOLD.with_alpha(0.22),
+            GOLD.with_alpha(0.95),
+            art.garden_v2.tile_diamond.clone(),
+            GOLD.with_alpha(0.92),
+        ),
+        GardenTileKind::WindBoost => (
+            EMERALD.with_alpha(0.20),
+            ICE.with_alpha(0.92),
+            art.garden_v2.wind_chevrons.clone(),
+            Color::srgba(1., 1., 1., 0.90),
+        ),
+        GardenTileKind::FrostChill => (
+            Color::srgba_u8(62, 184, 255, 64),
+            ICE.with_alpha(0.95),
+            art.garden_v2.tile_diamond.clone(),
+            Color::srgba_u8(168, 238, 255, 225),
+        ),
+        GardenTileKind::None => return,
+    };
+    rounded_box(p, tx, ty, tw, th, k, fill, border, 3.2, 12.);
+    let isz = if kind == GardenTileKind::WindBoost { 74. } else { 78. };
+    p.spawn((
+        area(tx + (tw - isz) * 0.5, ty + (th - isz) * 0.5, isz, isz, k),
+        ImageNode::new(icon).with_color(icon_col),
+    ));
+}
+
+fn spawn_special_tile_badges(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    kind: GardenTileKind,
+    r: usize,
+    c: usize,
+    k: f32,
+) {
+    if kind == GardenTileKind::None {
+        return;
+    }
+    let tx = LAWN_X + c as f32 * CELL_W;
+    let ty = LAWN_Y + r as f32 * CELL_H;
+    let cx = tx + CELL_W * 0.5;
+    let (top_lbl, bot_lbl, col) = match kind {
+        GardenTileKind::PowerCyan => (Some("联动"), "同色全开大", Color::srgb_u8(14, 138, 178)),
+        GardenTileKind::PowerPurple => (Some("联动"), "紫砖双开大", Color::srgb_u8(118, 48, 188)),
+        GardenTileKind::SunFertile => (Some("增产"), "阳光 +25%", Color::srgb_u8(186, 122, 14)),
+        GardenTileKind::WindBoost => (None, "顺风 +25%", Color::srgb_u8(14, 148, 118)),
+        GardenTileKind::FrostChill => (Some("寒潮"), "减速强化", Color::srgb_u8(20, 118, 192)),
+        GardenTileKind::None => return,
+    };
+    if let Some(tl) = top_lbl {
+        p.spawn((
+            Node {
+                border: UiRect::all(Val::Px(1.5 * k)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..area(tx + 8., ty + 4., 46., 20., k)
+            },
+            BackgroundColor(Color::srgba_u8(18, 22, 34, 225)),
+            BorderColor(col),
+            BorderRadius::all(Val::Px(6. * k)),
+        ))
+        .with_children(|b| {
+            b.spawn((
+                Text::new(tl),
+                TextFont { font: art.font.clone(), font_size: (11.5 * k).max(6.5), ..default() },
+                TextColor(CREAM),
+            ));
+        });
+    }
+    let bw = if bot_lbl.chars().count() >= 5 { 96. } else { 82. };
+    p.spawn((
+        Node {
+            border: UiRect::all(Val::Px(1.4 * k)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..area(cx - bw * 0.5, ty + CELL_H - 22., bw, 20., k)
+        },
+        BackgroundColor(Color::srgba_u8(18, 22, 34, 230)),
+        BorderColor(col),
+        BorderRadius::all(Val::Px(6. * k)),
+    ))
+    .with_children(|b| {
+        b.spawn((
+            Text::new(bot_lbl),
+            TextFont { font: art.font.clone(), font_size: (11.5 * k).max(6.5), ..default() },
+            TextColor(CREAM),
+        ));
+    });
+}
+
+fn spawn_single_enemy(
+    p: &mut ChildSpawnerCommands,
+    art: &Art,
+    en: &GardenEnemy,
+    boss_banner: &str,
+    k: f32,
+) {
+    let pt = lawn_point(Vec2::new(en.x, en.row as f32 + 0.5));
+    let sz = if en.is_boss {
+        172.
+    } else if en.kind == GardenEnemyKind::Brute {
+        156.
+    } else if en.kind == GardenEnemyKind::Balloon {
+        116.
+    } else {
+        98.
+    };
+    let y_off = if en.kind == GardenEnemyKind::Balloon { -18. } else { 0. };
+    let tint = if en.slow > 0. {
+        Color::srgb(0.68, 0.90, 1.0)
+    } else {
+        Color::WHITE
+    };
+    if en.is_boss {
+        rounded_box(
+            p,
+            pt.x - 86.,
+            pt.y - 82.,
+            172.,
+            164.,
+            k,
+            CRIMSON.with_alpha(0.20),
+            CRIMSON.with_alpha(0.82),
+            3.,
+            86.,
+        );
+    } else if en.kind == GardenEnemyKind::LeafCarrier {
+        rounded_box(
+            p,
+            pt.x - 46.,
+            pt.y - 46.,
+            92.,
+            92.,
+            k,
+            EMERALD.with_alpha(0.24),
+            EMERALD,
+            2.,
+            46.,
+        );
+    }
+    spawn_enemy_sprite(p, art, en.kind, pt.x, pt.y + y_off, sz, k, tint);
+    if !en.is_boss {
+        let hp_col = if en.kind == GardenEnemyKind::LeafCarrier {
+            EMERALD
+        } else if en.kind == GardenEnemyKind::Shield {
+            ICE
+        } else if en.kind == GardenEnemyKind::Conehead {
+            ORANGE
+        } else {
+            CRIMSON
+        };
+        spawn_hp_bar(
+            p,
+            pt.x,
+            pt.y + y_off - sz * 0.54,
+            if en.kind == GardenEnemyKind::Brute { 108. } else { 62. },
+            en.hp / en.max_hp.max(1.),
+            hp_col,
+            k,
+        );
+    }
+    if en.stun > 0. {
+        p.spawn((
+            area(pt.x - 20., pt.y - 48., 40., 28., k),
+            ImageNode::new(art.garden_v2.butter.clone()),
+        ));
+    }
+    if en.kind == GardenEnemyKind::LeafCarrier {
+        spawn_badge(p, art, pt.x, pt.y + 42., 92., "掉能量豆!", Color::srgb_u8(18, 152, 92), Color::WHITE, k);
+    } else if en.kind == GardenEnemyKind::Balloon {
+        spawn_badge(p, art, pt.x, pt.y - 74., 86., "气球空降", Color::srgb_u8(214, 42, 62), Color::WHITE, k);
+    } else if en.is_boss {
+        let label = if boss_banner.is_empty() {
+            "66%/33% 触发震地与召怪"
+        } else {
+            boss_banner
+        };
+        spawn_badge(p, art, pt.x, pt.y + 82., 268., label, Color::srgba_u8(96, 18, 28, 238), CREAM, k);
+    } else if en.kind == GardenEnemyKind::Brute && en.slow > 0. {
+        spawn_badge(p, art, pt.x, pt.y + 68., 184., "巨型原木统领 · 减速", Color::srgb_u8(18, 128, 198), Color::WHITE, k);
+    } else if en.kind == GardenEnemyKind::Brute {
+        spawn_badge(p, art, pt.x, pt.y + 68., 196., "巨型原木统领 · 麻痹减速", Color::srgb_u8(18, 128, 198), Color::WHITE, k);
+    }
+}
+
+fn spawn_fogged_enemy(p: &mut ChildSpawnerCommands, art: &Art, en: &GardenEnemy, k: f32) {
+    let pt = lawn_point(Vec2::new(en.x, en.row as f32 + 0.5));
+    let sz = if en.kind == GardenEnemyKind::Brute { 142. } else { 94. };
+    spawn_enemy_sprite(p, art, en.kind, pt.x, pt.y, sz, k, Color::srgba(0.68, 0.72, 0.88, 0.24));
+    // Glowing crimson eyes peeking through the fog
+    for ex in [-9., 7.] {
+        rounded_box(p, pt.x + ex - 4.5, pt.y - 16., 9., 9., k, CRIMSON, Color::NONE, 0., 5.);
+    }
+    p.spawn((
+        Node {
+            border: UiRect::all(Val::Px(1.2 * k)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..area(pt.x - 42., pt.y + 30., 84., 20., k)
+        },
+        BackgroundColor(Color::srgba_u8(74, 24, 52, 226)),
+        BorderColor(Color::srgba_u8(255, 168, 198, 220)),
+        BorderRadius::all(Val::Px(6. * k)),
+    ))
+    .with_children(|b| {
+        b.spawn((
+            Text::new("迷雾潜伏 ?"),
+            TextFont { font: art.font.clone(), font_size: (11.5 * k).max(6.5), ..default() },
+            TextColor(CREAM),
+        ));
+    });
+}
+
+fn spawn_boss_top_bar(p: &mut ChildSpawnerCommands, game: &GardenGame, boss: &GardenEnemy, art: &Art, k: f32) {
+    let bw = 500.;
+    let bx = (SCENE_W - bw) * 0.5;
+    let by = 112.;
+    rounded_box(p, bx, by, bw, 56., k, Color::srgba_u8(28, 18, 28, 242), GOLD, 3., 14.);
+    let title = match game.chapter() {
+        GardenChapter::MoonlightNight => format!("月夜原木统领 · P{}阶段", game.boss_phase.max(1)),
+        GardenChapter::SunsetFog => format!("黄昏原木统领 · P{}阶段", game.boss_phase.max(1)),
+        GardenChapter::Sunlight => format!("原木统领 · P{}阶段", game.boss_phase.max(1)),
+    };
+    txt_at(p, art, title, bx + 16., by + 5., 290., 22., 16.5, k, GOLD, JustifyText::Left);
+    let (pill_txt, pill_bg) = if game.boss_slam_timer > 0. {
+        (format!("重击震地 {:.1}s!", game.boss_slam_timer), Color::srgb_u8(192, 34, 42))
+    } else if game.boss_charge_timer > 0. {
+        ("狂暴冲刺!".to_string(), Color::srgb_u8(186, 86, 18))
+    } else {
+        (format!("蓄力 {:.0}s", game.boss_skill_cd.max(0.)), Color::srgb_u8(62, 48, 86))
+    };
+    rounded_box(p, bx + bw - 144., by + 5., 130., 22., k, pill_bg, CREAM, 1.5, 10.);
+    txt_at(p, art, pill_txt, bx + bw - 144., by + 5., 130., 22., 12.5, k, CREAM, JustifyText::Center);
+
+    // HP track with 33% and 66% phase tick dividers
+    let tx = bx + 16.;
+    let ty = by + 32.;
+    let tw = bw - 32.;
+    let th = 15.;
+    rounded_box(p, tx, ty, tw, th, k, Color::srgb_u8(20, 12, 16), CREAM.with_alpha(0.75), 1.5, 7.);
+    let frac = (boss.hp / boss.max_hp.max(1.)).clamp(0., 1.);
+    rounded_box(p, tx + 2., ty + 2., ((tw - 4.) * frac).max(4.), th - 4., k, CRIMSON, Color::NONE, 0., 5.);
+    for mark in [0.33f32, 0.66f32] {
+        p.spawn((
+            area(tx + tw * mark - 1., ty - 1., 2.5, th + 2., k),
+            BackgroundColor(CREAM),
+        ));
+    }
+}
+
 pub(super) fn garden_ui(
     commands: &mut Commands,
     s: &Session,
@@ -912,6 +1408,13 @@ pub(super) fn garden_ui(
                     p.spawn((area(0., 0., SCENE_W, SCENE_H, k), BackgroundColor(Color::srgba_u8(14, 28, 76, 132))));
                 }
 
+                // Special tiles BASE (Power Tiles, Sun Fertile, Wind Boost, Frost Chill)
+                for r in 0..GARDEN_ROWS {
+                    for c in 0..GARDEN_COLS {
+                        spawn_special_tile_base(p, art, g.tile_at(r, c), r, c, k);
+                    }
+                }
+
                 // Lawnmowers
                 for r in 0..GARDEN_ROWS {
                     let cy = LAWN_Y + (r as f32 + 0.5) * CELL_H;
@@ -919,6 +1422,26 @@ pub(super) fn garden_ui(
                         spawn_prop_rect(p, art, Rect::new(588., 152., 1127., 592.), LAWN_X - 42., cy + 4., 66., k);
                     } else if let Some(gx) = g.guard_x[r] {
                         spawn_prop_rect(p, art, Rect::new(588., 152., 1127., 592.), LAWN_X + gx * CELL_W, cy + 4., 66., k);
+                    }
+                }
+
+                // Power-tile link energy arcs (rendered behind plants)
+                for la in &g.link_arcs {
+                    spawn_link_line(p, lawn_point(la.from), lawn_point(la.to), la.purple, k);
+                }
+
+                // Fusion Highlight Rings under plants matching selected card
+                let show_fusion_hints = g.screen == GardenScreen::Battle
+                    && !g.shovel
+                    && !g.plant_food_armed
+                    && !g.paused
+                    && !g.over;
+                if show_fusion_hints {
+                    for pl in &g.plants {
+                        if fusion_recipe(pl, g.selected).is_some() {
+                            let (cx, cy) = cell_rect(pl.row, pl.col);
+                            rounded_box(p, cx - 50., cy - 50., 100., 100., k, GOLD.with_alpha(0.14), GOLD, 3.5, 50.);
+                        }
                     }
                 }
 
@@ -947,9 +1470,49 @@ pub(super) fn garden_ui(
                             GardenFusion::StormReed | GardenFusion::FrostTwin => Color::srgb_u8(24, 134, 198),
                             _ => Color::srgb_u8(42, 152, 48),
                         };
-                        spawn_badge(p, art, cx, cy + 40., 110., badge, bc, Color::WHITE, k);
+                        let by = if pl.row == 4 { cy + 20. } else { cy + 40. };
+                        spawn_badge(p, art, cx, by, 110., badge, bc, Color::WHITE, k);
                     } else if pl.kind == GardenPlantKind::Mine && pl.armed {
                         spawn_badge(p, art, cx, cy + 38., 82., "已就绪!", Color::srgb_u8(202, 48, 42), Color::WHITE, k);
+                    } else if show_fusion_hints && fusion_recipe(pl, g.selected).is_some() {
+                        let has_top_badge = matches!(
+                            g.tile_at(pl.row, pl.col),
+                            GardenTileKind::PowerCyan
+                                | GardenTileKind::PowerPurple
+                                | GardenTileKind::SunFertile
+                                | GardenTileKind::FrostChill
+                        );
+                        let fx = if has_top_badge {
+                            LAWN_X + (pl.col as f32 + 1.) * CELL_W - 80.
+                        } else {
+                            cx - 42.
+                        };
+                        let fy = LAWN_Y + pl.row as f32 * CELL_H + 4.;
+                        p.spawn((
+                            Node {
+                                border: UiRect::all(Val::Px(1.5 * k)),
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                ..area(fx, fy, 74., 20., k)
+                            },
+                            BackgroundColor(Color::srgba_u8(168, 114, 12, 235)),
+                            BorderColor(CREAM),
+                            BorderRadius::all(Val::Px(6. * k)),
+                        ))
+                        .with_children(|b| {
+                            b.spawn((
+                                Text::new("可融合★2"),
+                                TextFont { font: art.font.clone(), font_size: (11. * k).max(6.5), ..default() },
+                                TextColor(CREAM),
+                            ));
+                        });
+                    }
+                }
+
+                // Special tile micro-badges drawn AFTER plants so labels stay readable
+                for r in 0..GARDEN_ROWS {
+                    for c in 0..GARDEN_COLS {
+                        spawn_special_tile_badges(p, art, g.tile_at(r, c), r, c, k);
                     }
                 }
 
@@ -980,6 +1543,9 @@ pub(super) fn garden_ui(
                 // Shots (peas / frost / butter)
                 for shot in &g.shots {
                     let pt = lawn_point(Vec2::new(shot.x, shot.row as f32 + 0.5));
+                    if shot.boosted {
+                        rounded_box(p, pt.x - 18., pt.y - 24., 36., 36., k, ICE.with_alpha(0.28), Color::NONE, 0., 18.);
+                    }
                     match shot.kind {
                         GardenShotKind::Frost => spawn_prop_rect(p, art, Rect::new(1713., 229., 2087., 565.), pt.x, pt.y - 6., 30., k),
                         GardenShotKind::Butter => {
@@ -992,57 +1558,78 @@ pub(super) fn garden_ui(
                     }
                 }
 
-                // Zombies + HP bars + Butter/Energy-Leaf badges
-                for en in &g.enemies {
-                    let pt = lawn_point(Vec2::new(en.x, en.row as f32 + 0.5));
-                    let sz = if en.kind == GardenEnemyKind::Brute {
-                        156.
-                    } else if en.kind == GardenEnemyKind::Balloon {
-                        116.
-                    } else {
-                        98.
-                    };
-                    let y_off = if en.kind == GardenEnemyKind::Balloon { -18. } else { 0. };
-                    let tint = if en.slow > 0. { Color::srgb(0.68, 0.90, 1.0) } else { Color::WHITE };
-                    if en.kind == GardenEnemyKind::LeafCarrier {
-                        rounded_box(p, pt.x - 46., pt.y - 46., 92., 92., k, EMERALD.with_alpha(0.24), EMERALD, 2., 46.);
+                // Moonlit Night Tombstones
+                for tomb in &g.tombstones {
+                    let (cx, cy) = cell_rect(tomb.row, tomb.col);
+                    let warning = tomb.ambush_in <= 4.0;
+                    if warning {
+                        rounded_box(p, cx - 50., cy - 50., 100., 100., k, PURPLE.with_alpha(0.32), PURPLE, 2.5, 50.);
                     }
-                    spawn_enemy_sprite(p, art, en.kind, pt.x, pt.y + y_off, sz, k, tint);
-                    let hp_col = if en.kind == GardenEnemyKind::LeafCarrier {
-                        EMERALD
-                    } else if en.kind == GardenEnemyKind::Shield {
-                        ICE
-                    } else if en.kind == GardenEnemyKind::Conehead {
-                        ORANGE
+                    let tint = if tomb.flash > 0. {
+                        Color::srgb(1.0, 0.85, 0.85)
                     } else {
-                        CRIMSON
+                        Color::WHITE
                     };
-                    spawn_hp_bar(p, pt.x, pt.y + y_off - sz * 0.54, if en.kind == GardenEnemyKind::Brute { 108. } else { 62. }, en.hp / en.max_hp.max(1.), hp_col, k);
-                    if en.stun > 0. {
-                        p.spawn((area(pt.x - 20., pt.y - 48., 40., 28., k), ImageNode::new(art.garden_v2.butter.clone())));
-                    }
-                    if en.kind == GardenEnemyKind::LeafCarrier {
-                        spawn_badge(p, art, pt.x, pt.y + 42., 92., "掉能量豆!", Color::srgb_u8(18, 152, 92), Color::WHITE, k);
-                    } else if en.kind == GardenEnemyKind::Balloon {
-                        spawn_badge(p, art, pt.x, pt.y - 74., 86., "气球空降", Color::srgb_u8(214, 42, 62), Color::WHITE, k);
-                    } else if en.kind == GardenEnemyKind::Brute && en.slow > 0. {
-                        spawn_badge(p, art, pt.x, pt.y + 68., 184., "巨型原木统领 · 减速", Color::srgb_u8(18, 128, 198), Color::WHITE, k);
-                    } else if en.kind == GardenEnemyKind::Brute {
-                        spawn_badge(p, art, pt.x, pt.y + 68., 196., "巨型原木统领 · 麻痹减速", Color::srgb_u8(18, 128, 198), Color::WHITE, k);
+                    p.spawn((
+                        area(cx - 44., cy - 44., 88., 88., k),
+                        ImageNode::new(art.garden_v2.tombstone.clone()).with_color(tint),
+                    ));
+                    spawn_hp_bar(p, cx, cy - 48., 64., tomb.hp / tomb.max_hp.max(1.), PURPLE, k);
+                    let by = if tomb.row == 4 { cy + 18. } else { cy + 42. };
+                    if warning {
+                        spawn_badge(p, art, cx, by, 76., format!("伏击 {:.0}s", tomb.ambush_in.max(1.).ceil()), Color::srgb_u8(116, 48, 178), CREAM, k);
+                    } else {
+                        spawn_badge(p, art, cx, by, 98., "石碑 +50阳光", Color::srgba_u8(40, 34, 58, 232), CREAM, k);
                     }
                 }
 
-                // Smooth drifting right-side twilight fog for Chapter 2 (no hard stripes!)
+                // Enemies + smooth Chapter 2 true fog
                 if ch == GardenChapter::SunsetFog && g.screen == GardenScreen::Battle {
-                    let bands = 24usize;
-                    let start_x = LAWN_X + 5.6 * CELL_W;
-                    let fog_w = SCENE_W - start_x;
-                    for i in 0..bands {
-                        let u = i as f32 / bands as f32;
-                        let a = (u * u * 128.).clamp(4., 128.) as u8;
-                        let bx = start_x + u * fog_w;
-                        let bw = fog_w / bands as f32 + 2.0;
-                        p.spawn((area(bx, LAWN_Y, bw, LAWN_H, k), BackgroundColor(Color::srgba_u8(224, 178, 206, a))));
+                    // 1) Visible left-side enemies (x < 5.0)
+                    for en in &g.enemies {
+                        if en.x < 5.0 {
+                            spawn_single_enemy(p, art, en, &g.boss_banner, k);
+                        }
+                    }
+                    // 2) Smooth gradient fog bank (ZERO vertical stripes!)
+                    let fog_x = LAWN_X + 4.55 * CELL_W;
+                    p.spawn((
+                        area(fog_x, LAWN_Y, SCENE_W - fog_x, LAWN_H, k),
+                        ImageNode::new(art.garden_v2.fog_bank.clone()),
+                    ));
+                    // 3) Fogged enemies peeking with crimson eyes
+                    for en in &g.enemies {
+                        if en.x >= 5.0 && g.is_in_fog(en.row, en.x) {
+                            spawn_fogged_enemy(p, art, en, k);
+                        }
+                    }
+                    // 4) Circular Fog Clear rings + revealed enemies ON TOP
+                    for fc in &g.fog_clears {
+                        let c_pt = lawn_point(fc.center);
+                        let r_px = fc.radius * CELL_W;
+                        rounded_box(
+                            p,
+                            c_pt.x - r_px,
+                            c_pt.y - r_px,
+                            r_px * 2.,
+                            r_px * 2.,
+                            k,
+                            Color::srgba_u8(116, 178, 108, 72),
+                            ICE.with_alpha(0.92),
+                            3.,
+                            r_px,
+                        );
+                        let badge_y = (c_pt.y - r_px + 2.).max(LAWN_Y + 18.);
+                        spawn_badge(p, art, c_pt.x, badge_y, 126., format!("清雾视野 {:.1}s", fc.remaining), Color::srgba_u8(14, 62, 92, 238), CREAM, k);
+                    }
+                    for en in &g.enemies {
+                        if en.x >= 5.0 && !g.is_in_fog(en.row, en.x) {
+                            spawn_single_enemy(p, art, en, &g.boss_banner, k);
+                        }
+                    }
+                } else {
+                    for en in &g.enemies {
+                        spawn_single_enemy(p, art, en, &g.boss_banner, k);
                     }
                 }
 
@@ -1050,6 +1637,18 @@ pub(super) fn garden_ui(
                 for arc in &g.arcs {
                     for w in arc.points.windows(2) {
                         spawn_arc_line(p, lawn_point(w[0]), lawn_point(w[1]), arc.frost, k);
+                    }
+                }
+
+                // Boss Heavy Slam target overlays + countdown badges ON TOP of plants
+                if g.boss_slam_timer > 0. {
+                    for &(tr, tc) in &g.boss_slam_targets {
+                        let (cx, cy) = cell_rect(tr, tc);
+                        p.spawn((
+                            area(cx - CELL_W * 0.46, cy - CELL_H * 0.46, CELL_W * 0.92, CELL_H * 0.92, k),
+                            ImageNode::new(art.garden_v2.slam_target.clone()),
+                        ));
+                        spawn_badge(p, art, cx, cy - 42., 92., format!("震地 {:.1}s!", g.boss_slam_timer), Color::srgb_u8(198, 28, 38), CREAM, k);
                     }
                 }
 
@@ -1081,12 +1680,13 @@ pub(super) fn garden_ui(
                 // Floating popups
                 for pop in &g.popups {
                     let pt = lawn_point(pop.pos);
+                    let w = (pop.text.chars().count() as f32 * 16. + 28.).max(122.);
                     spawn_badge(
                         p,
                         art,
                         pt.x,
                         pt.y,
-                        126.,
+                        w,
                         pop.text.clone(),
                         if pop.gold { Color::srgb_u8(202, 134, 18) } else { Color::srgb_u8(18, 138, 92) },
                         Color::WHITE,
@@ -1094,10 +1694,25 @@ pub(super) fn garden_ui(
                     );
                 }
 
-                // Top Boss/Chapter Alert Banner
-                if g.screen == GardenScreen::Battle && (ch == GardenChapter::SunsetFog && g.stage == 12) {
-                    rounded_box(p, 504., 116., 560., 46., k, Color::srgba_u8(112, 22, 28, 242), GOLD, 3., 14.);
-                    txt_at(p, art, "第二章终战 · 黄昏迷雾来袭！ BOSS 68%", 504., 116., 560., 46., 21., k, GOLD, JustifyText::Center);
+                // Real Top Boss HP Bar or Chapter 2 Fog Alert Banner
+                if g.screen == GardenScreen::Battle {
+                    if let Some(boss) = g.active_boss() {
+                        spawn_boss_top_bar(p, g, boss, art, k);
+                    } else if ch == GardenChapter::SunsetFog {
+                        rounded_box(p, 504., 116., 560., 40., k, Color::srgba_u8(62, 24, 46, 238), Color::srgba_u8(242, 186, 138, 220), 2.5, 14.);
+                        txt_at(p, art, "第二章 · 真浓雾遮挡右半场 · 闪电 / 辣椒 / 樱桃可清雾", 504., 116., 560., 40., 16.5, k, CREAM, JustifyText::Center);
+                    }
+                }
+
+                // Bottom-center Dynamic Event / Boss Interrupt Hint Pill
+                if g.screen == GardenScreen::Battle {
+                    if g.active_boss().is_some() {
+                        rounded_box(p, 534., 676., 500., 34., k, Color::srgba_u8(18, 42, 74, 240), ICE, 2., 11.);
+                        txt_at(p, art, "提示：震地前用「玉米黄油 / 冰霜能量豆」可打断 Boss 招式！", 534., 676., 500., 34., 13.8, k, CREAM, JustifyText::Center);
+                    } else if g.sunstorm_timer > 0. {
+                        rounded_box(p, 550., 676., 468., 34., k, Color::srgba_u8(62, 38, 14, 240), GOLD, 2., 11.);
+                        txt_at(p, art, format!("阳光暴雨来袭 · 全场额外掉落 +75 阳光 (剩余 {:.0}s)", g.sunstorm_timer.ceil()), 550., 676., 468., 34., 13.8, k, GOLD, JustifyText::Center);
+                    }
                 }
 
                 // Top 8-Slot Carved-Wood Seed Bar (shown on Battle & Loadout)

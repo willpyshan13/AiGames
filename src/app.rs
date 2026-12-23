@@ -192,6 +192,7 @@ enum GameMode {
     SpaceCourier,
     RabbitHome,
     Gatefront,
+    GatefrontWeb,
 }
 
 impl GameMode {
@@ -239,7 +240,8 @@ impl GameMode {
             Self::GardenDefense => "花园守卫",
             Self::SpaceCourier => "星球快递员",
             Self::RabbitHome => "小兔回家",
-            Self::Gatefront => "枪火军团 · GATEFRONT",
+            Self::Gatefront => "枪火军团 · 原生版",
+            Self::GatefrontWeb => "枪火军团 · WebGL版",
         }
     }
 
@@ -287,7 +289,8 @@ impl GameMode {
             Self::GardenDefense => "10种植物×9种僵尸×18关三大章节：同格融合★2、能量豆大招与倍速守卫",
             Self::SpaceCourier => "规划航线、送完六件包裹、破解终点谜题",
             Self::RabbitHome => "真 3D 追尾森林长赛道，自动向前奔跑，跳跃与翻滚冲刺回蘑菇树屋",
-            Self::Gatefront => "全离线 3D 跨海桥跑酷射击：竖立光门、红门翻转、首领弱点与宝箱三选一",
+            Self::Gatefront => "纯 Rust/Bevy 3D 跨海桥跑酷射击：竖立光门、红门翻转、首领弱点与宝箱三选一",
+            Self::GatefrontWeb => "离线 WebGL2 网页版：拉丝装甲、双态光门、三大首领与 18 张突破卡",
         }
     }
 
@@ -377,8 +380,8 @@ impl GameMode {
             Self::RabbitHome => {
                 "小兔在真 3D 森林木桥与草坡上自动向前奔跑。左下方向键或左右滑动控制走位，避开滚落的橡果与河水；右下角「跳跃」支持二段跳，「翻滚」可前空翻加速并撞碎木箱，一路收集胡萝卜回到山顶发光蘑菇树屋！"
             }
-            Self::Gatefront => {
-                "左右滑动屏幕或按 A/D 控制蓝隼机甲小队，自动开火射击并翻转红门为增益绿门。贴近红圈边缘可触发极限闪避火力过载，蓄满右下角释放火力支援轰炸巨蟹号 Boss 双肩炮与胸口蓝核！"
+            Self::Gatefront | Self::GatefrontWeb => {
+                "左右滑动屏幕或按 A/D 控制蓝隼机甲小队，自动开火射击并翻转红门为增益绿门。贴近红圈边缘可触发极限闪避火力过载，蓄满右下角释放火力支援轰炸首领双肩炮与胸口蓝核！"
             }
         }
     }
@@ -4621,19 +4624,21 @@ fn island_base_intact(work: &Work) -> bool {
 
 fn launch_game(s: &mut Session, mode: GameMode) {
     #[cfg(not(test))]
-    if mode == GameMode::Gatefront
+    if mode == GameMode::GatefrontWeb
         && std::env::var_os("MAGNET_OFFSCREEN_CAPTURE").is_none()
         && std::env::var_os("MAGNET_QA_NO_WEBVIEW").is_none()
     {
         match crate::web_game::open_gatefront() {
             Ok(()) => {
                 s.library_open = true;
-                s.message = "已启动「枪火军团 · GATEFRONT」全离线版。".into();
+                s.message = "已启动「枪火军团 · WebGL版」全离线网页版。".into();
                 return;
             }
             Err(error) => {
                 eprintln!("Gatefront offline WebView failed: {error}");
-                s.message = format!("离线 WebGL 启动失败，已回退内置版本：{error}");
+                s.message = format!("离线 WebGL 启动失败，已回退原生版本：{error}");
+                select_game(s, GameMode::Gatefront);
+                return;
             }
         }
     }
@@ -4742,7 +4747,8 @@ fn select_game(s: &mut Session, mode: GameMode) {
             | GameMode::TwentyFour
             | GameMode::Tangram
             | GameMode::RabbitHome
-            | GameMode::Gatefront => Work::default(),
+            | GameMode::Gatefront
+            | GameMode::GatefrontWeb => Work::default(),
             GameMode::Breakout => Work::default(),
             GameMode::ElementLab => Work::default(),
             GameMode::LightPath => Work::default(),
@@ -5631,6 +5637,7 @@ fn game_sounds(
             s.gatefront.screen == gatefront_game::GatefrontScreen::Victory,
             false,
         ),
+        GameMode::GatefrontWeb => (0, 0, false, 0, false, false),
         GameMode::FruitNinja => (
             u64::from(s.fruit.score),
             s.fruit.lives,
@@ -5917,6 +5924,7 @@ pub fn run() {
             (
                 gatefront_ui::animate_gatefront_hud_stats,
                 gatefront_ui::animate_gatefront_hud_projections,
+                gatefront_ui::gatefront_sfx_system,
             )
                 .after(rebuild_ui)
                 .before(capture_preview),
@@ -6507,7 +6515,7 @@ fn setup(
                 settings.sampler = bevy::image::ImageSampler::linear();
             },
         ),
-        garden_v2: load_garden_v2_art(&assets),
+        garden_v2: load_garden_v2_art(&assets, &mut images),
         builder_backdrop: assets.load_with_settings(
             image_asset_path("builders/island-sky-v4.png"),
             |settings: &mut bevy::image::ImageLoaderSettings| {
@@ -6825,12 +6833,12 @@ fn layout_camera(
     s: Res<Session>,
     art: Res<Art>,
     mc_assets: Option<Res<magcube_ui::MagCubeAssets>>,
-    mut last_physical_size: Local<Option<UVec2>>,
-    mut resize_cooldown: Local<u8>,
+    mut cam_cache: Local<(Option<UVec2>, u8, Option<bool>)>,
 ) {
     let Ok(window) = windows.single() else {
         return;
     };
+    let (ref mut last_physical_size, ref mut resize_cooldown, ref mut gf_fog_mood) = *cam_cache;
     let physical_size = UVec2::new(
         window.resolution.physical_width(),
         window.resolution.physical_height(),
@@ -6956,15 +6964,20 @@ fn layout_camera(
         for mut sun_vis in &mut main_sun {
             *sun_vis = Visibility::Hidden;
         }
-        ambient.color = Color::srgb(0.86, 0.94, 1.0);
-        ambient.brightness = 960.0;
+        if s.mode == GameMode::RabbitHome {
+            ambient.color = Color::srgb(0.86, 0.94, 1.0);
+            ambient.brightness = 960.0;
+        }
     } else {
         for mut sun_vis in &mut main_sun {
             *sun_vis = Visibility::Visible;
         }
         ambient.color = Color::WHITE;
         ambient.brightness = 550.0;
-        commands.entity(cam_entity).remove::<DistanceFog>();
+        if s.mode != GameMode::Gatefront {
+            *gf_fog_mood = None;
+            commands.entity(cam_entity).remove::<DistanceFog>();
+        }
     }
     camera.is_active = *resize_cooldown == 0;
     *resize_cooldown = resize_cooldown.saturating_sub(1);
@@ -7101,6 +7114,7 @@ fn layout_camera(
             &mut ambient,
             &mut commands,
             cam_entity,
+            gf_fog_mood,
         );
         return;
     }
@@ -7634,6 +7648,7 @@ fn rebuild_world(
                     | GameMode::Tangram
                     | GameMode::RabbitHome
                     | GameMode::Gatefront
+                    | GameMode::GatefrontWeb
                     | GameMode::FreeBuild
                     | GameMode::CrystalGarden
             ) {
@@ -7654,7 +7669,7 @@ fn rebuild_world(
         spawn_rabbit_home_3d_scene(&mut commands, &s.rabbit_home, &art.rabbit_3d, &mut meshes, &mut materials);
         return;
     }
-    if s.mode == GameMode::Gatefront {
+    if s.mode == GameMode::Gatefront || s.mode == GameMode::GatefrontWeb {
         return;
     }
     if s.mode == GameMode::Tetris {
@@ -13000,6 +13015,7 @@ fn rebuild_ui(
     layout: Res<Layout>,
     library_order: Res<LibraryOrder>,
     ui_scale: Res<UiScale>,
+    gf_assets: Option<Res<gatefront_ui::GatefrontAssets>>,
 ) {
     if !s.ui_dirty && !layout.is_changed() {
         return;
@@ -13279,6 +13295,7 @@ fn rebuild_ui(
             &mut commands,
             &s,
             &art,
+            gf_assets.as_deref(),
             layout.width / ui_scale.0,
             layout.height / ui_scale.0,
         );
@@ -24762,6 +24779,14 @@ fn library_icon(parent: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                     block(icon, 20., 30., 32., 9., 4., cyan);
                     block(icon, 12., 48., 48., 12., 4., Color::srgb(0.82, 0.16, 0.20));
                 }
+                GameMode::GatefrontWeb => {
+                    let gold = Color::srgb(0.98, 0.75, 0.14);
+                    let cyan = Color::srgb(0.22, 0.86, 1.0);
+                    block(icon, 14., 16., 44., 38., 12., Color::srgb(0.08, 0.22, 0.44));
+                    block(icon, 20., 22., 32., 18., 4., cyan);
+                    block(icon, 26., 27., 20., 8., 2., Color::srgb(0.06, 0.14, 0.28));
+                    block(icon, 18., 46., 36., 8., 4., gold);
+                }
                 GameMode::PixelAssault => {
                     block(icon, 15., 25., 29., 15., 3., white);
                     block(icon, 42., 28., 20., 7., 2., white);
@@ -25124,6 +25149,7 @@ fn sync_game_orientation(
             | GameMode::RabbitHome
             | GameMode::BubbleBomber
             | GameMode::Gatefront
+            | GameMode::GatefrontWeb
     ) && !s.library_open;
     // Lock orientation by default: only the few portrait-native games use portrait;
     // everything else (including the game library) stays locked to landscape.

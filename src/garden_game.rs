@@ -331,12 +331,48 @@ pub(super) struct GardenPlant {
     action_in: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GardenTileKind {
+    None,
+    PowerCyan,
+    PowerPurple,
+    SunFertile,
+    WindBoost,
+    FrostChill,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct GardenLinkArc {
+    pub(super) from: Vec2,
+    pub(super) to: Vec2,
+    pub(super) purple: bool,
+    pub(super) age: f32,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct GardenFogClear {
+    pub(super) center: Vec2,
+    pub(super) radius: f32,
+    pub(super) remaining: f32,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct GardenTombstone {
+    pub(super) row: usize,
+    pub(super) col: usize,
+    pub(super) hp: f32,
+    pub(super) max_hp: f32,
+    pub(super) ambush_in: f32,
+    pub(super) flash: f32,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct GardenEnemy {
     pub(super) id: u32,
     pub(super) row: usize,
     pub(super) x: f32,
     pub(super) kind: GardenEnemyKind,
+    pub(super) is_boss: bool,
     pub(super) hp: f32,
     pub(super) max_hp: f32,
     pub(super) shield_hp: f32,
@@ -362,6 +398,8 @@ pub(super) struct GardenShot {
     pub(super) row: usize,
     pub(super) x: f32,
     pub(super) frost: bool,
+    pub(super) boosted: bool,
+    pub(super) frost_chill: bool,
     pub(super) kind: GardenShotKind,
     pub(super) dmg: f32,
 }
@@ -455,6 +493,20 @@ pub(super) struct GardenGame {
     pub(super) effects: Vec<GardenEffect>,
     pub(super) arcs: Vec<GardenArc>,
     pub(super) popups: Vec<GardenPopup>,
+    pub(super) tiles: [[GardenTileKind; GARDEN_COLS]; GARDEN_ROWS],
+    pub(super) link_arcs: Vec<GardenLinkArc>,
+    pub(super) fog_clears: Vec<GardenFogClear>,
+    pub(super) tombstones: Vec<GardenTombstone>,
+    pub(super) sunstorm_timer: f32,
+    next_sunstorm_at: f32,
+    sunstorm_orbs_left: u8,
+    sunstorm_orb_in: f32,
+    pub(super) boss_phase: u8,
+    pub(super) boss_skill_cd: f32,
+    pub(super) boss_slam_timer: f32,
+    pub(super) boss_slam_targets: Vec<(usize, usize)>,
+    pub(super) boss_charge_timer: f32,
+    pub(super) boss_banner: String,
     pub(super) elapsed: f32,
     pub(super) cooldowns: [f32; 10],
     pub(super) wave: u8,
@@ -551,7 +603,7 @@ impl GardenGame {
         let mut spawn_plan = Vec::new();
         let rows = [2, 1, 3, 0, 4, 2, 4, 0, 3, 1];
         let active_rows: &[usize] = if stage == 1 {
-            &[1, 3]
+            &[1, 2, 3]
         } else {
             &[0, 1, 2, 3, 4]
         };
@@ -592,9 +644,9 @@ impl GardenGame {
                     GardenEnemyKind::Sprout
                 };
                 let wave_spacing = if stage == 1 {
-                    15.
+                    9.5
                 } else if stage <= 3 {
-                    12.
+                    10.5
                 } else if stage >= 12 {
                     8.5
                 } else if stage >= 7 {
@@ -603,14 +655,15 @@ impl GardenGame {
                     10.5
                 };
                 let enemy_spacing = if stage == 1 {
-                    2.7
+                    1.9
                 } else if stage <= 3 {
-                    1.8
+                    1.6
                 } else {
                     1.35
                 };
+                let first_at = if stage == 1 { 4.5 } else { 7.0 };
                 spawn_plan.push(GardenSpawn {
-                    at: 7. + f32::from(wave) * wave_spacing + i as f32 * enemy_spacing,
+                    at: first_at + f32::from(wave) * wave_spacing + i as f32 * enemy_spacing,
                     wave: wave + 1,
                     row: if stage == 1 {
                         active_rows[(usize::from(wave) + i) % active_rows.len()]
@@ -623,6 +676,47 @@ impl GardenGame {
             }
         }
         spawn_plan.sort_by(|a, b| a.at.total_cmp(&b.at));
+        let mut tiles = [[GardenTileKind::None; GARDEN_COLS]; GARDEN_ROWS];
+        let mut tombstones = Vec::new();
+        match GardenChapter::from_stage(stage) {
+            GardenChapter::Sunlight => {
+                if stage == 1 {
+                    tiles[1][0] = GardenTileKind::SunFertile;
+                    tiles[3][0] = GardenTileKind::SunFertile;
+                } else {
+                    tiles[0][0] = GardenTileKind::SunFertile;
+                    tiles[4][0] = GardenTileKind::SunFertile;
+                }
+                tiles[1][1] = GardenTileKind::PowerCyan;
+                tiles[2][2] = GardenTileKind::PowerCyan;
+                tiles[3][1] = GardenTileKind::PowerCyan;
+            }
+            GardenChapter::SunsetFog => {
+                tiles[1][3] = GardenTileKind::WindBoost;
+                tiles[3][3] = GardenTileKind::WindBoost;
+                tiles[1][1] = GardenTileKind::PowerCyan;
+                tiles[3][1] = GardenTileKind::PowerCyan;
+                if stage >= 10 {
+                    tiles[2][2] = GardenTileKind::PowerCyan;
+                }
+            }
+            GardenChapter::MoonlightNight => {
+                tiles[1][1] = GardenTileKind::PowerPurple;
+                tiles[3][1] = GardenTileKind::PowerPurple;
+                tiles[1][2] = GardenTileKind::FrostChill;
+                tiles[3][2] = GardenTileKind::FrostChill;
+                for (i, (r, c)) in [(0usize, 6usize), (2, 5), (4, 5)].into_iter().enumerate() {
+                    tombstones.push(GardenTombstone {
+                        row: r,
+                        col: c,
+                        hp: 260.,
+                        max_hp: 260.,
+                        ambush_in: 18. + i as f32 * 6.,
+                        flash: 0.,
+                    });
+                }
+            }
+        }
         Self {
             screen: GardenScreen::Battle,
             stage,
@@ -650,6 +744,20 @@ impl GardenGame {
             effects: Vec::new(),
             arcs: Vec::new(),
             popups: Vec::new(),
+            tiles,
+            link_arcs: Vec::new(),
+            fog_clears: Vec::new(),
+            tombstones,
+            sunstorm_timer: 0.,
+            next_sunstorm_at: 22.,
+            sunstorm_orbs_left: 0,
+            sunstorm_orb_in: 0.,
+            boss_phase: 0,
+            boss_skill_cd: 8.5,
+            boss_slam_timer: 0.,
+            boss_slam_targets: Vec::new(),
+            boss_charge_timer: 0.,
+            boss_banner: String::new(),
             elapsed: 0.,
             cooldowns: [0.; 10],
             wave: 0,
@@ -662,9 +770,9 @@ impl GardenGame {
             guards: [true; GARDEN_ROWS],
             guard_x: [None; GARDEN_ROWS],
             hint: if stage == 1 {
-                "双路教学：先种向日葵和射手；敌人只走第 2、4 路，之后开放五路防守".into()
+                "三路快开局：先在增产格种向日葵，能量地砖同色全开大！".into()
             } else {
-                "点击种子卡种植或同格叠种融合 ★2；点击能量豆释放全屏大招".into()
+                "点击种子卡种植或同格叠种融合 ★2；能量地砖同色联动全开大".into()
             },
             demo_frozen: false,
             stage_start_score: score,
@@ -679,7 +787,201 @@ impl GardenGame {
     }
 
     pub(super) fn lane_active(&self, row: usize) -> bool {
-        row < GARDEN_ROWS && (self.stage > 1 || self.endless || row == 1 || row == 3)
+        row < GARDEN_ROWS && (self.stage > 1 || self.endless || row == 1 || row == 2 || row == 3)
+    }
+
+    pub(super) fn tile_at(&self, row: usize, col: usize) -> GardenTileKind {
+        if row < GARDEN_ROWS && col < GARDEN_COLS {
+            self.tiles[row][col]
+        } else {
+            GardenTileKind::None
+        }
+    }
+
+    pub(super) fn is_in_fog(&self, row: usize, x: f32) -> bool {
+        if self.chapter() != GardenChapter::SunsetFog || x < 5.0 {
+            return false;
+        }
+        let p = Vec2::new(x, row as f32 + 0.5);
+        !self
+            .fog_clears
+            .iter()
+            .any(|fc| fc.remaining > 0. && fc.center.distance(p) <= fc.radius)
+    }
+
+    pub(super) fn add_fog_clear(&mut self, center: Vec2, radius: f32, duration: f32) {
+        if self.chapter() != GardenChapter::SunsetFog {
+            return;
+        }
+        if let Some(existing) = self
+            .fog_clears
+            .iter_mut()
+            .find(|fc| fc.center.distance(center) < 1.1)
+        {
+            existing.radius = existing.radius.max(radius);
+            existing.remaining = existing.remaining.max(duration);
+        } else {
+            self.fog_clears.push(GardenFogClear {
+                center,
+                radius,
+                remaining: duration,
+            });
+        }
+    }
+
+    pub(super) fn active_boss(&self) -> Option<&GardenEnemy> {
+        self.enemies.iter().find(|e| e.is_boss && e.hp > 0.)
+    }
+
+    fn trigger_plant_ult(&mut self, idx: usize) {
+        let row = self.plants[idx].row;
+        let col = self.plants[idx].col;
+        let kind = self.plants[idx].kind;
+        let pos = Vec2::new(col as f32 + 0.5, row as f32 + 0.5);
+        match kind {
+            GardenPlantKind::Sunflower => {
+                for ox in [-0.45f32, 0., 0.45] {
+                    self.make_sun_val(
+                        Vec2::new((pos.x + ox).clamp(0.4, 8.6), pos.y - 0.3),
+                        pos.y + 0.25,
+                        50,
+                    );
+                }
+                self.popup(pos, "阳光雨 +150!", true);
+            }
+            GardenPlantKind::Pea | GardenPlantKind::Threepeater => {
+                self.plants[idx].ult_timer = 2.6;
+                self.popup(pos, "加特林连射!", false);
+            }
+            GardenPlantKind::Frost => {
+                self.plants[idx].ult_timer = 1.8;
+                let mut interrupted = false;
+                for en in &mut self.enemies {
+                    if en.row == row || en.is_boss {
+                        en.slow = 4.5;
+                        en.hp -= 140.;
+                        en.flash = 0.25;
+                        if en.is_boss && self.boss_slam_timer > 0. {
+                            en.stun = 1.5;
+                            interrupted = true;
+                        }
+                    }
+                }
+                if interrupted {
+                    self.boss_slam_timer = 0.;
+                    self.boss_slam_targets.clear();
+                    self.boss_skill_cd = 6.5;
+                    self.popup(pos, "大招已打断!", true);
+                } else {
+                    self.popup(pos, "极寒冰暴!", false);
+                }
+                self.add_fog_clear(Vec2::new(pos.x + 3.5, pos.y), 2.8, 9.0);
+                self.effect(
+                    Vec2::new(GARDEN_COLS as f32 * 0.5, row as f32 + 0.5),
+                    GardenEffectKind::Frost,
+                );
+            }
+            GardenPlantKind::Nut => {
+                self.plants[idx].max_hp = self.plants[idx].max_hp.max(1200.);
+                self.plants[idx].hp = self.plants[idx].max_hp;
+                for en in &mut self.enemies {
+                    if en.row == row && en.x < col as f32 + 3.0 {
+                        en.x += 1.4;
+                        en.stun = 1.5;
+                    }
+                }
+                self.popup(pos, "熔岩铁壁!", true);
+            }
+            GardenPlantKind::Mine => {
+                let mut planted = 0;
+                for (r, c) in [
+                    (row, (col + 2).min(8)),
+                    ((row + 1) % GARDEN_ROWS, (col + 3).min(8)),
+                ] {
+                    if !self.plants.iter().any(|p| p.row == r && p.col == c)
+                        && !self.tombstones.iter().any(|t| t.row == r && t.col == c)
+                    {
+                        self.plants.push(GardenPlant {
+                            row: r,
+                            col: c,
+                            kind: GardenPlantKind::Mine,
+                            fusion: GardenFusion::None,
+                            hp: GardenPlantKind::Mine.health(),
+                            max_hp: GardenPlantKind::Mine.health(),
+                            age: 0.,
+                            recoil: 0.,
+                            flash: 0.,
+                            armed: true,
+                            arm_timer: 0.,
+                            ult_timer: 0.,
+                            action_in: 0.,
+                        });
+                        planted += 1;
+                    }
+                }
+                self.popup(pos, format!("增投地雷 +{planted}!"), true);
+            }
+            GardenPlantKind::Reed => {
+                let targets: Vec<usize> = self
+                    .enemies
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, e)| e.hp > 0.)
+                    .take(6)
+                    .map(|(i, _)| i)
+                    .collect();
+                let mut pts = vec![pos];
+                let mut clear_pt = None;
+                for ti in targets {
+                    let e = &mut self.enemies[ti];
+                    e.hp -= 160.;
+                    e.flash = 0.25;
+                    let ep = Vec2::new(e.x, e.row as f32 + 0.5);
+                    if clear_pt.is_none() && e.x >= 4.8 {
+                        clear_pt = Some(ep);
+                    }
+                    pts.push(ep);
+                }
+                if let Some(cp) = clear_pt {
+                    self.add_fog_clear(cp, 2.8, 9.0);
+                } else {
+                    self.add_fog_clear(Vec2::new(6.8, pos.y), 2.8, 9.0);
+                }
+                if pts.len() > 1 {
+                    self.arcs.push(GardenArc {
+                        points: pts,
+                        frost: true,
+                        age: 0.,
+                    });
+                }
+                self.popup(pos, "雷暴云轰击!", false);
+            }
+            GardenPlantKind::Corn => {
+                let mut interrupted = false;
+                for en in &mut self.enemies {
+                    if en.hp > 0. && en.kind != GardenEnemyKind::Balloon {
+                        en.stun = 3.2;
+                        en.hp -= 95.;
+                        en.flash = 0.2;
+                        if en.is_boss && self.boss_slam_timer > 0. {
+                            interrupted = true;
+                        }
+                    }
+                }
+                if interrupted {
+                    self.boss_slam_timer = 0.;
+                    self.boss_slam_targets.clear();
+                    self.boss_skill_cd = 6.5;
+                    self.popup(pos, "大招已打断!", true);
+                } else {
+                    self.popup(pos, "全屏黄油雨!", true);
+                }
+                self.add_fog_clear(Vec2::new(6.8, pos.y), 2.8, 9.0);
+                self.effect(pos, GardenEffectKind::ButterRain);
+            }
+            _ => {}
+        }
+        self.effect(pos, GardenEffectKind::Fuse);
     }
 
     pub(super) fn reset(&mut self) {
@@ -779,101 +1081,42 @@ impl GardenGame {
         };
         self.energy_leaves -= 1;
         self.plant_food_armed = false;
-        let kind = self.plants[idx].kind;
-        let pos = Vec2::new(col as f32 + 0.5, row as f32 + 0.5);
-        match kind {
-            GardenPlantKind::Sunflower => {
-                for ox in [-0.45f32, 0., 0.45] {
-                    self.make_sun_val(Vec2::new((pos.x + ox).clamp(0.4, 8.6), pos.y - 0.3), pos.y + 0.25, 50);
+
+        let tile = self.tile_at(row, col);
+        let linked_indices: Vec<usize> = if matches!(tile, GardenTileKind::PowerCyan | GardenTileKind::PowerPurple) {
+            let mut v = vec![idx];
+            for (i, p) in self.plants.iter().enumerate() {
+                if i != idx && p.hp > 0. && self.tile_at(p.row, p.col) == tile {
+                    v.push(i);
                 }
-                self.popup(pos, "阳光雨 +150!", true);
             }
-            GardenPlantKind::Pea | GardenPlantKind::Threepeater => {
-                self.plants[idx].ult_timer = 2.6;
-                self.popup(pos, "加特林连射!", false);
+            v
+        } else {
+            vec![idx]
+        };
+
+        let purple = tile == GardenTileKind::PowerPurple;
+        let origin = Vec2::new(col as f32 + 0.5, row as f32 + 0.5);
+        for &li in &linked_indices {
+            if li != idx {
+                let to = Vec2::new(self.plants[li].col as f32 + 0.5, self.plants[li].row as f32 + 0.5);
+                self.link_arcs.push(GardenLinkArc {
+                    from: origin,
+                    to,
+                    purple,
+                    age: 0.,
+                });
             }
-            GardenPlantKind::Frost => {
-                self.plants[idx].ult_timer = 1.8;
-                for en in &mut self.enemies {
-                    if en.row == row {
-                        en.slow = 4.5;
-                        en.hp -= 140.;
-                        en.flash = 0.25;
-                    }
-                }
-                self.effect(Vec2::new(GARDEN_COLS as f32 * 0.5, row as f32 + 0.5), GardenEffectKind::Frost);
-                self.popup(pos, "极寒冰暴!", false);
-            }
-            GardenPlantKind::Nut => {
-                self.plants[idx].max_hp = self.plants[idx].max_hp.max(1200.);
-                self.plants[idx].hp = self.plants[idx].max_hp;
-                for en in &mut self.enemies {
-                    if en.row == row && en.x < col as f32 + 3.0 {
-                        en.x += 1.4;
-                        en.stun = 1.5;
-                    }
-                }
-                self.popup(pos, "熔岩铁壁!", true);
-            }
-            GardenPlantKind::Mine => {
-                let mut planted = 0;
-                for (r, c) in [(row, (col + 2).min(8)), ((row + 1) % GARDEN_ROWS, (col + 3).min(8))] {
-                    if !self.plants.iter().any(|p| p.row == r && p.col == c) {
-                        self.plants.push(GardenPlant {
-                            row: r,
-                            col: c,
-                            kind: GardenPlantKind::Mine,
-                            fusion: GardenFusion::None,
-                            hp: GardenPlantKind::Mine.health(),
-                            max_hp: GardenPlantKind::Mine.health(),
-                            age: 0.,
-                            recoil: 0.,
-                            flash: 0.,
-                            armed: true,
-                            arm_timer: 0.,
-                            ult_timer: 0.,
-                            action_in: 0.,
-                        });
-                        planted += 1;
-                    }
-                }
-                self.popup(pos, format!("增投地雷 +{planted}!"), true);
-            }
-            GardenPlantKind::Reed => {
-                let targets: Vec<usize> = self
-                    .enemies
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, e)| e.hp > 0.)
-                    .take(6)
-                    .map(|(i, _)| i)
-                    .collect();
-                let mut pts = vec![pos];
-                for ti in targets {
-                    let e = &mut self.enemies[ti];
-                    e.hp -= 160.;
-                    e.flash = 0.25;
-                    pts.push(Vec2::new(e.x, e.row as f32 + 0.5));
-                }
-                if pts.len() > 1 {
-                    self.arcs.push(GardenArc { points: pts, frost: true, age: 0. });
-                }
-                self.popup(pos, "雷暴云轰击!", false);
-            }
-            GardenPlantKind::Corn => {
-                for en in &mut self.enemies {
-                    if en.hp > 0. && en.kind != GardenEnemyKind::Balloon {
-                        en.stun = 3.2;
-                        en.hp -= 95.;
-                        en.flash = 0.2;
-                    }
-                }
-                self.effect(pos, GardenEffectKind::ButterRain);
-                self.popup(pos, "全屏黄油雨!", true);
-            }
-            _ => {}
         }
-        self.effect(pos, GardenEffectKind::Fuse);
+        if linked_indices.len() >= 2 {
+            let n = linked_indices.len();
+            self.popup(Vec2::new(origin.x + 0.6, origin.y - 0.55), format!("{n}连动大招触发!"), true);
+        }
+        for li in linked_indices {
+            if li < self.plants.len() && self.plants[li].hp > 0. {
+                self.trigger_plant_ult(li);
+            }
+        }
         self.remove_defeated();
         true
     }
@@ -921,8 +1164,8 @@ impl GardenGame {
         self.spawn_enemy(0, 7.8, GardenEnemyKind::Sprout);
         self.spawn_enemy(2, 7.0, GardenEnemyKind::Runner);
         self.spawn_enemy(4, 7.5, GardenEnemyKind::Bucket);
-        self.shots.push(GardenShot { row: 2, x: 4.7, frost: false, kind: GardenShotKind::Pea, dmg: 36. });
-        self.shots.push(GardenShot { row: 4, x: 5.8, frost: true, kind: GardenShotKind::Frost, dmg: 23. });
+        self.shots.push(GardenShot { row: 2, x: 4.7, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Pea, dmg: 36. });
+        self.shots.push(GardenShot { row: 4, x: 5.8, frost: true, boosted: false, frost_chill: false, kind: GardenShotKind::Frost, dmg: 23. });
         self.make_sun(Vec2::new(4.4, 2.5), 2.5);
     }
 
@@ -972,7 +1215,7 @@ impl GardenGame {
             self.screen = GardenScreen::Battle;
             self.wave = 1;
             self.hint = if self.stage == 1 {
-                "怪物从右边进入第 2、4 路；射手同路输出，点或划过阳光自动收集".into()
+                "敌人已进第 2、3、4 路！能量地砖同色联动可齐开大招".into()
             } else {
                 "五路防御开始！可同格叠种融合 ★2，击杀闪光僵尸掉能量豆".into()
             };
@@ -1006,6 +1249,10 @@ impl GardenGame {
         }
         if !self.lane_active(row) {
             self.hint = "这两路教学关暂未开放这一行，下一关会开放五路防守".into();
+            return false;
+        }
+        if self.tombstones.iter().any(|t| t.row == row && t.col == col && t.hp > 0.) {
+            self.hint = "石碑挡住了这格，先用射手或樱桃辣椒击碎它！".into();
             return false;
         }
         let kind = self.selected;
@@ -1064,11 +1311,18 @@ impl GardenGame {
                     enemy.hp = 0.;
                 }
             }
+            for tomb in &mut self.tombstones {
+                if tomb.row == row {
+                    tomb.hp = 0.;
+                }
+            }
+            self.add_fog_clear(Vec2::new(6.5, row as f32 + 0.5), 3.2, 9.0);
             self.effect(
                 Vec2::new(GARDEN_COLS as f32 * 0.5, row as f32 + 0.5),
                 GardenEffectKind::Chili,
             );
             self.remove_defeated();
+            self.remove_shattered_tombstones();
             self.hint = "呼！这一整条草地都安全啦".into();
         } else if kind == GardenPlantKind::Cherry {
             for enemy in &mut self.enemies {
@@ -1079,9 +1333,18 @@ impl GardenGame {
                     enemy.flash = 0.25;
                 }
             }
+            for tomb in &mut self.tombstones {
+                let dr = (tomb.row as i32 - row as i32).abs();
+                let dc = (tomb.col as i32 - col as i32).abs();
+                if dr <= 1 && dc <= 1 {
+                    tomb.hp = 0.;
+                }
+            }
+            self.add_fog_clear(pos, 2.6, 8.5);
             self.effect(pos, GardenEffectKind::Boom);
             self.popup(pos, "BOOM! -300", true);
             self.remove_defeated();
+            self.remove_shattered_tombstones();
             self.hint = "樱桃炸弹 3×3 范围爆破！".into();
         } else {
             self.plants.push(GardenPlant {
@@ -1190,6 +1453,17 @@ impl GardenGame {
             arc.age += dt;
         }
         self.arcs.retain(|a| a.age < 0.35);
+        for la in &mut self.link_arcs {
+            la.age += dt;
+        }
+        self.link_arcs.retain(|la| la.age < 1.1);
+        for fc in &mut self.fog_clears {
+            fc.remaining -= dt;
+        }
+        self.fog_clears.retain(|fc| fc.remaining > 0.);
+        for tomb in &mut self.tombstones {
+            tomb.flash = (tomb.flash - dt).max(0.);
+        }
         for pop in &mut self.popups {
             pop.age += dt;
             pop.pos.y -= dt * 0.45;
@@ -1207,11 +1481,42 @@ impl GardenGame {
         {
             let spawn = self.spawn_plan[self.spawn_cursor];
             self.wave = self.wave.max(spawn.wave);
-            self.spawn_enemy(spawn.row, 9.7, spawn.kind);
+            let is_boss = spawn.kind == GardenEnemyKind::Brute
+                && ((self.stage == 6 || self.stage == 12 || self.stage == 18)
+                    && spawn.wave == self.total_waves
+                    && self.active_boss().is_none()
+                    || (self.endless && spawn.wave % 6 == 0 && self.active_boss().is_none()));
+            if is_boss {
+                self.spawn_boss(spawn.row, 9.5);
+            } else {
+                self.spawn_enemy(spawn.row, 9.7, spawn.kind);
+            }
             self.spawn_cursor += 1;
         }
         self.progress =
             (self.elapsed / self.spawn_plan.last().map_or(1., |s| s.at) * 0.94).min(0.94);
+        // Chapter 1 Sunstorm dynamic event: extra +75 sunlight!
+        if self.chapter() == GardenChapter::Sunlight {
+            if self.sunstorm_timer > 0. {
+                self.sunstorm_timer = (self.sunstorm_timer - dt).max(0.);
+                if self.sunstorm_orbs_left > 0 {
+                    self.sunstorm_orb_in -= dt;
+                    if self.sunstorm_orb_in <= 0. {
+                        self.sunstorm_orb_in += 1.7;
+                        self.sunstorm_orbs_left -= 1;
+                        let x = 1.2 + self.random() * 6.8;
+                        let y = 0.8 + self.random() * 3.4;
+                        self.make_sun_val(Vec2::new(x, 0.1), y, 25);
+                    }
+                }
+            } else if self.elapsed >= self.next_sunstorm_at {
+                self.sunstorm_timer = 6.5;
+                self.next_sunstorm_at += 34.;
+                self.sunstorm_orbs_left = 3;
+                self.sunstorm_orb_in = 0.3;
+                self.hint = "阳光暴雨来袭 · 全场额外掉落 +75 阳光！".into();
+            }
+        }
         // Moonlit Night yields sky sun at half frequency (encouraging Sunflowers).
         let sun_interval = if self.chapter() == GardenChapter::MoonlightNight {
             9.0
@@ -1225,11 +1530,14 @@ impl GardenGame {
             let y = 0.65 + self.random() * 3.8;
             self.make_sun(Vec2::new(x, 0.1), y);
         }
+        self.tombstone_actions(dt);
+        self.boss_actions(dt);
         self.plant_actions(dt);
         self.enemy_actions(dt);
         self.shot_actions(dt);
         self.guard_actions(dt);
         self.remove_defeated();
+        self.remove_shattered_tombstones();
         self.plants.retain(|plant| plant.hp > 0.);
         if self.over {
             return;
@@ -1270,15 +1578,36 @@ impl GardenGame {
         let mut mine_pops: Vec<(usize, usize)> = Vec::new();
         let mut new_arcs: Vec<GardenArc> = Vec::new();
         let mut arc_hits: Vec<(usize, f32, bool)> = Vec::new();
+        let mut fog_clear_pts: Vec<Vec2> = Vec::new();
+        let chapter = self.chapter();
+        let tiles = self.tiles;
+        let fog_clears = self.fog_clears.clone();
+
+        let visible_in_fog = |row: usize, x: f32| -> bool {
+            if chapter != GardenChapter::SunsetFog || x < 5.4 {
+                return true;
+            }
+            let p = Vec2::new(x, row as f32 + 0.5);
+            fog_clears
+                .iter()
+                .any(|fc| fc.remaining > 0. && fc.center.distance(p) <= fc.radius)
+        };
 
         for plant in &mut self.plants {
+            let tile = tiles[plant.row][plant.col];
+            let on_fertile = tile == GardenTileKind::SunFertile;
+            let on_wind = tile == GardenTileKind::WindBoost;
+            let on_frost = tile == GardenTileKind::FrostChill;
+            let rate_mult = if on_fertile { 0.85 } else { 1.0 };
             plant.action_in -= dt;
             match plant.kind {
                 GardenPlantKind::Sunflower if plant.action_in <= 0. => {
                     plant.action_in += 9.;
                     plant.recoil = 0.6;
                     let val = if plant.fusion == GardenFusion::TwinSunflower {
-                        50
+                        if on_fertile { 65 } else { 50 }
+                    } else if on_fertile {
+                        32
                     } else {
                         25
                     };
@@ -1286,12 +1615,17 @@ impl GardenGame {
                 }
                 GardenPlantKind::Pea | GardenPlantKind::Frost => {
                     let ahead = self.enemies.iter().any(|enemy| {
-                        enemy.row == plant.row && enemy.hp > 0. && enemy.x > plant.col as f32 + 0.3
+                        enemy.row == plant.row
+                            && enemy.hp > 0.
+                            && enemy.x > plant.col as f32 + 0.3
+                            && visible_in_fog(enemy.row, enemy.x)
+                    }) || self.tombstones.iter().any(|t| {
+                        t.row == plant.row && t.hp > 0. && t.col > plant.col
                     });
                     if (ahead || plant.ult_timer > 0.) && plant.action_in <= 0. {
                         let frost = plant.kind == GardenPlantKind::Frost;
                         let is_twin = matches!(plant.fusion, GardenFusion::DoublePea | GardenFusion::FrostTwin);
-                        plant.action_in = if plant.ult_timer > 0. {
+                        plant.action_in = (if plant.ult_timer > 0. {
                             0.14
                         } else if frost {
                             1.35
@@ -1299,16 +1633,19 @@ impl GardenGame {
                             0.95
                         } else {
                             1.05
-                        };
+                        }) * rate_mult;
                         plant.recoil = 1.;
                         let count = if is_twin { 2 } else { 1 };
+                        let base_dmg = if frost { 23. } else { 36. };
                         for i in 0..count {
                             self.shots.push(GardenShot {
                                 row: plant.row,
                                 x: plant.col as f32 + 0.85 + i as f32 * 0.22,
                                 frost,
+                                boosted: on_wind,
+                                frost_chill: on_frost,
                                 kind: if frost { GardenShotKind::Frost } else { GardenShotKind::Pea },
-                                dmg: if frost { 23. } else { 36. },
+                                dmg: base_dmg * if on_wind { 1.25 } else { 1.0 },
                             });
                         }
                     } else if !ahead && plant.ult_timer <= 0. {
@@ -1320,9 +1657,10 @@ impl GardenGame {
                         enemy.hp > 0.
                             && (enemy.row as i32 - plant.row as i32).abs() <= 1
                             && enemy.x > plant.col as f32 + 0.3
+                            && visible_in_fog(enemy.row, enemy.x)
                     });
                     if (ahead || plant.ult_timer > 0.) && plant.action_in <= 0. {
-                        plant.action_in = if plant.ult_timer > 0. { 0.22 } else { 1.35 };
+                        plant.action_in = (if plant.ult_timer > 0. { 0.22 } else { 1.35 }) * rate_mult;
                         plant.recoil = 1.;
                         let rows_range = if plant.ult_timer > 0. { 0..GARDEN_ROWS } else { plant.row.saturating_sub(1)..(plant.row + 2).min(GARDEN_ROWS) };
                         for nr in rows_range {
@@ -1330,8 +1668,10 @@ impl GardenGame {
                                 row: nr,
                                 x: plant.col as f32 + 0.85,
                                 frost: false,
+                                boosted: on_wind,
+                                frost_chill: on_frost,
                                 kind: GardenShotKind::Pea,
-                                dmg: 28.,
+                                dmg: 28. * if on_wind { 1.25 } else { 1.0 },
                             });
                         }
                     }
@@ -1346,21 +1686,25 @@ impl GardenGame {
                         .filter(|(_, e)| {
                             e.hp > 0.
                                 && e.x >= plant.col as f32
-                                && (e.x - ppos.x).abs() <= 5.2
+                                && (e.x - ppos.x).abs() <= 5.6
                                 && (e.row as f32 - plant.row as f32).abs() <= 2.2
                         })
                         .take(max_targets)
                         .map(|(i, _)| i)
                         .collect();
                     if !hits.is_empty() {
-                        plant.action_in = 1.25;
+                        plant.action_in = 1.25 * rate_mult;
                         plant.recoil = 0.8;
                         let is_storm = plant.fusion == GardenFusion::StormReed;
                         let mut pts = vec![ppos];
                         for ti in hits {
                             let e = &self.enemies[ti];
-                            pts.push(Vec2::new(e.x, e.row as f32 + 0.5));
-                            arc_hits.push((ti, if is_storm { 38. } else { 28. }, is_storm));
+                            let ep = Vec2::new(e.x, e.row as f32 + 0.5);
+                            if e.x >= 5.0 {
+                                fog_clear_pts.push(ep);
+                            }
+                            pts.push(ep);
+                            arc_hits.push((ti, if is_storm { 38. } else { 28. } * if on_wind { 1.25 } else { 1.0 }, is_storm || on_frost));
                         }
                         new_arcs.push(GardenArc { points: pts, frost: is_storm, age: 0. });
                     } else {
@@ -1371,16 +1715,19 @@ impl GardenGame {
                     let ahead = self.enemies.iter().any(|e| e.row == plant.row && e.hp > 0. && e.x > plant.col as f32 + 0.3);
                     if ahead && plant.action_in <= 0. {
                         let is_cannon = plant.fusion == GardenFusion::ButterCannon;
-                        plant.action_in = if is_cannon { 1.05 } else { 1.45 };
+                        plant.action_in = (if is_cannon { 1.05 } else { 1.45 }) * rate_mult;
                         plant.recoil = 1.;
                         let roll = ((plant.age * 73.17).sin() * 43758.5453).fract().abs();
                         let is_butter = roll < if is_cannon { 0.55 } else { 0.30 };
+                        let base_dmg = if is_butter { 48. } else { 32. };
                         self.shots.push(GardenShot {
                             row: plant.row,
                             x: plant.col as f32 + 0.85,
                             frost: false,
+                            boosted: on_wind,
+                            frost_chill: on_frost,
                             kind: if is_butter { GardenShotKind::Butter } else { GardenShotKind::Kernel },
-                            dmg: if is_butter { 48. } else { 32. },
+                            dmg: base_dmg * if on_wind { 1.25 } else { 1.0 },
                         });
                     }
                 }
@@ -1399,13 +1746,17 @@ impl GardenGame {
                 _ => {}
             }
         }
+        for cp in fog_clear_pts {
+            self.add_fog_clear(cp, 1.9, 7.5);
+        }
         for (ti, dmg, frost) in arc_hits {
             if let Some(en) = self.enemies.get_mut(ti) {
                 // Chain lightning bypasses screen-door shields & zaps balloons!
-                en.hp -= dmg;
+                let mult = if frost && en.slow > 0. { 1.15 } else { 1.0 };
+                en.hp -= dmg * mult;
                 en.flash = 0.2;
                 if frost {
-                    en.slow = 2.8;
+                    en.slow = en.slow.max(5.0);
                 }
             }
         }
@@ -1429,8 +1780,144 @@ impl GardenGame {
         ((seed * 73.17).sin() * 43758.5453).fract().abs()
     }
 
+    fn tombstone_actions(&mut self, dt: f32) {
+        let mut ambushes = Vec::new();
+        for tomb in &mut self.tombstones {
+            if tomb.hp <= 0. {
+                continue;
+            }
+            tomb.ambush_in -= dt;
+            if tomb.ambush_in <= 0. {
+                tomb.ambush_in = 22.;
+                ambushes.push((tomb.row, tomb.col as f32 + 0.6));
+            }
+        }
+        for (i, (r, x)) in ambushes.into_iter().enumerate() {
+            let kind = if i % 2 == 0 {
+                GardenEnemyKind::Sprout
+            } else {
+                GardenEnemyKind::Conehead
+            };
+            self.spawn_enemy(r, x.min(8.9), kind);
+            self.popup(Vec2::new(x, r as f32 + 0.35), "石碑伏击!", true);
+            self.effect(Vec2::new(x, r as f32 + 0.5), GardenEffectKind::Death);
+        }
+    }
+
+    fn remove_shattered_tombstones(&mut self) {
+        let mut shattered = Vec::new();
+        self.tombstones.retain(|t| {
+            if t.hp > 0. {
+                true
+            } else {
+                shattered.push(Vec2::new(t.col as f32 + 0.5, t.row as f32 + 0.5));
+                false
+            }
+        });
+        for pos in shattered {
+            self.sunlight += 50;
+            self.popup(pos, "击碎 +50阳光", true);
+            self.effect(pos, GardenEffectKind::Collect);
+            if self.energy_leaves < 3 && self.random() < 0.25 {
+                self.energy_leaves += 1;
+                self.popup(Vec2::new(pos.x, pos.y - 0.35), "能量豆 +1!", false);
+            }
+        }
+    }
+
+    fn boss_actions(&mut self, dt: f32) {
+        let Some(bi) = self.enemies.iter().position(|e| e.is_boss && e.hp > 0.) else {
+            self.boss_phase = 0;
+            self.boss_slam_timer = 0.;
+            self.boss_slam_targets.clear();
+            self.boss_charge_timer = 0.;
+            self.boss_banner.clear();
+            return;
+        };
+        let frac = (self.enemies[bi].hp / self.enemies[bi].max_hp.max(1.)).clamp(0., 1.);
+        let boss_stunned = self.enemies[bi].stun > 0.;
+        let boss_row = self.enemies[bi].row;
+        let boss_x = self.enemies[bi].x;
+        let prev_phase = self.boss_phase;
+        let new_phase = if frac > 0.66 {
+            1
+        } else if frac > 0.33 {
+            2
+        } else {
+            3
+        };
+        if new_phase != prev_phase {
+            self.boss_phase = new_phase;
+            if new_phase == 2 {
+                self.boss_banner = "P2 狂暴 · 66%/33% 触发震地与召怪".into();
+                self.spawn_enemy((boss_row + 4) % GARDEN_ROWS, (boss_x + 0.6).min(9.0), GardenEnemyKind::Sprout);
+                self.spawn_enemy((boss_row + 1) % GARDEN_ROWS, (boss_x + 0.8).min(9.0), GardenEnemyKind::Conehead);
+                if self.chapter() == GardenChapter::MoonlightNight
+                    && !self.tombstones.iter().any(|t| t.row == boss_row && t.col == 6)
+                {
+                    self.tombstones.push(GardenTombstone {
+                        row: boss_row,
+                        col: 6,
+                        hp: 260.,
+                        max_hp: 260.,
+                        ambush_in: 18.,
+                        flash: 0.,
+                    });
+                }
+            } else if new_phase == 3 {
+                self.boss_charge_timer = 3.0;
+                self.boss_skill_cd = self.boss_skill_cd.min(1.5);
+                self.boss_banner = "P3 终极狂暴 · 加速冲刺!".into();
+            }
+        }
+        if self.boss_charge_timer > 0. {
+            self.boss_charge_timer = (self.boss_charge_timer - dt).max(0.);
+        }
+        if self.boss_slam_timer > 0. {
+            if boss_stunned {
+                self.boss_slam_timer = 0.;
+                self.boss_slam_targets.clear();
+                self.boss_skill_cd = if self.boss_phase >= 3 { 6.5 } else { 8.5 };
+                self.popup(Vec2::new(boss_x, boss_row as f32 + 0.25), "大招已打断!", true);
+                return;
+            }
+            self.boss_slam_timer = (self.boss_slam_timer - dt).max(0.);
+            if self.boss_slam_timer <= 0. {
+                let targets = std::mem::take(&mut self.boss_slam_targets);
+                for (tr, tc) in targets {
+                    if let Some(pl) = self.plants.iter_mut().find(|p| p.row == tr && p.col == tc && p.hp > 0.) {
+                        pl.hp -= 380.;
+                        pl.flash = 0.3;
+                    }
+                    self.effect(Vec2::new(tc as f32 + 0.5, tr as f32 + 0.5), GardenEffectKind::Boom);
+                }
+                self.popup(Vec2::new(boss_x - 0.6, boss_row as f32 + 0.3), "重击震地!", true);
+                self.boss_skill_cd = if self.boss_phase >= 3 { 6.5 } else { 8.5 };
+            }
+        } else {
+            self.boss_skill_cd -= dt;
+            if self.boss_skill_cd <= 0. && !boss_stunned {
+                let mut candidates: Vec<(usize, usize)> = self
+                    .plants
+                    .iter()
+                    .filter(|p| p.hp > 0.)
+                    .map(|p| (p.row, p.col))
+                    .collect();
+                candidates.sort_by_key(|&(r, c)| std::cmp::Reverse(c * 10 + (5 - (r as i32 - boss_row as i32).abs() as usize)));
+                candidates.truncate(2);
+                if !candidates.is_empty() {
+                    self.boss_slam_targets = candidates;
+                    self.boss_slam_timer = 2.0;
+                } else {
+                    self.boss_skill_cd = 4.0;
+                }
+            }
+        }
+    }
+
     fn enemy_actions(&mut self, dt: f32) {
         let mut bite_effects = Vec::new();
+        let charge_active = self.boss_charge_timer > 0.;
         for enemy in &mut self.enemies {
             if enemy.hp <= 0. {
                 continue;
@@ -1440,7 +1927,8 @@ impl GardenGame {
                 enemy.biting = false;
                 continue;
             }
-            let speed = enemy.kind.speed() * if enemy.slow > 0. { 0.42 } else { 1. };
+            let base_speed = enemy.kind.speed() * if enemy.is_boss && charge_active { 1.45 } else { 1.0 };
+            let speed = base_speed * if enemy.slow > 0. { 0.38 } else { 1. };
             enemy.slow = (enemy.slow - dt).max(0.);
             // Balloon zombie floats right over ground plants & mines!
             if enemy.kind == GardenEnemyKind::Balloon {
@@ -1504,9 +1992,37 @@ impl GardenGame {
     fn shot_actions(&mut self, dt: f32) {
         let mut impacts = Vec::new();
         let mut butter_pops = Vec::new();
+        let mut interrupt_pops = Vec::new();
+        let tiles = self.tiles;
+        let tombstones = &mut self.tombstones;
+        let mut interrupted_boss = false;
         self.shots.retain_mut(|shot| {
             let old_x = shot.x;
-            shot.x += 5.8 * dt;
+            let col_now = shot.x.clamp(0., (GARDEN_COLS - 1) as f32) as usize;
+            if !shot.boosted && tiles[shot.row][col_now] == GardenTileKind::WindBoost {
+                shot.boosted = true;
+                shot.dmg *= 1.25;
+            }
+            let speed = if shot.boosted { 7.25 } else { 5.8 };
+            shot.x += speed * dt;
+            let lobbed = matches!(shot.kind, GardenShotKind::Kernel | GardenShotKind::Butter);
+            // Tombstones block straight-line shots (lobbed shots bypass them!)
+            if !lobbed {
+                if let Some(ti) = tombstones.iter().position(|t| {
+                    t.row == shot.row
+                        && t.hp > 0.
+                        && (t.col as f32 + 0.5) >= old_x - 0.1
+                        && (t.col as f32 + 0.25) <= shot.x
+                }) {
+                    tombstones[ti].hp -= shot.dmg;
+                    tombstones[ti].flash = 0.18;
+                    impacts.push((
+                        Vec2::new(tombstones[ti].col as f32 + 0.5, shot.row as f32 + 0.5),
+                        GardenEffectKind::Hit,
+                    ));
+                    return false;
+                }
+            }
             let target = self
                 .enemies
                 .iter()
@@ -1521,27 +2037,36 @@ impl GardenGame {
                 .map(|(index, _)| index);
             if let Some(index) = target {
                 let enemy = &mut self.enemies[index];
-                let lobbed = matches!(shot.kind, GardenShotKind::Kernel | GardenShotKind::Butter);
+                let slow_bonus = if (shot.frost || shot.frost_chill) && enemy.slow > 0. {
+                    1.15
+                } else {
+                    1.0
+                };
                 if !lobbed && enemy.shield_hp > 0. {
                     let absorbed = enemy.shield_hp.min(shot.dmg);
                     enemy.shield_hp -= absorbed;
                     let overflow = shot.dmg - absorbed;
-                    enemy.hp -= overflow;
+                    enemy.hp -= overflow * slow_bonus;
                 } else {
                     let mult = if enemy.kind == GardenEnemyKind::Balloon && lobbed {
                         0.4
                     } else {
                         1.0
                     };
-                    enemy.hp -= shot.dmg * mult;
+                    enemy.hp -= shot.dmg * mult * slow_bonus;
                 }
                 enemy.flash = 0.18;
-                if shot.frost {
-                    enemy.slow = 3.5;
+                if shot.frost || shot.frost_chill {
+                    enemy.slow = if shot.frost_chill { 5.0 } else { 3.5 };
                 }
                 if shot.kind == GardenShotKind::Butter {
                     enemy.stun = 3.0;
-                    butter_pops.push(Vec2::new(enemy.x, enemy.row as f32 + 0.5));
+                    if enemy.is_boss && self.boss_slam_timer > 0. {
+                        interrupted_boss = true;
+                        interrupt_pops.push(Vec2::new(enemy.x, enemy.row as f32 + 0.2));
+                    } else {
+                        butter_pops.push(Vec2::new(enemy.x, enemy.row as f32 + 0.5));
+                    }
                 }
                 impacts.push((
                     Vec2::new(enemy.x, enemy.row as f32 + 0.5),
@@ -1552,11 +2077,19 @@ impl GardenGame {
                 shot.x < 10.4
             }
         });
+        if interrupted_boss {
+            self.boss_slam_timer = 0.;
+            self.boss_slam_targets.clear();
+            self.boss_skill_cd = if self.boss_phase >= 3 { 6.5 } else { 8.5 };
+        }
         for (pos, kind) in impacts {
             self.effect(pos, kind);
         }
         for pos in butter_pops {
             self.popup(pos, "黄油定身 3s!", true);
+        }
+        for pos in interrupt_pops {
+            self.popup(pos, "大招已打断!", true);
         }
     }
 
@@ -1598,6 +2131,7 @@ impl GardenGame {
             row,
             x,
             kind,
+            is_boss: false,
             hp: kind.health(),
             max_hp: kind.health(),
             shield_hp: kind.shield_max(),
@@ -1609,6 +2143,37 @@ impl GardenGame {
             biting: false,
             attack_in: 0.3,
         });
+    }
+
+    fn spawn_boss(&mut self, row: usize, x: f32) {
+        let id = self.take_id();
+        let max_hp = match self.chapter() {
+            GardenChapter::Sunlight => 2200.,
+            GardenChapter::SunsetFog => 2800.,
+            GardenChapter::MoonlightNight => 3400.,
+        };
+        self.enemies.push(GardenEnemy {
+            id,
+            row,
+            x,
+            kind: GardenEnemyKind::Brute,
+            is_boss: true,
+            hp: max_hp,
+            max_hp,
+            shield_hp: 0.,
+            age: 0.,
+            flash: 0.,
+            slow: 0.,
+            stun: 0.,
+            vaulted: false,
+            biting: false,
+            attack_in: 0.3,
+        });
+        self.boss_phase = 1;
+        self.boss_skill_cd = 6.5;
+        self.boss_slam_timer = 0.;
+        self.boss_slam_targets.clear();
+        self.boss_banner = "66%/33% 触发震地与召怪".into();
     }
 
     fn make_sun(&mut self, pos: Vec2, target_y: f32) {
@@ -1685,7 +2250,7 @@ impl GardenGame {
     pub(super) fn apply_demo_state(&mut self, mode: &str) {
         let base_stage = match mode {
             "sunset" => 12,
-            "night" => 15,
+            "night" => 18,
             "loadout" => 10,
             "chapters" => 10,
             _ => 4,
@@ -1693,7 +2258,6 @@ impl GardenGame {
         *self = Self::for_stage(base_stage, 0);
         self.demo_frozen = true;
         self.deck = Self::recommended_deck(10);
-        // Swap balloon/shield/conehead/vaulter/brute preview for stage 10 loadout demo
         self.stage_stars = [3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0];
         if mode == "chapters" {
             self.screen = GardenScreen::Chapters;
@@ -1711,29 +2275,72 @@ impl GardenGame {
         self.progress = 0.62;
         self.energy_leaves = 2;
         if mode == "sunset" {
-            self.sunlight = 380;
-            self.energy_leaves = 1;
             self.wave = 5;
-            self.progress = 0.86;
+            self.progress = 0.72;
             self.plants = vec![
-                GardenPlant { row: 1, col: 1, kind: GardenPlantKind::Reed, fusion: GardenFusion::StormReed, hp: 185., max_hp: 185., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 1. },
-                GardenPlant { row: 2, col: 1, kind: GardenPlantKind::Corn, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 1. },
+                GardenPlant { row: 0, col: 0, kind: GardenPlantKind::Sunflower, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 3. },
+                GardenPlant { row: 0, col: 3, kind: GardenPlantKind::Mine, fusion: GardenFusion::None, hp: 95., max_hp: 95., age: 4., recoil: 0., flash: 0., armed: false, arm_timer: 1., ult_timer: 0., action_in: 0. },
+                GardenPlant { row: 1, col: 1, kind: GardenPlantKind::Threepeater, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 1. },
+                GardenPlant { row: 2, col: 2, kind: GardenPlantKind::Reed, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 1. },
                 GardenPlant { row: 3, col: 0, kind: GardenPlantKind::Sunflower, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 3. },
-                GardenPlant { row: 3, col: 3, kind: GardenPlantKind::Nut, fusion: GardenFusion::None, hp: 620., max_hp: 620., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 0. },
-                GardenPlant { row: 4, col: 1, kind: GardenPlantKind::Threepeater, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 1. },
+                GardenPlant { row: 3, col: 1, kind: GardenPlantKind::Corn, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 1. },
+                GardenPlant { row: 4, col: 3, kind: GardenPlantKind::Nut, fusion: GardenFusion::None, hp: 620., max_hp: 620., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 0. },
             ];
-            self.spawn_enemy(1, 6.4, GardenEnemyKind::Shield);
-            self.spawn_enemy(2, 7.2, GardenEnemyKind::Balloon);
-            self.spawn_enemy(3, 6.6, GardenEnemyKind::Brute);
-            self.enemies[2].hp = 952.;
+            self.shots = vec![
+                GardenShot { row: 1, x: 2.9, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Pea, dmg: 28. },
+                GardenShot { row: 1, x: 4.6, frost: false, boosted: true, frost_chill: false, kind: GardenShotKind::Pea, dmg: 35. },
+            ];
+            self.spawn_enemy(0, 7.6, GardenEnemyKind::Conehead);
+            self.spawn_enemy(1, 6.9, GardenEnemyKind::Balloon);
+            self.spawn_enemy(2, 6.1, GardenEnemyKind::Shield);
+            self.spawn_enemy(3, 4.55, GardenEnemyKind::Runner);
+            self.spawn_enemy(4, 7.8, GardenEnemyKind::Vaulter);
+            self.fog_clears = vec![GardenFogClear {
+                center: Vec2::new(6.6, 2.0),
+                radius: 1.45,
+                remaining: 7.5,
+            }];
             self.arcs.push(GardenArc {
-                points: vec![Vec2::new(1.5, 1.5), Vec2::new(6.4, 1.5), Vec2::new(7.2, 2.5), Vec2::new(6.6, 3.5)],
+                points: vec![Vec2::new(2.5, 2.5), Vec2::new(6.1, 2.5), Vec2::new(6.9, 1.5)],
                 frost: true,
                 age: 0.,
             });
-            self.effect(Vec2::new(4.5, 2.5), GardenEffectKind::ButterRain);
-            self.popup(Vec2::new(1.5, 2.9), "全屏黄油雨!", true);
-            self.selected = GardenPlantKind::Corn;
+            self.selected = GardenPlantKind::Reed;
+        } else if mode == "night" {
+            self.wave = 6;
+            self.progress = 0.85;
+            self.plants = vec![
+                GardenPlant { row: 0, col: 0, kind: GardenPlantKind::Sunflower, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 2. },
+                GardenPlant { row: 1, col: 1, kind: GardenPlantKind::Reed, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 1. },
+                GardenPlant { row: 1, col: 2, kind: GardenPlantKind::Frost, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 1. },
+                GardenPlant { row: 2, col: 3, kind: GardenPlantKind::Nut, fusion: GardenFusion::None, hp: 620., max_hp: 620., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 0. },
+                GardenPlant { row: 3, col: 1, kind: GardenPlantKind::Corn, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 1. },
+                GardenPlant { row: 3, col: 2, kind: GardenPlantKind::Frost, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 1. },
+                GardenPlant { row: 3, col: 3, kind: GardenPlantKind::Nut, fusion: GardenFusion::None, hp: 620., max_hp: 620., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 0. },
+                GardenPlant { row: 4, col: 0, kind: GardenPlantKind::Sunflower, fusion: GardenFusion::None, hp: 125., max_hp: 125., age: 3., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 2. },
+            ];
+            self.shots = vec![
+                GardenShot { row: 1, x: 4.1, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Pea, dmg: 28. },
+                GardenShot { row: 3, x: 4.5, frost: true, boosted: false, frost_chill: true, kind: GardenShotKind::Frost, dmg: 23. },
+            ];
+            self.link_arcs = vec![GardenLinkArc {
+                from: Vec2::new(1.5, 1.5),
+                to: Vec2::new(1.5, 3.5),
+                purple: true,
+                age: 0.,
+            }];
+            if let Some(t) = self.tombstones.iter_mut().find(|t| t.row == 2 && t.col == 5) {
+                t.ambush_in = 3.0;
+            }
+            self.spawn_boss(2, 6.85);
+            if let Some(b) = self.enemies.iter_mut().find(|e| e.is_boss) {
+                b.hp = b.max_hp * 0.52;
+            }
+            self.boss_phase = 2;
+            self.boss_slam_targets = vec![(2, 3), (3, 3)];
+            self.boss_slam_timer = 1.6;
+            self.boss_banner = "P2 狂暴 · 66%/33% 触发震地与召怪".into();
+            self.selected = GardenPlantKind::Reed;
         } else {
             self.plants = vec![
                 GardenPlant { row: 0, col: 0, kind: GardenPlantKind::Sunflower, fusion: GardenFusion::TwinSunflower, hp: 185., max_hp: 185., age: 2., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 2. },
@@ -1744,11 +2351,21 @@ impl GardenGame {
                 GardenPlant { row: 4, col: 3, kind: GardenPlantKind::Nut, fusion: GardenFusion::LavaNut, hp: 920., max_hp: 920., age: 2., recoil: 0., flash: 0., armed: false, arm_timer: 0., ult_timer: 0., action_in: 0. },
             ];
             self.shots = vec![
-                GardenShot { row: 0, x: 2.3, frost: false, kind: GardenShotKind::Pea, dmg: 28. },
-                GardenShot { row: 1, x: 2.3, frost: false, kind: GardenShotKind::Pea, dmg: 28. },
-                GardenShot { row: 1, x: 3.6, frost: false, kind: GardenShotKind::Pea, dmg: 28. },
-                GardenShot { row: 2, x: 2.9, frost: false, kind: GardenShotKind::Pea, dmg: 28. },
+                GardenShot { row: 0, x: 2.3, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Pea, dmg: 28. },
+                GardenShot { row: 1, x: 2.3, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Pea, dmg: 28. },
+                GardenShot { row: 1, x: 3.6, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Pea, dmg: 28. },
+                GardenShot { row: 2, x: 2.9, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Pea, dmg: 28. },
             ];
+            self.link_arcs = vec![
+                GardenLinkArc { from: Vec2::new(1.5, 1.5), to: Vec2::new(2.5, 2.5), purple: false, age: 0. },
+                GardenLinkArc { from: Vec2::new(2.5, 2.5), to: Vec2::new(1.5, 3.5), purple: false, age: 0. },
+            ];
+            self.suns = vec![
+                GardenSun { id: 901, pos: Vec2::new(2.8, 1.4), target_y: 2.0, age: 1., value: 25 },
+                GardenSun { id: 902, pos: Vec2::new(5.1, 0.9), target_y: 1.8, age: 1., value: 25 },
+                GardenSun { id: 903, pos: Vec2::new(6.9, 1.9), target_y: 2.2, age: 1., value: 25 },
+            ];
+            self.sunstorm_timer = 6.0;
             self.spawn_enemy(0, 5.7, GardenEnemyKind::Conehead);
             self.spawn_enemy(1, 6.9, GardenEnemyKind::Balloon);
             self.spawn_enemy(2, 5.8, GardenEnemyKind::Shield);
@@ -1760,8 +2377,9 @@ impl GardenGame {
                 frost: false,
                 age: 0.,
             });
+            self.popup(Vec2::new(2.5, 1.85), "3连动大招触发!", true);
             self.popup(Vec2::new(5.2, 3.85), "黄油定身 3s!", true);
-            self.selected = GardenPlantKind::Reed;
+            self.selected = GardenPlantKind::Pea;
         }
     }
 }
@@ -1866,7 +2484,7 @@ mod garden_tests {
         game.spawn_enemy(0, 2.0, GardenEnemyKind::Sprout);
         game.spawn_enemy(1, 2.5, GardenEnemyKind::Sprout);
         game.spawn_enemy(1, 3.0, GardenEnemyKind::Sprout);
-        game.shots.push(GardenShot { row: 1, x: 1.0, frost: false, kind: GardenShotKind::Pea, dmg: 36. });
+        game.shots.push(GardenShot { row: 1, x: 1.0, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Pea, dmg: 36. });
         game.advance(0.5);
         assert_eq!(game.enemies[0].hp, 105.);
         assert_eq!(game.enemies[1].hp, 69.);
@@ -1879,7 +2497,7 @@ mod garden_tests {
         let mut game = running();
         game.spawn_enemy(1, 2., GardenEnemyKind::Runner);
         game.spawn_enemy(2, 2., GardenEnemyKind::Runner);
-        game.shots.push(GardenShot { row: 1, x: 1.7, frost: true, kind: GardenShotKind::Frost, dmg: 23. });
+        game.shots.push(GardenShot { row: 1, x: 1.7, frost: true, boosted: false, frost_chill: false, kind: GardenShotKind::Frost, dmg: 23. });
         game.advance(0.1);
         assert!(game.enemies[0].slow > 3.);
         assert_eq!(game.enemies[1].slow, 0.);
@@ -1962,5 +2580,144 @@ mod garden_tests {
         assert!(g.speed_2x);
         g.toggle_deck_plant(GardenPlantKind::Corn.index());
         assert!(g.deck.contains(&GardenPlantKind::Corn));
+    }
+
+    #[test]
+    fn stage_one_opens_three_lanes_and_blocks_outer_rows() {
+        let g = GardenGame::new();
+        assert!(!g.lane_active(0));
+        assert!(g.lane_active(1));
+        assert!(g.lane_active(2));
+        assert!(g.lane_active(3));
+        assert!(!g.lane_active(4));
+        assert_eq!(g.sunlight, 300);
+        assert_eq!(g.tile_at(1, 0), GardenTileKind::SunFertile);
+        assert_eq!(g.tile_at(3, 0), GardenTileKind::SunFertile);
+        assert_eq!(g.tile_at(1, 1), GardenTileKind::PowerCyan);
+        assert_eq!(g.tile_at(2, 2), GardenTileKind::PowerCyan);
+        assert_eq!(g.tile_at(3, 1), GardenTileKind::PowerCyan);
+    }
+
+    #[test]
+    fn power_tiles_trigger_linked_ultimates_together() {
+        let mut g = GardenGame::for_stage(4, 0);
+        g.start();
+        g.sunlight = 1000;
+        g.energy_leaves = 1;
+        g.select(GardenPlantKind::Pea.index());
+        assert!(g.plant(1, 1));
+        g.advance(1.2);
+        assert!(g.plant(2, 2));
+        g.advance(1.2);
+        assert!(g.plant(3, 1));
+        assert!(g.use_plant_food(1, 1));
+        assert_eq!(g.energy_leaves, 0);
+        assert!(g.plants.iter().all(|p| p.ult_timer > 0.));
+        assert_eq!(g.link_arcs.len(), 2);
+        assert!(g.popups.iter().any(|p| p.text.contains("3连动大招触发")));
+    }
+
+    #[test]
+    fn sun_fertile_and_wind_boost_and_frost_chill_work() {
+        let mut g = GardenGame::for_stage(4, 0);
+        g.start();
+        g.spawn_plan = vec![GardenSpawn { at: 999., wave: 1, row: 0, kind: GardenEnemyKind::Sprout }];
+        g.sunlight = 500;
+        g.select(GardenPlantKind::Sunflower.index());
+        assert!(g.plant(0, 0));
+        g.plants[0].action_in = 0.01;
+        g.advance(0.1);
+        assert_eq!(g.suns.last().unwrap().value, 32);
+
+        let mut g2 = GardenGame::for_stage(10, 0);
+        g2.start();
+        g2.spawn_plan = vec![GardenSpawn { at: 999., wave: 1, row: 0, kind: GardenEnemyKind::Sprout }];
+        g2.shots.push(GardenShot { row: 1, x: 3.1, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Pea, dmg: 36. });
+        g2.advance(0.05);
+        assert!(g2.shots[0].boosted);
+        assert!((g2.shots[0].dmg - 45.).abs() < 0.01);
+
+        let mut g3 = GardenGame::for_stage(15, 0);
+        g3.start();
+        g3.spawn_plan = vec![GardenSpawn { at: 999., wave: 1, row: 0, kind: GardenEnemyKind::Sprout }];
+        g3.spawn_enemy(1, 2.6, GardenEnemyKind::Bucket);
+        g3.shots.push(GardenShot { row: 1, x: 2.0, frost: true, boosted: false, frost_chill: true, kind: GardenShotKind::Frost, dmg: 23. });
+        g3.advance(0.2);
+        assert!(g3.enemies[0].slow >= 4.5);
+    }
+
+    #[test]
+    fn chapter_two_fog_hides_and_clearing_reveals() {
+        let mut g = GardenGame::for_stage(10, 0);
+        g.start();
+        assert!(!g.is_in_fog(1, 4.2));
+        assert!(g.is_in_fog(1, 6.5));
+        g.add_fog_clear(Vec2::new(6.5, 1.5), 1.9, 7.5);
+        assert!(!g.is_in_fog(1, 6.5));
+        for _ in 0..9 {
+            g.advance(1.0);
+        }
+        assert!(g.is_in_fog(1, 6.5));
+    }
+
+    #[test]
+    fn night_tombstones_block_planting_and_straight_shots_shatter_and_ambush() {
+        let mut g = GardenGame::for_stage(15, 0);
+        g.start();
+        g.spawn_plan = vec![GardenSpawn { at: 999., wave: 1, row: 0, kind: GardenEnemyKind::Sprout }];
+        assert_eq!(g.tombstones.len(), 3);
+        assert!(!g.plant(0, 6));
+        assert!(g.hint.contains("石碑"));
+        g.sunlight = 500;
+        let pre_sun = g.sunlight;
+        g.shots.push(GardenShot { row: 0, x: 5.9, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Pea, dmg: 300. });
+        g.advance(0.3);
+        assert_eq!(g.tombstones.len(), 2);
+        assert_eq!(g.sunlight, pre_sun + 50);
+        // Lobbed shots bypass tombstones
+        g.spawn_enemy(2, 6.2, GardenEnemyKind::Sprout);
+        g.shots.push(GardenShot { row: 2, x: 4.9, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Kernel, dmg: 32. });
+        g.advance(0.4);
+        assert!(g.enemies[0].hp < g.enemies[0].max_hp);
+        assert!(g.tombstones.iter().any(|t| t.row == 2 && t.col == 5));
+        // Ambush spawn when timer expires
+        let t = g.tombstones.iter_mut().find(|t| t.row == 2 && t.col == 5).unwrap();
+        t.ambush_in = 0.05;
+        let pre_en = g.enemies.len();
+        g.advance(0.2);
+        assert!(g.enemies.len() > pre_en);
+    }
+
+    #[test]
+    fn boss_phases_slam_and_butter_interrupt_work() {
+        let mut g = GardenGame::for_stage(18, 0);
+        g.start();
+        g.spawn_plan.clear();
+        g.sunlight = 1000;
+        g.select(GardenPlantKind::Nut.index());
+        assert!(g.plant(2, 3));
+        g.spawn_boss(2, 7.0);
+        assert_eq!(g.boss_phase, 1);
+        // Drop to P2
+        g.enemies[0].hp = g.enemies[0].max_hp * 0.55;
+        g.advance(0.1);
+        assert_eq!(g.boss_phase, 2);
+        assert!(g.enemies.len() >= 3);
+        // Trigger slam warning
+        g.boss_skill_cd = 0.05;
+        g.advance(0.2);
+        assert!(g.boss_slam_timer > 0.);
+        assert!(!g.boss_slam_targets.is_empty());
+        // Interrupt with Butter shot
+        g.shots.push(GardenShot { row: 2, x: 6.4, frost: false, boosted: false, frost_chill: false, kind: GardenShotKind::Butter, dmg: 48. });
+        g.advance(0.2);
+        assert_eq!(g.boss_slam_timer, 0.);
+        assert!(g.boss_slam_targets.is_empty());
+        assert!(g.popups.iter().any(|p| p.text.contains("大招已打断")));
+        // Drop to P3
+        g.enemies[0].hp = g.enemies[0].max_hp * 0.25;
+        g.advance(0.1);
+        assert_eq!(g.boss_phase, 3);
+        assert!(g.boss_charge_timer > 0.);
     }
 }
