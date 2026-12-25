@@ -1,8 +1,15 @@
 use super::*;
 
 const CARDS: &[(GameMode, Color)] = &[
+    (GameMode::AngryBirds, Color::srgb(0.88, 0.16, 0.28)),
+    (GameMode::MathOdyssey, Color::srgb(0.06, 0.58, 0.42)),
+    (GameMode::MechaSurvivor, Color::srgb(0.84, 0.30, 0.20)),
     (GameMode::Gatefront, Color::srgb(0.11, 0.26, 0.52)),
     (GameMode::GatefrontWeb, Color::srgb(0.08, 0.34, 0.48)),
+    (GameMode::PolyBridge, Color::srgb(0.16, 0.56, 0.48)),
+    (GameMode::BadPiggies, Color::srgb(0.76, 0.44, 0.16)),
+    (GameMode::Townscaper, Color::srgb(0.16, 0.54, 0.64)),
+    (GameMode::WorldOfGoo, Color::srgb(0.24, 0.56, 0.34)),
     (GameMode::Tangram, Color::srgb(0.84, 0.44, 0.24)),
     (GameMode::TwentyFour, Color::srgb(0.82, 0.48, 0.20)),
     (GameMode::MagicSquare, Color::srgb(0.66, 0.34, 0.20)),
@@ -143,10 +150,12 @@ fn library_category(mode: GameMode) -> &'static str {
         GameMode::ForestTrain | GameMode::SpaceCourier => "路线规划",
         GameMode::CrystalGarden => "模拟经营",
         GameMode::Fishing | GameMode::HoneyHunt => "轻松街机",
-        GameMode::Island | GameMode::CloudBridge => "建造解谜",
-        GameMode::FreeBuild => "自由创作",
+        GameMode::Island | GameMode::CloudBridge | GameMode::PolyBridge | GameMode::BadPiggies | GameMode::WorldOfGoo => "建造解谜",
+        GameMode::MechaSurvivor => "机甲射击",
+        GameMode::FreeBuild | GameMode::Townscaper => "自由创作",
         GameMode::GardenDefense => "塔防策略",
         GameMode::Math
+        | GameMode::MathOdyssey
         | GameMode::Firefighters
         | GameMode::Detective
         | GameMode::SpaceFarm
@@ -169,7 +178,8 @@ fn library_category(mode: GameMode) -> &'static str {
         | GameMode::TankBattle
         | GameMode::SkyRaid
         | GameMode::BubbleBomber
-        | GameMode::RabbitHome => "动作冒险",
+        | GameMode::RabbitHome
+        | GameMode::AngryBirds => "动作冒险",
         GameMode::Gatefront | GameMode::GatefrontWeb => "机甲射击",
         _ => "街机挑战",
     }

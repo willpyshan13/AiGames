@@ -1,12 +1,21 @@
 mod app;
+pub mod angry_birds_canvas;
+pub mod angry_birds_game;
+pub mod bad_piggies_game;
 pub mod bnb_game;
 pub mod cloud_walk_game;
 pub mod game;
 pub mod gatefront_game;
 pub mod magcube_game;
 mod math;
+pub mod math_canvas;
+pub mod math_odyssey_game;
+pub mod mecha_survivor_game;
+pub mod poly_bridge_game;
 pub mod puzzle_game;
+pub mod townscaper_game;
 pub mod web_game;
+pub mod world_of_goo_game;
 
 pub fn run() {
     app::run();

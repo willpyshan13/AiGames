@@ -97,6 +97,27 @@ use crate::bnb_game;
 #[path = "gatefront_ui.rs"]
 mod gatefront_ui;
 use crate::gatefront_game;
+#[path = "poly_bridge_ui.rs"]
+mod poly_bridge_ui;
+use crate::poly_bridge_game;
+#[path = "bad_piggies_ui.rs"]
+mod bad_piggies_ui;
+use crate::bad_piggies_game;
+#[path = "townscaper_ui.rs"]
+mod townscaper_ui;
+use crate::townscaper_game;
+#[path = "world_of_goo_ui.rs"]
+mod world_of_goo_ui;
+use crate::world_of_goo_game;
+#[path = "mecha_survivor_ui.rs"]
+mod mecha_survivor_ui;
+use crate::mecha_survivor_game;
+#[path = "math_odyssey_ui.rs"]
+mod math_odyssey_ui;
+use crate::math_odyssey_game;
+#[path = "angry_birds_ui.rs"]
+mod angry_birds_ui;
+use crate::angry_birds_game;
 #[cfg(debug_assertions)]
 #[path = "qa.rs"]
 mod qa;
@@ -193,6 +214,13 @@ enum GameMode {
     RabbitHome,
     Gatefront,
     GatefrontWeb,
+    PolyBridge,
+    BadPiggies,
+    Townscaper,
+    WorldOfGoo,
+    MechaSurvivor,
+    MathOdyssey,
+    AngryBirds,
 }
 
 impl GameMode {
@@ -242,6 +270,13 @@ impl GameMode {
             Self::RabbitHome => "小兔回家",
             Self::Gatefront => "枪火军团 · 原生版",
             Self::GatefrontWeb => "枪火军团 · WebGL版",
+            Self::PolyBridge => "桥梁建筑师",
+            Self::BadPiggies => "造车大冒险",
+            Self::Townscaper => "城镇叠叠乐",
+            Self::WorldOfGoo => "胶球世界",
+            Self::MechaSurvivor => "机甲无双",
+            Self::MathOdyssey => "数形秘境",
+            Self::AngryBirds => "怒鸟弹弓",
         }
     }
 
@@ -291,6 +326,13 @@ impl GameMode {
             Self::RabbitHome => "真 3D 追尾森林长赛道，自动向前奔跑，跳跃与翻滚冲刺回蘑菇树屋",
             Self::Gatefront => "纯 Rust/Bevy 3D 跨海桥跑酷射击：竖立光门、红门翻转、首领弱点与宝箱三选一",
             Self::GatefrontWeb => "离线 WebGL2 网页版：拉丝装甲、双态光门、三大首领与 18 张突破卡",
+            Self::PolyBridge => "12 关经典物理搭桥 + 自由沙盒：三角支架、钢索悬索、升降杆开合让帆船与真实拉压变色",
+            Self::BadPiggies => "10 关真 3D 载具拼装冲坡 + 自由沙盒：木箱铁箱、弹簧车轮、马达火箭与气球滑翔",
+            Self::Townscaper => "真 3D 不规则海面网格自由建造：轻点自动生长石台、拱桥、花园、彩旗与发光灯塔",
+            Self::WorldOfGoo => "12 关真 3D 弹性胶球搭桥 + 自由冲天塔：五种胶球、风车气球、刀轮尖刺与吸管涡流",
+            Self::MechaSurvivor => "3D 俯视角肉鸽清屏动作：单指走位自动开火、6把超武进化、首领五连抽与永久强化树",
+            Self::MathOdyssey => "小学 3~6 年级 120 关数形结合与数学模型：三年级 40 关主力、口诀、举一反三与错题本",
+            Self::AngryBirds => "1~6 关经典物理弹弓拆猪堡：5 只小鸟专属技能、木冰石材质破坏与 TNT 连锁爆破",
         }
     }
 
@@ -382,6 +424,27 @@ impl GameMode {
             }
             Self::Gatefront | Self::GatefrontWeb => {
                 "左右滑动屏幕或按 A/D 控制蓝隼机甲小队，自动开火射击并翻转红门为增益绿门。贴近红圈边缘可触发极限闪避火力过载，蓄满右下角释放火力支援轰炸首领双肩炮与胸口蓝核！"
+            }
+            Self::PolyBridge => {
+                "选好底部建材后，从任意节点拖出即可吸附格点连杆。点击左侧「删杆」可退费删杆，「拆点」可将节点设为开合铰链；点「发车测试」看真实受力变色与通车！支持 0.5x/1x/2x 倍速。"
+            }
+            Self::BadPiggies => {
+                "选中底部零件点入 3D 网格拼装载具（必须装上绿色车手），可旋转火箭/风扇方向。发车后实时点按火箭点火、马达加速、风扇开关与松开气球；拖动空白处可 3D 环视缩放！"
+            }
+            Self::Townscaper => {
+                "轻点水面或屋顶即可生长石台、小屋、拱桥、花园与红白灯塔；长按或右键拆除，拖动空白处 360° 环视，滚轮/双指缩放。顶部可切换日出/白天/落日/夜晚与高清拍照！"
+            }
+            Self::WorldOfGoo => {
+                "拖动游离胶球靠近已有节点，出现白色虚线预览后松手连入弹性骨架！绿活球与粉气球可拆下重装，灰铁球防切断；把骨架搭向巨型吸管开启涡流吸入通关。支持时间虫撤销与 3 种 3D 视角！"
+            }
+            Self::MechaSurvivor => {
+                "单指拖动摇杆（或 WASD/方向键）丝滑走位，机甲自动锁敌火力全开！吃全屏磁铁一口吸干经验连升多级，集齐配对合成 6 把超武，打爆首领开金宝箱五连抽，金币永久强化属性冲刺无尽狂潮！"
+            }
+            Self::MathOdyssey => {
+                "把小学 3~6 年级（三年级 40 关主力）到小初衔接的 120 个核心知识点做成 3D 探索群岛！每关按「玩图悟理 → 模型口诀 → 实战母题 → 举一反三」四步闭环学习，支持换数重练、模型图鉴与错题本。"
+            }
+            Self::AngryBirds => {
+                "按住弹弓向后拉瞄准，松手发射小鸟；飞行中点击屏幕触发专属技能，消灭全部小猪通关。"
             }
         }
     }
@@ -3870,6 +3933,13 @@ struct Session {
     courier: CourierGame,
     rabbit_home: RabbitHomeGame,
     gatefront: gatefront_game::GatefrontGame,
+    poly_bridge: poly_bridge_game::PolyBridgeGame,
+    bad_piggies: bad_piggies_game::BadPiggiesGame,
+    townscaper: townscaper_game::TownscaperGame,
+    world_of_goo: world_of_goo_game::WorldOfGooGame,
+    mecha_survivor: mecha_survivor_game::MechaSurvivorGame,
+    math_odyssey: math_odyssey_game::MathOdysseyGame,
+    angry_birds: angry_birds_game::AngryBirdsGame,
     mission_step: usize,
     mission_done: bool,
     mission_wrong: Option<usize>,
@@ -4047,6 +4117,13 @@ impl Session {
             courier: CourierGame::load(),
             rabbit_home: RabbitHomeGame::new(),
             gatefront: gatefront_game::GatefrontGame::new(load_gatefront()),
+            poly_bridge: poly_bridge_game::PolyBridgeGame::new(load_poly_bridge()),
+            bad_piggies: bad_piggies_game::BadPiggiesGame::new(load_bad_piggies()),
+            townscaper: townscaper_game::TownscaperGame::new(load_townscaper()),
+            world_of_goo: world_of_goo_game::WorldOfGooGame::new(load_world_of_goo()),
+            mecha_survivor: mecha_survivor_game::MechaSurvivorGame::new(load_mecha_survivor()),
+            math_odyssey: math_odyssey_game::MathOdysseyGame::new(load_math_odyssey()),
+            angry_birds: angry_birds_game::AngryBirdsGame::new(load_angry_birds()),
             descent: DescentGame::new(),
             gold_runner: GoldRunner::new(),
             mission_step: 0,
@@ -4279,6 +4356,69 @@ impl Session {
             select_game(&mut session, GameMode::Gatefront);
             if let Ok(scene) = std::env::var("MAGNET_CAPTURE_GATEFRONT_SCENE") {
                 session.gatefront.prepare_preview_scene(&scene);
+            }
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("polybridge") | Ok("bridge")
+        ) {
+            select_game(&mut session, GameMode::PolyBridge);
+            if let Ok(scene) = std::env::var("MAGNET_CAPTURE_POLYBRIDGE_SCENE") {
+                session.poly_bridge.prepare_preview_scene(&scene);
+            }
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("badpiggies") | Ok("piggies") | Ok("car")
+        ) {
+            select_game(&mut session, GameMode::BadPiggies);
+            if let Ok(scene) = std::env::var("MAGNET_CAPTURE_BADPIGGIES_SCENE") {
+                session.bad_piggies.prepare_preview_scene(&scene);
+            }
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("townscaper") | Ok("town")
+        ) {
+            select_game(&mut session, GameMode::Townscaper);
+            if let Ok(scene) = std::env::var("MAGNET_CAPTURE_TOWNSCAPER_SCENE") {
+                session.townscaper.prepare_preview_scene(&scene);
+            }
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("worldofgoo") | Ok("goo") | Ok("wog")
+        ) {
+            select_game(&mut session, GameMode::WorldOfGoo);
+            if let Ok(scene) = std::env::var("MAGNET_CAPTURE_WOG_SCENE") {
+                session.world_of_goo.prepare_preview_scene(&scene);
+            }
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("survivor") | Ok("mechasurvivor") | Ok("ms")
+        ) {
+            select_game(&mut session, GameMode::MechaSurvivor);
+            if let Ok(scene) = std::env::var("MAGNET_CAPTURE_SURVIVOR_SCENE") {
+                session.mecha_survivor.prepare_preview_scene(&scene);
+            }
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("mathodyssey") | Ok("odyssey") | Ok("shuxing") | Ok("mo")
+        ) {
+            select_game(&mut session, GameMode::MathOdyssey);
+            if let Ok(scene) = std::env::var("MAGNET_CAPTURE_MATH_SCENE") {
+                session.math_odyssey.prepare_preview_scene(&scene);
+            }
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("angrybirds") | Ok("ab") | Ok("birds")
+        ) {
+            select_game(&mut session, GameMode::AngryBirds);
+            if let Ok(scene) = std::env::var("MAGNET_CAPTURE_AB_SCENE") {
+                session.angry_birds.prepare_preview_scene(&scene);
             }
         }
         if std::env::var("MAGNET_START_GAME").as_deref() == Ok("fruit") {
@@ -4529,6 +4669,97 @@ impl Session {
             eprintln!("Could not save Gatefront: {error}");
         }
     }
+    fn persist_poly_bridge(&self) {
+        let path = save_directory().join("poly-bridge-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.poly_bridge.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save PolyBridge: {error}");
+        }
+    }
+    fn persist_bad_piggies(&self) {
+        let path = save_directory().join("bad-piggies-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.bad_piggies.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save BadPiggies: {error}");
+        }
+    }
+    fn persist_townscaper(&self) {
+        let path = save_directory().join("townscaper-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.townscaper.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save Townscaper: {error}");
+        }
+    }
+    fn persist_world_of_goo(&self) {
+        let path = save_directory().join("world-of-goo-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.world_of_goo.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save WorldOfGoo: {error}");
+        }
+    }
+    fn persist_mecha_survivor(&self) {
+        let path = save_directory().join("mecha-survivor-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.mecha_survivor.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save MechaSurvivor: {error}");
+        }
+    }
+    fn persist_math_odyssey(&self) {
+        let path = save_directory().join("math-odyssey-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.math_odyssey.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save MathOdyssey: {error}");
+        }
+    }
+    fn persist_angry_birds(&self) {
+        let path = save_directory().join("angry-birds-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.angry_birds.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save AngryBirds: {error}");
+        }
+    }
     fn reset_run(&mut self) {
         if let Some(r) = self.runner.take() {
             self.work.world = r.before;
@@ -4748,7 +4979,14 @@ fn select_game(s: &mut Session, mode: GameMode) {
             | GameMode::Tangram
             | GameMode::RabbitHome
             | GameMode::Gatefront
-            | GameMode::GatefrontWeb => Work::default(),
+            | GameMode::GatefrontWeb
+            | GameMode::PolyBridge
+            | GameMode::BadPiggies
+            | GameMode::Townscaper
+            | GameMode::WorldOfGoo
+            | GameMode::MechaSurvivor
+            | GameMode::MathOdyssey
+            | GameMode::AngryBirds => Work::default(),
             GameMode::Breakout => Work::default(),
             GameMode::ElementLab => Work::default(),
             GameMode::LightPath => Work::default(),
@@ -4829,6 +5067,22 @@ fn select_game(s: &mut Session, mode: GameMode) {
         if mode == GameMode::Gatefront {
             s.gatefront.open_hangar();
         }
+        if mode == GameMode::PolyBridge {
+            s.poly_bridge.stop_sim();
+        }
+        if mode == GameMode::BadPiggies {
+            s.bad_piggies.stop_sim();
+        }
+        if mode == GameMode::Townscaper {
+            s.townscaper.photo_mode = false;
+            s.townscaper.mesh_dirty = true;
+        }
+        if mode == GameMode::WorldOfGoo {
+            s.world_of_goo.level_drawer_open = false;
+        }
+        if mode == GameMode::MechaSurvivor && s.mecha_survivor.screen == mecha_survivor_game::MsScreen::Paused {
+            s.mecha_survivor.screen = mecha_survivor_game::MsScreen::Playing;
+        }
         s.build = matches!(mode, GameMode::CrystalGarden | GameMode::FreeBuild)
             || (mode == GameMode::CloudBridge && s.work.level == 5);
         s.message = mode.intro().into();
@@ -4856,6 +5110,55 @@ fn select_game(s: &mut Session, mode: GameMode) {
 
 fn load_gatefront() -> gatefront_game::GatefrontSave {
     let path = save_directory().join("gatefront-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_poly_bridge() -> poly_bridge_game::PolyBridgeSave {
+    let path = save_directory().join("poly-bridge-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_bad_piggies() -> bad_piggies_game::BpSave {
+    let path = save_directory().join("bad-piggies-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_townscaper() -> townscaper_game::TownSave {
+    let path = save_directory().join("townscaper-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_world_of_goo() -> world_of_goo_game::WogSave {
+    let path = save_directory().join("world-of-goo-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_mecha_survivor() -> mecha_survivor_game::MsSave {
+    let path = save_directory().join("mecha-survivor-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_math_odyssey() -> math_odyssey_game::MoSave {
+    let path = save_directory().join("math-odyssey-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_angry_birds() -> angry_birds_game::AbSave {
+    let path = save_directory().join("angry-birds-v1.json");
     fs::read(&path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -5163,6 +5466,13 @@ enum Action {
     MagCube(magcube_ui::MagCubeAction),
     Bnb(bnb_ui::BnbAction),
     Gatefront(gatefront_ui::GatefrontAction),
+    PolyBridge(poly_bridge_ui::PolyBridgeAction),
+    BadPiggies(bad_piggies_ui::BadPiggiesAction),
+    Townscaper(townscaper_ui::TownscaperAction),
+    WorldOfGoo(world_of_goo_ui::WorldOfGooAction),
+    MechaSurvivor(mecha_survivor_ui::MechaSurvivorAction),
+    MathOdyssey(math_odyssey_ui::MathOdysseyAction),
+    AngryBirds(angry_birds_ui::AngryBirdsAction),
     Finish,
     ToggleEditor,
 }
@@ -5638,6 +5948,50 @@ fn game_sounds(
             false,
         ),
         GameMode::GatefrontWeb => (0, 0, false, 0, false, false),
+        GameMode::PolyBridge => {
+            let sim_stars = s.poly_bridge.sim.as_ref().map(|x| x.earned_stars).unwrap_or(0);
+            let done = s.poly_bridge.sim.as_ref().is_some_and(|x| x.outcome == poly_bridge_game::SimOutcome::Victory);
+            let failed = s.poly_bridge.sim.as_ref().is_some_and(|x| matches!(x.outcome, poly_bridge_game::SimOutcome::Failed(_)));
+            (u64::from(s.poly_bridge.current_cost()), sim_stars, failed, 0, done, false)
+        }
+        GameMode::BadPiggies => {
+            let stars = s.bad_piggies.sim.as_ref().map(|x| x.earned_stars).unwrap_or(0);
+            let done = s.bad_piggies.sim.as_ref().is_some_and(|x| x.outcome == bad_piggies_game::SimOutcome::Victory);
+            let failed = s.bad_piggies.sim.as_ref().is_some_and(|x| matches!(x.outcome, bad_piggies_game::SimOutcome::Failed(_)));
+            (s.bad_piggies.sim.as_ref().map(|x| x.stars_count() as u64).unwrap_or(0), stars, failed, 0, done, false)
+        }
+        GameMode::Townscaper => (s.townscaper.total_blocks() as u64, 0, false, 0, false, false),
+        GameMode::WorldOfGoo => {
+            let (stars, done) = match s.world_of_goo.outcome {
+                world_of_goo_game::WogOutcome::Victory { stars, .. } => (stars, true),
+                world_of_goo_game::WogOutcome::Playing => (0, false),
+            };
+            (u64::from(s.world_of_goo.collected), stars, false, 0, done, false)
+        }
+        GameMode::MechaSurvivor => (
+            u64::from(s.mecha_survivor.kills),
+            s.mecha_survivor.hero.level.min(255) as u8,
+            matches!(s.mecha_survivor.screen, mecha_survivor_game::MsScreen::GameOver { victory: false }),
+            0,
+            matches!(s.mecha_survivor.screen, mecha_survivor_game::MsScreen::GameOver { victory: true }),
+            false,
+        ),
+        GameMode::MathOdyssey => (
+            s.math_odyssey.mastered_count() as u64,
+            s.math_odyssey.save.streak_days.min(255) as u8,
+            false,
+            0,
+            s.math_odyssey.mastered_count() >= math_odyssey_game::TOTAL_LESSONS,
+            false,
+        ),
+        GameMode::AngryBirds => (
+            u64::from(s.angry_birds.score),
+            s.angry_birds.alive_pigs().min(255) as u8,
+            s.angry_birds.outcome == angry_birds_game::AbOutcome::Defeat,
+            0,
+            matches!(s.angry_birds.outcome, angry_birds_game::AbOutcome::Victory { .. }),
+            false,
+        ),
         GameMode::FruitNinja => (
             u64::from(s.fruit.score),
             s.fruit.lives,
@@ -5822,7 +6176,7 @@ pub fn run() {
         .init_resource::<GameSoundState>()
         .init_resource::<BreakoutPointer>()
         .add_plugins(plugins.set(bevy::render::texture::ImagePlugin::default_nearest()))
-        .add_systems(Startup, (setup, setup_descent, setup_gold, setup_forest, magcube_ui::setup_magcube_assets, gatefront_ui::setup_gatefront_assets))
+        .add_systems(Startup, (setup, setup_descent, setup_gold, setup_forest, magcube_ui::setup_magcube_assets, gatefront_ui::setup_gatefront_assets, poly_bridge_ui::setup_poly_bridge_assets, bad_piggies_ui::setup_bad_piggies_assets, townscaper_ui::setup_townscaper_assets, world_of_goo_ui::setup_world_of_goo_assets, mecha_survivor_ui::setup_mecha_survivor_assets, math_odyssey_ui::setup_math_odyssey_assets, angry_birds_ui::setup_angry_birds_assets))
         .add_systems(Update, forest_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, gold_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, descent_input.before(rebuild_ui).after(buttons))
@@ -5852,6 +6206,13 @@ pub fn run() {
                     courier_key_input,
                     rabbit_runner_input,
                     gatefront_ui::gatefront_input,
+                    poly_bridge_ui::poly_bridge_input,
+                    bad_piggies_ui::bad_piggies_input,
+                    townscaper_ui::townscaper_input,
+                    world_of_goo_ui::world_of_goo_input,
+                    mecha_survivor_ui::mecha_survivor_input,
+                    math_odyssey_ui::math_odyssey_input,
+                    angry_birds_ui::angry_birds_input,
                 )
                     .chain(),
                 (
@@ -5885,13 +6246,19 @@ pub fn run() {
                 world_input,
                 magcube_ui::magcube_world_input,
                 tangram_drag_input,
-                sync_tangram_images,
+                (sync_tangram_images, math_odyssey_ui::sync_math_odyssey_canvas, angry_birds_ui::sync_angry_birds_canvas).chain(),
                 (tick, game_sounds).chain(),
                 (sync_game_orientation, layout_camera).chain(),
                 (
                     rebuild_world,
                     magcube_ui::sync_magcube_3d,
                     gatefront_ui::sync_gatefront_3d,
+                    poly_bridge_ui::sync_poly_bridge_3d,
+                    bad_piggies_ui::sync_bad_piggies_3d,
+                    townscaper_ui::sync_townscaper_3d,
+                    world_of_goo_ui::sync_world_of_goo_3d,
+                    mecha_survivor_ui::sync_mecha_survivor_3d,
+                    math_odyssey_ui::sync_math_odyssey_3d,
                     animate_robot,
                     sync_island_robot_billboard,
                     animate_crystals,
@@ -5925,6 +6292,15 @@ pub fn run() {
                 gatefront_ui::animate_gatefront_hud_stats,
                 gatefront_ui::animate_gatefront_hud_projections,
                 gatefront_ui::gatefront_sfx_system,
+                poly_bridge_ui::animate_poly_bridge_hud,
+                poly_bridge_ui::poly_bridge_sfx_system,
+                bad_piggies_ui::animate_bad_piggies_hud,
+                bad_piggies_ui::bad_piggies_sfx_system,
+                townscaper_ui::townscaper_sfx_system,
+                world_of_goo_ui::animate_world_of_goo_hud,
+                world_of_goo_ui::world_of_goo_sfx_system,
+                mecha_survivor_ui::animate_mecha_survivor_hud,
+                mecha_survivor_ui::mecha_survivor_sfx_system,
             )
                 .after(rebuild_ui)
                 .before(capture_preview),
@@ -6960,7 +7336,7 @@ fn layout_camera(
     let Ok((cam_entity, mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
-    if s.mode == GameMode::RabbitHome || s.mode == GameMode::Gatefront {
+    if s.mode == GameMode::RabbitHome || s.mode == GameMode::Gatefront || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds {
         for mut sun_vis in &mut main_sun {
             *sun_vis = Visibility::Hidden;
         }
@@ -7115,6 +7491,75 @@ fn layout_camera(
             &mut commands,
             cam_entity,
             gf_fog_mood,
+        );
+        return;
+    }
+    if s.mode == GameMode::PolyBridge && !s.library_open {
+        poly_bridge_ui::update_poly_bridge_camera(
+            &s.poly_bridge,
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+        );
+        return;
+    }
+    if s.mode == GameMode::BadPiggies && !s.library_open {
+        bad_piggies_ui::update_bad_piggies_camera(
+            &s.bad_piggies,
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+        );
+        return;
+    }
+    if s.mode == GameMode::Townscaper && !s.library_open {
+        townscaper_ui::update_townscaper_camera(
+            &s.townscaper,
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+        );
+        return;
+    }
+    if s.mode == GameMode::WorldOfGoo && !s.library_open {
+        world_of_goo_ui::update_world_of_goo_camera(
+            &s.world_of_goo,
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+        );
+        return;
+    }
+    if s.mode == GameMode::MechaSurvivor && !s.library_open {
+        mecha_survivor_ui::update_mecha_survivor_camera(
+            &s.mecha_survivor,
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+        );
+        return;
+    }
+    if s.mode == GameMode::MathOdyssey && !s.library_open {
+        math_odyssey_ui::update_math_odyssey_camera(
+            &s.math_odyssey,
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+        );
+        return;
+    }
+    if s.mode == GameMode::AngryBirds && !s.library_open {
+        angry_birds_ui::update_angry_birds_camera(
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
         );
         return;
     }
@@ -7649,6 +8094,13 @@ fn rebuild_world(
                     | GameMode::RabbitHome
                     | GameMode::Gatefront
                     | GameMode::GatefrontWeb
+                    | GameMode::PolyBridge
+                    | GameMode::BadPiggies
+                    | GameMode::Townscaper
+                    | GameMode::WorldOfGoo
+                    | GameMode::MechaSurvivor
+                    | GameMode::MathOdyssey
+                    | GameMode::AngryBirds
                     | GameMode::FreeBuild
                     | GameMode::CrystalGarden
             ) {
@@ -7669,7 +8121,7 @@ fn rebuild_world(
         spawn_rabbit_home_3d_scene(&mut commands, &s.rabbit_home, &art.rabbit_3d, &mut meshes, &mut materials);
         return;
     }
-    if s.mode == GameMode::Gatefront || s.mode == GameMode::GatefrontWeb {
+    if s.mode == GameMode::Gatefront || s.mode == GameMode::GatefrontWeb || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds {
         return;
     }
     if s.mode == GameMode::Tetris {
@@ -8780,6 +9232,57 @@ fn tick(
         if s.gatefront.take_ui_rebuild() {
             s.ui_dirty = true;
         }
+        return;
+    }
+    if s.mode == GameMode::PolyBridge {
+        s.poly_bridge.advance(time.delta_secs());
+        if s.poly_bridge.save_dirty {
+            s.poly_bridge.save_dirty = false;
+            s.persist_poly_bridge();
+        }
+        if s.poly_bridge.ui_dirty {
+            s.poly_bridge.ui_dirty = false;
+            s.ui_dirty = true;
+        }
+        return;
+    }
+    if s.mode == GameMode::BadPiggies {
+        s.bad_piggies.advance(time.delta_secs());
+        if s.bad_piggies.save_dirty {
+            s.bad_piggies.save_dirty = false;
+            s.persist_bad_piggies();
+        }
+        if s.bad_piggies.ui_dirty {
+            s.bad_piggies.ui_dirty = false;
+            s.ui_dirty = true;
+        }
+        return;
+    }
+    if s.mode == GameMode::Townscaper {
+        s.townscaper.advance(time.delta_secs());
+        if s.townscaper.save_dirty {
+            s.townscaper.save_dirty = false;
+            s.persist_townscaper();
+        }
+        if s.townscaper.ui_dirty {
+            s.townscaper.ui_dirty = false;
+            s.ui_dirty = true;
+        }
+        return;
+    }
+    if s.mode == GameMode::WorldOfGoo {
+        s.world_of_goo.advance(time.delta_secs());
+        if s.world_of_goo.save_dirty {
+            s.world_of_goo.save_dirty = false;
+            s.persist_world_of_goo();
+        }
+        if s.world_of_goo.ui_dirty {
+            s.world_of_goo.ui_dirty = false;
+            s.ui_dirty = true;
+        }
+        return;
+    }
+    if s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds {
         return;
     }
     if s.mode == GameMode::FruitNinja {
@@ -10046,6 +10549,13 @@ fn normalize_game_buttons(
             | GameMode::Island
             | GameMode::CrystalGarden
             | GameMode::FreeBuild
+            | GameMode::PolyBridge
+            | GameMode::BadPiggies
+            | GameMode::Townscaper
+            | GameMode::WorldOfGoo
+            | GameMode::MechaSurvivor
+            | GameMode::MathOdyssey
+            | GameMode::AngryBirds
     ) && !session.library_open
     {
         return;
@@ -11898,6 +12408,27 @@ fn buttons(
             Action::Gatefront(a) => {
                 gatefront_ui::apply_gatefront_action(&mut s, a);
             }
+            Action::PolyBridge(a) => {
+                poly_bridge_ui::apply_poly_bridge_action(&mut s, a);
+            }
+            Action::BadPiggies(a) => {
+                bad_piggies_ui::apply_bad_piggies_action(&mut s, a);
+            }
+            Action::Townscaper(a) => {
+                townscaper_ui::apply_townscaper_action(&mut s, a);
+            }
+            Action::WorldOfGoo(a) => {
+                world_of_goo_ui::apply_world_of_goo_action(&mut s, a);
+            }
+            Action::MechaSurvivor(a) => {
+                mecha_survivor_ui::apply_mecha_survivor_action(&mut s, a);
+            }
+            Action::MathOdyssey(a) => {
+                math_odyssey_ui::apply_math_odyssey_action(&mut s, a);
+            }
+            Action::AngryBirds(a) => {
+                angry_birds_ui::apply_angry_birds_action(&mut s, a);
+            }
             Action::ToggleFreeBuildTop => {
                 if s.mode == GameMode::FreeBuild {
                     s.freebuild_v2.apply(freebuild_v2::FbAction::ToggleTopView);
@@ -13015,8 +13546,17 @@ fn rebuild_ui(
     layout: Res<Layout>,
     library_order: Res<LibraryOrder>,
     ui_scale: Res<UiScale>,
-    gf_assets: Option<Res<gatefront_ui::GatefrontAssets>>,
+    extra_assets: (
+        Option<Res<gatefront_ui::GatefrontAssets>>,
+        Option<Res<poly_bridge_ui::PolyBridgeAssets>>,
+        Option<Res<bad_piggies_ui::BadPiggiesAssets>>,
+        Option<Res<world_of_goo_ui::WorldOfGooAssets>>,
+        Option<Res<mecha_survivor_ui::MechaSurvivorAssets>>,
+        Option<Res<math_odyssey_ui::MathOdysseyAssets>>,
+        Option<Res<angry_birds_ui::AngryBirdsAssets>>,
+    ),
 ) {
+    let (gf_assets, pb_assets, bp_assets, wog_assets, ms_assets, mo_assets, ab_assets) = extra_assets;
     if !s.ui_dirty && !layout.is_changed() {
         return;
     }
@@ -13296,6 +13836,82 @@ fn rebuild_ui(
             &s,
             &art,
             gf_assets.as_deref(),
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::PolyBridge {
+        poly_bridge_ui::poly_bridge_ui(
+            &mut commands,
+            &s,
+            &art,
+            pb_assets.as_deref(),
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::BadPiggies {
+        bad_piggies_ui::bad_piggies_ui(
+            &mut commands,
+            &s,
+            &art,
+            bp_assets.as_deref(),
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::Townscaper {
+        townscaper_ui::townscaper_ui(
+            &mut commands,
+            &s,
+            &art,
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::WorldOfGoo {
+        world_of_goo_ui::world_of_goo_ui(
+            &mut commands,
+            &s,
+            &art,
+            wog_assets.as_deref(),
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::MechaSurvivor {
+        mecha_survivor_ui::mecha_survivor_ui(
+            &mut commands,
+            &s,
+            &art,
+            ms_assets.as_deref(),
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::MathOdyssey {
+        math_odyssey_ui::math_odyssey_ui(
+            &mut commands,
+            &s,
+            &art,
+            mo_assets.as_deref(),
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::AngryBirds {
+        angry_birds_ui::angry_birds_ui(
+            &mut commands,
+            &s,
+            &art,
+            ab_assets.as_deref(),
             layout.width / ui_scale.0,
             layout.height / ui_scale.0,
         );
@@ -24787,6 +25403,98 @@ fn library_icon(parent: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                     block(icon, 26., 27., 20., 8., 2., Color::srgb(0.06, 0.14, 0.28));
                     block(icon, 18., 46., 36., 8., 4., gold);
                 }
+                GameMode::PolyBridge => {
+                    let wood = Color::srgb(0.84, 0.60, 0.34);
+                    let road = Color::srgb(0.24, 0.28, 0.33);
+                    let anchor = Color::srgb(0.90, 0.29, 0.23);
+                    let water = Color::srgb(0.32, 0.72, 0.80);
+                    block(icon, 6., 44., 60., 16., 4., water);
+                    block(icon, 8., 33., 56., 9., 2., road);
+                    block(icon, 16., 18., 40., 6., 2., wood);
+                    block(icon, 16., 18., 6., 18., 2., wood);
+                    block(icon, 33., 18., 6., 18., 2., wood);
+                    block(icon, 50., 18., 6., 18., 2., wood);
+                    block(icon, 6., 31., 10., 10., 5., anchor);
+                    block(icon, 56., 31., 10., 10., 5., anchor);
+                }
+                GameMode::BadPiggies => {
+                    let wood = Color::srgb(0.78, 0.54, 0.28);
+                    let wheel = Color::srgb(0.16, 0.19, 0.23);
+                    let rocket = Color::srgb(0.90, 0.22, 0.18);
+                    let green = Color::srgb(0.38, 0.82, 0.26);
+                    block(icon, 20., 26., 34., 18., 3., wood);
+                    block(icon, 28., 16., 18., 14., 7., green);
+                    block(icon, 10., 31., 14., 8., 4., rocket);
+                    block(icon, 22., 40., 14., 14., 7., wheel);
+                    block(icon, 40., 40., 14., 14., 7., wheel);
+                }
+                GameMode::Townscaper => {
+                    let stone = Color::srgb(0.84, 0.80, 0.72);
+                    let red = Color::srgb(0.78, 0.30, 0.24);
+                    let cream = Color::srgb(0.95, 0.90, 0.80);
+                    let roof = Color::srgb(0.68, 0.28, 0.18);
+                    let sea = Color::srgb(0.28, 0.72, 0.80);
+                    block(icon, 12., 48., 48., 10., 4., sea);
+                    block(icon, 16., 40., 40., 10., 2., stone);
+                    block(icon, 18., 28., 18., 14., 2., red);
+                    block(icon, 16., 22., 22., 8., 3., roof);
+                    block(icon, 38., 18., 14., 24., 2., cream);
+                    block(icon, 38., 25., 14., 6., 1., red);
+                    block(icon, 36., 12., 18., 8., 4., roof);
+                }
+                GameMode::WorldOfGoo => {
+                    let goo = Color::srgb(0.12, 0.14, 0.18);
+                    let green = Color::srgb(0.28, 0.78, 0.30);
+                    let pink = Color::srgb(0.94, 0.38, 0.58);
+                    let eye = Color::WHITE;
+                    block(icon, 16., 38., 40., 6., 3., goo);
+                    block(icon, 16., 32., 18., 18., 9., goo);
+                    block(icon, 38., 32., 18., 18., 9., goo);
+                    block(icon, 26., 18., 20., 20., 10., green);
+                    block(icon, 44., 10., 12., 15., 6., pink);
+                    block(icon, 31., 24., 4., 4., 2., eye);
+                    block(icon, 37., 24., 4., 4., 2., eye);
+                }
+                GameMode::MechaSurvivor => {
+                    let orange = Color::srgb(0.96, 0.44, 0.16);
+                    let blue = Color::srgb(0.18, 0.46, 0.88);
+                    let cyan = Color::srgb(0.38, 0.92, 1.0);
+                    let white_armor = Color::srgb(0.94, 0.96, 1.0);
+                    block(icon, 10., 10., 52., 52., 26., orange);
+                    block(icon, 16., 16., 40., 40., 20., Color::srgb(0.12, 0.16, 0.24));
+                    block(icon, 24., 22., 24., 26., 6., white_armor);
+                    block(icon, 18., 24., 10., 16., 4., blue);
+                    block(icon, 44., 24., 10., 16., 4., blue);
+                    block(icon, 28., 26., 16., 6., 3., cyan);
+                }
+                GameMode::MathOdyssey => {
+                    let em = Color::srgb(0.06, 0.62, 0.44);
+                    let bl = Color::srgb(0.20, 0.48, 0.94);
+                    let am = Color::srgb(0.96, 0.66, 0.14);
+                    block(icon, 10., 10., 52., 52., 14., em);
+                    block(icon, 16., 16., 40., 40., 8., white);
+                    block(icon, 22., 24., 12., 10., 3., em);
+                    block(icon, 22., 38., 22., 10., 3., bl);
+                    block(icon, 46., 38., 8., 10., 3., am);
+                    block(icon, 38., 22., 16., 12., 3., Color::srgb(0.99, 0.92, 0.72));
+                }
+                GameMode::AngryBirds => {
+                    let red = Color::srgb(0.88, 0.12, 0.28);
+                    let dark_red = Color::srgb(0.55, 0.06, 0.16);
+                    let cream = Color::srgb(0.99, 0.95, 0.78);
+                    let beak = Color::srgb(0.96, 0.62, 0.04);
+                    let brow = Color::srgb(0.10, 0.12, 0.16);
+                    block(icon, 10., 10., 52., 52., 26., dark_red);
+                    block(icon, 13., 13., 46., 46., 23., red);
+                    block(icon, 20., 40., 32., 16., 8., cream);
+                    block(icon, 21., 27., 12., 12., 6., white);
+                    block(icon, 37., 27., 12., 12., 6., white);
+                    block(icon, 25., 31., 5., 5., 3., brow);
+                    block(icon, 41., 31., 5., 5., 3., brow);
+                    block(icon, 19., 22., 16., 5., 2., brow);
+                    block(icon, 36., 22., 16., 5., 2., brow);
+                    block(icon, 32., 36., 16., 9., 4., beak);
+                }
                 GameMode::PixelAssault => {
                     block(icon, 15., 25., 29., 15., 3., white);
                     block(icon, 42., 28., 20., 7., 2., white);
@@ -25150,6 +25858,13 @@ fn sync_game_orientation(
             | GameMode::BubbleBomber
             | GameMode::Gatefront
             | GameMode::GatefrontWeb
+            | GameMode::PolyBridge
+            | GameMode::BadPiggies
+            | GameMode::Townscaper
+            | GameMode::WorldOfGoo
+            | GameMode::MechaSurvivor
+            | GameMode::MathOdyssey
+            | GameMode::AngryBirds
     ) && !s.library_open;
     // Lock orientation by default: only the few portrait-native games use portrait;
     // everything else (including the game library) stays locked to landscape.

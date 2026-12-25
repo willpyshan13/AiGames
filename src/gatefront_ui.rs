@@ -4,10 +4,11 @@
 
 use super::*;
 use crate::gatefront_game::{
-    format_comma, BossLaserPhase, BulletStyle, CardRarity, EnemyKind, GatefrontCard, GatefrontGame,
-    GatefrontModal, GatefrontPlayMode, GatefrontScreen, GatefrontSfx, GatefrontWeapon,
-    PopupTone, SceneryKind, SceneryProp, ShockwaveTone, SparkKind, UpgradeKind, BOSS_Z,
-    BRIDGE_HALF_W, PRESET_CALLSIGNS, REROLL_COST, SQUAD_Z,
+    format_comma, BattlefieldSummon, BossLaserPhase, BulletStyle, CardRarity, EnemyKind,
+    GatefrontCard, GatefrontGame, GatefrontModal, GatefrontPlayMode, GatefrontScreen,
+    GatefrontSfx, GatefrontWeapon, PopupTone, RoadBarrier, SceneryKind, SceneryProp,
+    ShockwaveTone, SparkKind, SummonKind, UpgradeKind, BOSS_Z, BRIDGE_HALF_W, PRESET_CALLSIGNS,
+    REROLL_COST, SQUAD_Z,
 };
 use bevy::image::{
     ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
@@ -3075,6 +3076,127 @@ fn spawn_scenery_prop(commands: &mut Commands, a: &GatefrontAssets, p: &SceneryP
     }
 }
 
+fn spawn_road_barrier(commands: &mut Commands, a: &GatefrontAssets, b: &RoadBarrier) {
+    let by = bridge_y(b.z);
+    let pitch = bridge_slope_pitch(b.z);
+    let w = b.half_w * 2.0;
+    let body_mat = if b.flash > 0.0 {
+        a.enemy_flash.clone()
+    } else {
+        a.armor_dark.clone()
+    };
+    commands.spawn((
+        GatefrontDyn,
+        Mesh3d(a.bevel.clone()),
+        MeshMaterial3d(body_mat),
+        Transform::from_xyz(b.x, by + 0.56, b.z)
+            .with_rotation(Quat::from_rotation_x(pitch))
+            .with_scale(Vec3::new(w, 1.05, 0.72)),
+    ));
+    commands.spawn((
+        GatefrontDyn,
+        Mesh3d(a.cube.clone()),
+        MeshMaterial3d(a.hazard_mat.clone()),
+        Transform::from_xyz(b.x, by + 1.06, b.z)
+            .with_rotation(Quat::from_rotation_x(pitch))
+            .with_scale(Vec3::new(w + 0.08, 0.30, 0.80)),
+    ));
+    for side in [-1.0_f32, 1.0] {
+        commands.spawn((
+            GatefrontDyn,
+            Mesh3d(a.sphere.clone()),
+            MeshMaterial3d(a.rail_laser_mat.clone()),
+            Transform::from_xyz(b.x + side * (b.half_w - 0.12), by + 1.32, b.z)
+                .with_scale(Vec3::splat(0.24)),
+        ));
+    }
+}
+
+fn spawn_summon(commands: &mut Commands, a: &GatefrontAssets, s: &BattlefieldSummon, time: f32) {
+    let by = bridge_y(s.z);
+    match s.kind {
+        SummonKind::MechBeast => {
+            let bob = (time * 12.0 + s.x).sin().abs() * 0.08;
+            // Ground shadow
+            commands.spawn((
+                GatefrontDyn,
+                Mesh3d(a.plane.clone()),
+                MeshMaterial3d(a.shadow_disc_mat.clone()),
+                Transform::from_xyz(s.x, by + 0.03, s.z).with_scale(Vec3::new(1.5, 1.0, 1.9)),
+            ));
+            // Sleek cobalt/gold assault beast body
+            commands.spawn((
+                GatefrontDyn,
+                Mesh3d(a.bevel.clone()),
+                MeshMaterial3d(a.armor_blue.clone()),
+                Transform::from_xyz(s.x, by + 0.72 + bob, s.z).with_scale(Vec3::new(0.86, 0.62, 1.48)),
+            ));
+            // Gold armored head + glowing cyan visor
+            commands.spawn((
+                GatefrontDyn,
+                Mesh3d(a.bevel.clone()),
+                MeshMaterial3d(a.armor_gold.clone()),
+                Transform::from_xyz(s.x, by + 0.92 + bob, s.z - 0.84).with_scale(Vec3::new(0.68, 0.48, 0.64)),
+            ));
+            commands.spawn((
+                GatefrontDyn,
+                Mesh3d(a.cube.clone()),
+                MeshMaterial3d(a.visor_cyan.clone()),
+                Transform::from_xyz(s.x, by + 0.96 + bob, s.z - 1.18).with_scale(Vec3::new(0.50, 0.14, 0.08)),
+            ));
+            // Dorsal plasma blade spine
+            commands.spawn((
+                GatefrontDyn,
+                Mesh3d(a.cube.clone()),
+                MeshMaterial3d(a.bolt_cyan.clone()),
+                Transform::from_xyz(s.x, by + 1.14 + bob, s.z + 0.10).with_scale(Vec3::new(0.18, 0.24, 1.10)),
+            ));
+            // 4 animated stride legs
+            let st = (time * 14.0).sin() * 0.22;
+            for (lx, lz, sg) in [(-0.42_f32, -0.48_f32, 1.0_f32), (0.42, -0.48, -1.0), (-0.42, 0.48, -1.0), (0.42, 0.48, 1.0)] {
+                commands.spawn((
+                    GatefrontDyn,
+                    Mesh3d(a.cube.clone()),
+                    MeshMaterial3d(a.armor_dark.clone()),
+                    Transform::from_xyz(s.x + lx, by + 0.34, s.z + lz + st * sg).with_scale(Vec3::new(0.22, 0.64, 0.26)),
+                ));
+            }
+        }
+        SummonKind::Gunship => {
+            let hy = by + 4.15 + (time * 5.2 + s.x).sin() * 0.18;
+            let roll = (-s.vx * 0.06).clamp(-0.22, 0.22);
+            // Fuselage
+            commands.spawn((
+                GatefrontDyn,
+                Mesh3d(a.bevel.clone()),
+                MeshMaterial3d(a.jet_hull_mat.clone()),
+                Transform::from_xyz(s.x, hy, s.z)
+                    .with_rotation(Quat::from_rotation_z(roll))
+                    .with_scale(Vec3::new(1.10, 0.62, 2.35)),
+            ));
+            // Gold canopy + wing crossbeam
+            commands.spawn((
+                GatefrontDyn,
+                Mesh3d(a.bevel.clone()),
+                MeshMaterial3d(a.armor_gold.clone()),
+                Transform::from_xyz(s.x, hy + 0.05, s.z + 0.10)
+                    .with_rotation(Quat::from_rotation_z(roll))
+                    .with_scale(Vec3::new(3.15, 0.16, 0.68)),
+            ));
+            // Twin spinning rotor discs + glowing cyan thruster pods
+            for side in [-1.45_f32, 1.45] {
+                commands.spawn((
+                    GatefrontDyn,
+                    Mesh3d(a.cyl.clone()),
+                    MeshMaterial3d(a.visor_cyan.clone()),
+                    Transform::from_xyz(s.x + side, hy + 0.18, s.z + 0.05)
+                        .with_scale(Vec3::new(1.05, 0.06, 1.05)),
+                ));
+            }
+        }
+    }
+}
+
 fn spawn_dynamic_entities(
     commands: &mut Commands,
     a: &GatefrontAssets,
@@ -3084,6 +3206,14 @@ fn spawn_dynamic_entities(
     // Dynamic streaming roadside, overhead & sky scenery props
     for prop in &gf.scenery {
         spawn_scenery_prop(commands, a, prop);
+    }
+    // Tactical destructible/grazeable road barriers
+    for br in &gf.barriers {
+        spawn_road_barrier(commands, a, br);
+    }
+    // Autonomous battlefield summons (MechBeast & Gunship)
+    for sum in &gf.summons {
+        spawn_summon(commands, a, sum, gf.run_time);
     }
     let bank = (-gf.squad_vx * 0.025).clamp(-0.16, 0.16);
     let visible_troopers = (gf.squad_count as usize).clamp(1, 13);
@@ -3901,7 +4031,7 @@ fn spawn_gate_pair(
         let active_lane = (idx == 0 && squad_x < 0.0) || (idx == 1 && squad_x >= 0.0);
         let spill_mat = if !panel.is_blue() {
             a.gate_spill_red.clone()
-        } else if panel.is_weapon_gate() || panel.is_ammo_gate() {
+        } else if panel.is_weapon_gate() || panel.is_ammo_gate() || panel.is_summon_gate() {
             a.gate_spill_blue.clone()
         } else if matches!(panel.effect, crate::gatefront_game::GateEffect::Multiply(_)) && panel.converted {
             a.gate_spill_blue.clone()
@@ -3932,6 +4062,8 @@ fn spawn_gate_pair(
             a.rail_laser_mat.clone()
         } else if panel.is_weapon_gate() {
             a.armor_gold.clone()
+        } else if panel.is_summon_gate() {
+            a.emerald_glow.clone()
         } else if panel.is_ammo_gate() {
             a.led_amber_mat.clone()
         } else if g.is_floor && active_lane {
@@ -5125,7 +5257,7 @@ fn spawn_common_battle_bottom(
     });
 
     // Display-only gold-top Weapon Card (weapons swap via roguelite breakthrough cards, matching engine.js)
-    let wep_card = panel(parent, (20.0, 628.0, 316.0, 74.0), NAVY_GLASS, GOLD, 10.0, 2.0, k);
+    let wep_card = panel(parent, (20.0, 628.0, 356.0, 74.0), NAVY_GLASS, GOLD, 10.0, 2.0, k);
     parent.commands().entity(wep_card).with_children(|w| {
         w.spawn(Node {
             width: Val::Percent(100.0),
@@ -5153,7 +5285,9 @@ fn spawn_common_battle_bottom(
                 ));
                 col.spawn((
                     GfHudWepSub,
-                    Text::new(if !gf.fused_modules.is_empty() {
+                    Text::new(if let Some(&syn) = gf.active_synergies.last() {
+                        format!("共鸣 {} · ×{bullets} {}", syn.name(), gf.ammo_kind.map(|(a, _)| a.name()).unwrap_or(wep.ammo_label()))
+                    } else if !gf.fused_modules.is_empty() {
                         let names: Vec<&str> = gf.fused_modules.iter().take(2).map(|m| m.weapon.name()).collect();
                         if let Some((ammo, r)) = gf.ammo_kind {
                             format!("{} Lv.{r} · 副炮 {}", ammo.name(), names.join("/"))
@@ -7129,7 +7263,9 @@ pub(super) fn animate_gatefront_hud_stats(
         gf.total_range_m()
     );
     let wep_name = format!("{}阶 {}", gf.gun_visual_tier() + 1, gf.active_weapon.name());
-    let wep_sub = if !gf.fused_modules.is_empty() {
+    let wep_sub = if let Some(&syn) = gf.active_synergies.last() {
+        format!("共鸣 {} · ×{} {}", syn.name(), gf.current_bullets(), gf.ammo_kind.map(|(a, _)| a.name()).unwrap_or(gf.active_weapon.ammo_label()))
+    } else if !gf.fused_modules.is_empty() {
         let names: Vec<&str> = gf.fused_modules.iter().take(2).map(|m| m.weapon.name()).collect();
         if let Some((ammo, r)) = gf.ammo_kind {
             format!("{} Lv.{r} · 副炮 {}", ammo.name(), names.join("/"))
@@ -7435,6 +7571,8 @@ pub(super) fn animate_gatefront_hud_projections(
                     (Color::srgba(0.42, 0.06, 0.18, 0.78), CRIMSON, Color::srgb(0.99, 0.80, 0.84))
                 } else if panel.is_weapon_gate() {
                     (Color::srgba(0.32, 0.18, 0.04, 0.82), GOLD_BRIGHT, Color::srgb(1.0, 0.94, 0.72))
+                } else if panel.is_summon_gate() {
+                    (Color::srgba(0.05, 0.34, 0.36, 0.84), EMERALD, Color::srgb(0.80, 1.0, 0.96))
                 } else if panel.is_ammo_gate() {
                     (Color::srgba(0.18, 0.10, 0.36, 0.82), CYAN_BRIGHT, Color::srgb(0.88, 0.96, 1.0))
                 } else if is_blue_mult {

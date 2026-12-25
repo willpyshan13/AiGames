@@ -1527,6 +1527,108 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             });
             p.push_back(QaStep::Wait(30));
         }
+        GameMode::PolyBridge => {
+            click(&mut p, PolyBridge(poly_bridge_ui::PolyBridgeAction::StartSim));
+            check(&mut p, "桥梁进入发车测试", |s| s.poly_bridge.is_simulating());
+            p.push_back(QaStep::Wait(25));
+            click(&mut p, PolyBridge(poly_bridge_ui::PolyBridgeAction::StopSim));
+        }
+        GameMode::BadPiggies => {
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::StartSim));
+            p.push_back(QaStep::Wait(20));
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::StopSim));
+        }
+        GameMode::Townscaper => {
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::SelectColor(0)));
+            check(&mut p, "切换建筑颜色生效", |s| s.townscaper.save.selected_color == 0);
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::ToggleGrid));
+            check(&mut p, "隐藏海面网格", |s| !s.townscaper.save.show_grid);
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::ToggleGrid));
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::CycleMood));
+            check(&mut p, "切换光影至落日", |s| s.townscaper.save.mood == townscaper_game::TimeMood::Sunset);
+            p.push_back(QaStep::Wait(10));
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::TogglePhoto));
+            check(&mut p, "进入拍照模式", |s| s.townscaper.photo_mode);
+            p.push_back(QaStep::Shot("photo"));
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::TogglePhoto));
+            check(&mut p, "退出拍照模式", |s| !s.townscaper.photo_mode);
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::ClearTown));
+            check(&mut p, "清空海岛归零", |s| s.townscaper.total_blocks() == 0);
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::Undo));
+            check(&mut p, "撤销恢复建筑", |s| s.townscaper.total_blocks() > 50);
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::LoadPreset));
+            check(&mut p, "载入预设海岛", |s| s.townscaper.total_blocks() > 50);
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::ZoomIn));
+            click(&mut p, Townscaper(townscaper_ui::TownscaperAction::ResetCamera));
+            p.push_back(QaStep::Wait(8));
+        }
+        GameMode::WorldOfGoo => {
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SetCameraPreset(world_of_goo_game::WogCameraPreset::SideEng)));
+            check(&mut p, "切换工程侧视", |s| s.world_of_goo.cam_preset == world_of_goo_game::WogCameraPreset::SideEng);
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SetCameraPreset(world_of_goo_game::WogCameraPreset::FreeOrbit)));
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SetCameraPreset(world_of_goo_game::WogCameraPreset::Depth3D)));
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::ToggleLevels));
+            check(&mut p, "打开关卡抽屉", |s| s.world_of_goo.level_drawer_open);
+            p.push_back(QaStep::Shot("levels"));
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SelectLevel(0)));
+            check(&mut p, "切换到第1关", |s| s.world_of_goo.level_idx == 0);
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::ToggleLevels));
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SelectLevel(4)));
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::Undo));
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::Retry));
+            p.push_back(QaStep::Wait(10));
+        }
+        GameMode::MechaSurvivor => {
+            click(&mut p, MechaSurvivor(mecha_survivor_ui::MechaSurvivorAction::OpenHangar));
+            check(&mut p, "打开永久天赋页", |s| s.mecha_survivor.screen == mecha_survivor_game::MsScreen::Hangar);
+            p.push_back(QaStep::Shot("hangar"));
+            click(&mut p, MechaSurvivor(mecha_survivor_ui::MechaSurvivorAction::StartRun(mecha_survivor_game::MsRunMode::Standard)));
+            check(&mut p, "开始标准战斗", |s| s.mecha_survivor.screen == mecha_survivor_game::MsScreen::Playing);
+            click(&mut p, MechaSurvivor(mecha_survivor_ui::MechaSurvivorAction::TogglePause));
+            check(&mut p, "进入暂停菜单", |s| s.mecha_survivor.screen == mecha_survivor_game::MsScreen::Paused);
+            click(&mut p, MechaSurvivor(mecha_survivor_ui::MechaSurvivorAction::TogglePause));
+            p.push_back(QaStep::Wait(10));
+        }
+        GameMode::MathOdyssey => {
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::OpenCodex));
+            check(&mut p, "打开数学模型图鉴", |s| s.math_odyssey.screen == math_odyssey_game::MoScreen::Codex);
+            p.push_back(QaStep::Shot("codex"));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::GoMap));
+            check(&mut p, "返回3D群岛地图", |s| s.math_odyssey.screen == math_odyssey_game::MoScreen::Map);
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::EnterLesson(12)));
+            check(&mut p, "进入阶梯周长互动课", |s| s.math_odyssey.screen == math_odyssey_game::MoScreen::Lesson && s.math_odyssey.active_lesson == 12);
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::ToggleAltVariant));
+            p.push_back(QaStep::Shot("explain"));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::GoMap));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::OpenCodex));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::SelectCodexModel(34)));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::CodexPracticeTransfer(34)));
+            check(&mut p, "进入鸡兔同笼举一反三", |s| s.math_odyssey.screen == math_odyssey_game::MoScreen::Lesson && s.math_odyssey.active_lesson == 34);
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::SelectVariation(2)));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::GoMap));
+            p.push_back(QaStep::Wait(8));
+        }
+        GameMode::AngryBirds => {
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::SelectLevel(3)));
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::StartSelectedLevel));
+            check(&mut p, "进入第 1-4 关猪王木堡", |s| {
+                s.angry_birds.screen == angry_birds_game::AbScreen::Battle && s.angry_birds.active_level == 3
+            });
+            p.push_back(QaStep::Wait(8));
+            p.push_back(QaStep::Shot("battle"));
+            p.push_back(QaStep::Point(Area::Window, Vec2::new(0.16, 0.67), Vec2::new(0.10, 0.74), 12));
+            p.push_back(QaStep::Wait(24));
+            p.push_back(QaStep::Point(Area::Window, Vec2::new(0.50, 0.40), Vec2::new(0.50, 0.40), 2));
+            p.push_back(QaStep::Wait(55));
+            p.push_back(QaStep::Shot("flight"));
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::RestartLevel));
+            p.push_back(QaStep::Wait(10));
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::BackToLevels));
+            check(&mut p, "返回怒鸟弹弓选关", |s| {
+                s.angry_birds.screen == angry_birds_game::AbScreen::LevelSelect
+            });
+            p.push_back(QaStep::Wait(6));
+        }
     }
     p.push_back(QaStep::Shot("checked"));
     if !matches!(s.mode, GameMode::Descent | GameMode::GoldRunner) {
@@ -2879,6 +2981,20 @@ fn input(
         QaStep::Library => {
             if available(Action::Library) {
                 qa.steps.push_front(QaStep::Click(Action::Library));
+            } else if available(Action::Townscaper(townscaper_ui::TownscaperAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::Townscaper(townscaper_ui::TownscaperAction::BackToLibrary)));
+            } else if available(Action::WorldOfGoo(world_of_goo_ui::WorldOfGooAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::WorldOfGoo(world_of_goo_ui::WorldOfGooAction::BackToLibrary)));
+            } else if available(Action::MechaSurvivor(mecha_survivor_ui::MechaSurvivorAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::MechaSurvivor(mecha_survivor_ui::MechaSurvivorAction::BackToLibrary)));
+            } else if available(Action::MathOdyssey(math_odyssey_ui::MathOdysseyAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::MathOdyssey(math_odyssey_ui::MathOdysseyAction::BackToLibrary)));
+            } else if available(Action::AngryBirds(angry_birds_ui::AngryBirdsAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::AngryBirds(angry_birds_ui::AngryBirdsAction::BackToLibrary)));
+            } else if available(Action::BadPiggies(bad_piggies_ui::BadPiggiesAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::BadPiggies(bad_piggies_ui::BadPiggiesAction::BackToLibrary)));
+            } else if available(Action::PolyBridge(poly_bridge_ui::PolyBridgeAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::PolyBridge(poly_bridge_ui::PolyBridgeAction::BackToLibrary)));
             } else if s.mode == GameMode::BubbleBomber && available(Action::BomberTogglePause) {
                 qa.steps.push_front(QaStep::Click(Action::Library));
                 qa.steps

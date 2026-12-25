@@ -1,0 +1,1614 @@
+//! 《怒鸟弹弓》1:1 设计稿 UI、输入交互、实时 HUD 同步与 60-FPS 矢量画面托管。
+//! 严格还原已确认设计稿（1568×720 手机横屏）：
+//!   - `design_angry_birds_levels.png`（选关 + 5 鸟技能图鉴）
+//!   - `design_angry_birds_battle.png`（实机弹弓玩法）
+
+use super::*;
+use crate::angry_birds_canvas::{
+    self, HudIcon, AB_CH, AB_CW, ICON_SZ, PORTRAIT_SZ, THUMB_H, THUMB_W,
+};
+use crate::angry_birds_game::{
+    level_def, AbOutcome, AbScreen, BirdKind, TurnPhase, DESIGN_H, DESIGN_W, SLING_X, SLING_Y,
+    TOTAL_LEVELS,
+};
+use bevy::image::ImageSampler;
+use bevy::render::render_asset::RenderAssetUsages;
+
+const SKY_BG: Color = Color::srgb(0.369, 0.722, 0.941);
+const IVORY: Color = Color::srgba(1.0, 0.996, 0.973, 0.96);
+const IVORY_SOFT: Color = Color::srgb(0.980, 0.957, 0.894);
+const IVORY_LIP: Color = Color::srgba(0.690, 0.596, 0.447, 0.52);
+const INK: Color = Color::srgb(0.086, 0.157, 0.243);
+const MUTED: Color = Color::srgb(0.361, 0.439, 0.533);
+const EMERALD: Color = Color::srgb(0.035, 0.612, 0.420);
+const EMERALD_LIP: Color = Color::srgb(0.027, 0.455, 0.310);
+const EMERALD_SOFT: Color = Color::srgb(0.925, 0.992, 0.961);
+const EMERALD_EDGE: Color = Color::srgb(0.431, 0.906, 0.718);
+const GREEN_BTN: Color = Color::srgb(0.055, 0.627, 0.337);
+const GREEN_LIP: Color = Color::srgb(0.035, 0.447, 0.235);
+const AMBER: Color = Color::srgb(0.961, 0.620, 0.043);
+const AMBER_DARK: Color = Color::srgb(0.706, 0.325, 0.035);
+const AMBER_CREAM: Color = Color::srgb(1.0, 0.929, 0.753);
+const AMBER_TITLE: Color = Color::srgb(0.573, 0.251, 0.055);
+const SKY_BTN: Color = Color::srgb(0.145, 0.537, 0.910);
+const SKY_LIP: Color = Color::srgb(0.086, 0.365, 0.659);
+const CRIMSON: Color = Color::srgb(0.882, 0.114, 0.282);
+const CRIMSON_DARK: Color = Color::srgb(0.624, 0.071, 0.224);
+const STAR_ON: Color = Color::srgb(0.961, 0.620, 0.043);
+const STAR_OFF: Color = Color::srgb(0.796, 0.835, 0.882);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AngryBirdsAction {
+    BackToLibrary,
+    SelectChapter(usize),
+    SelectLevel(usize),
+    StartSelectedLevel,
+    RestartLevel,
+    ToggleZoom,
+    BackToLevels,
+    NextLevel,
+}
+
+pub(super) fn apply_angry_birds_action(s: &mut Session, action: AngryBirdsAction) {
+    let g = &mut s.angry_birds;
+    match action {
+        AngryBirdsAction::BackToLibrary => {
+            s.library_open = true;
+            s.world_dirty = true;
+            s.ui_dirty = true;
+            return;
+        }
+        AngryBirdsAction::SelectChapter(ch) => {
+            if ch == 0 {
+                g.save.selected_chapter = 0;
+                g.chapter_notice = None;
+                g.chapter_notice_timer = 0.0;
+            } else {
+                g.chapter_notice = Some("第 2/3 章待确认后开放，当前先体验 1~6 关");
+                g.chapter_notice_timer = 2.6;
+            }
+            g.ui_dirty = true;
+        }
+        AngryBirdsAction::SelectLevel(idx) => {
+            if g.preview_lock_last && idx == TOTAL_LEVELS - 1 {
+                return;
+            }
+            if g.save.selected_level == idx {
+                g.load_level(idx, true);
+            } else {
+                g.save.selected_level = idx.min(TOTAL_LEVELS - 1);
+                g.save_dirty = true;
+            }
+            g.ui_dirty = true;
+        }
+        AngryBirdsAction::StartSelectedLevel => {
+            let idx = g.save.selected_level.min(TOTAL_LEVELS - 1);
+            g.preview_lock_last = false;
+            g.thumbs_dirty = true;
+            g.load_level(idx, true);
+        }
+        AngryBirdsAction::RestartLevel => {
+            let idx = g.active_level;
+            g.load_level(idx, true);
+        }
+        AngryBirdsAction::ToggleZoom => {
+            g.toggle_zoom();
+        }
+        AngryBirdsAction::BackToLevels => {
+            g.screen = AbScreen::LevelSelect;
+            g.outcome = AbOutcome::Playing;
+            g.ui_dirty = true;
+        }
+        AngryBirdsAction::NextLevel => {
+            let next = (g.active_level + 1).min(TOTAL_LEVELS - 1);
+            g.load_level(next, true);
+        }
+    }
+    if s.angry_birds.save_dirty {
+        s.angry_birds.save_dirty = false;
+        s.persist_angry_birds();
+    }
+    if s.angry_birds.ui_dirty {
+        s.angry_birds.ui_dirty = false;
+        s.ui_dirty = true;
+    }
+}
+
+#[derive(Resource)]
+pub(super) struct AngryBirdsAssets {
+    battle_bg_buf: Vec<u8>,
+    battle_canvas: Handle<Image>,
+    levels_bg_canvas: Handle<Image>,
+    level_thumbs: [Handle<Image>; TOTAL_LEVELS],
+    bird_portraits: [Handle<Image>; 5],
+    icon_back: Handle<Image>,
+    icon_retry: Handle<Image>,
+    icon_zoom: Handle<Image>,
+}
+
+#[derive(Resource, Default)]
+pub(super) struct AngryBirdsInputState {
+    dragging: bool,
+    active_touch: Option<u64>,
+    last_lock_flag: bool,
+}
+
+#[derive(Component)]
+pub(super) struct AbScoreText;
+
+#[derive(Component)]
+pub(super) struct AbSubScoreText;
+
+#[derive(Component)]
+pub(super) struct AbStarFill;
+
+#[derive(Component)]
+pub(super) struct AbStarIcon(u8);
+
+#[derive(Component)]
+pub(super) struct AbBirdTitle;
+
+#[derive(Component)]
+pub(super) struct AbBirdSub;
+
+#[derive(Component)]
+pub(super) struct AbBirdBadgeImg;
+
+#[derive(Component)]
+pub(super) struct AbBirdBadgeBox;
+
+fn make_image(w: usize, h: usize, data: Vec<u8>) -> Image {
+    let mut img = Image::new(
+        Extent3d {
+            width: w as u32,
+            height: h as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    img.sampler = ImageSampler::linear();
+    img
+}
+
+pub(super) fn setup_angry_birds_assets(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let battle_bg_buf = angry_birds_canvas::render_battle_bg();
+    let battle_canvas = images.add(make_image(AB_CW, AB_CH, battle_bg_buf.clone()));
+    let levels_bg_canvas = images.add(make_image(AB_CW, AB_CH, angry_birds_canvas::render_levels_bg()));
+    let level_thumbs = std::array::from_fn(|i| {
+        images.add(make_image(THUMB_W, THUMB_H, angry_birds_canvas::render_level_thumb(i, false)))
+    });
+    let bird_portraits = std::array::from_fn(|i| {
+        images.add(make_image(
+            PORTRAIT_SZ,
+            PORTRAIT_SZ,
+            angry_birds_canvas::render_bird_portrait(BirdKind::ALL[i]),
+        ))
+    });
+    let icon_back = images.add(make_image(ICON_SZ, ICON_SZ, angry_birds_canvas::render_hud_icon(HudIcon::Back)));
+    let icon_retry = images.add(make_image(ICON_SZ, ICON_SZ, angry_birds_canvas::render_hud_icon(HudIcon::Retry)));
+    let icon_zoom = images.add(make_image(ICON_SZ, ICON_SZ, angry_birds_canvas::render_hud_icon(HudIcon::Zoom)));
+
+    commands.insert_resource(AngryBirdsAssets {
+        battle_bg_buf,
+        battle_canvas,
+        levels_bg_canvas,
+        level_thumbs,
+        bird_portraits,
+        icon_back,
+        icon_retry,
+        icon_zoom,
+    });
+    commands.insert_resource(AngryBirdsInputState::default());
+}
+
+pub(super) fn update_angry_birds_camera(
+    camera: &mut Camera,
+    projection: &mut Projection,
+    transform: &mut Transform,
+    ambient: &mut AmbientLight,
+) {
+    camera.viewport = None;
+    camera.clear_color = ClearColorConfig::Custom(SKY_BG);
+    ambient.color = Color::WHITE;
+    ambient.brightness = 420.0;
+    *projection = Projection::Perspective(PerspectiveProjection {
+        fov: 0.58,
+        near: 0.5,
+        far: 120.0,
+        ..default()
+    });
+    *transform = Transform::from_xyz(0.0, 10.0, 22.0).looking_at(Vec3::ZERO, Vec3::Y);
+}
+
+fn to_design(pos: Vec2, win_w: f32, win_h: f32) -> (f32, f32) {
+    let k = (win_w / DESIGN_W).min(win_h / DESIGN_H).max(0.45);
+    let ox = (win_w - DESIGN_W * k) * 0.5;
+    let oy = (win_h - DESIGN_H * k) * 0.5;
+    ((pos.x - ox) / k, (pos.y - oy) / k)
+}
+
+fn in_hud_zone(dx: f32, dy: f32) -> bool {
+    (dx < 440.0 && dy < 88.0) || (dx > 1180.0 && dy < 92.0)
+}
+
+pub(super) fn angry_birds_input(
+    mut s: ResMut<Session>,
+    mut st: ResMut<AngryBirdsInputState>,
+    time: Res<Time>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    touches: Res<Touches>,
+    keys: Res<ButtonInput<KeyCode>>,
+) {
+    if s.mode != GameMode::AngryBirds || s.library_open {
+        st.dragging = false;
+        st.active_touch = None;
+        return;
+    }
+
+    s.angry_birds.tick(time.delta_secs());
+
+    if s.angry_birds.screen == AbScreen::Battle {
+        if keys.just_pressed(KeyCode::KeyR) {
+            apply_angry_birds_action(&mut s, AngryBirdsAction::RestartLevel);
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyZ) {
+            s.angry_birds.toggle_zoom();
+        }
+        if keys.just_pressed(KeyCode::Space) {
+            s.angry_birds.trigger_skill();
+        }
+        if keys.just_pressed(KeyCode::Escape) {
+            apply_angry_birds_action(&mut s, AngryBirdsAction::BackToLevels);
+            return;
+        }
+
+        if let Ok(win) = windows.single() {
+            let win_w = win.width();
+            let win_h = win.height();
+
+            if s.angry_birds.outcome == AbOutcome::Playing {
+                // Touch input
+                if let Some(id) = st.active_touch {
+                    if let Some(t) = touches.get_pressed(id) {
+                        let (dx, dy) = to_design(t.position(), win_w, win_h);
+                        s.angry_birds.set_pull(dx - SLING_X, dy - SLING_Y);
+                    } else {
+                        st.active_touch = None;
+                        st.dragging = false;
+                        s.angry_birds.release_launch();
+                    }
+                } else if let Some(t) = touches.iter_just_pressed().next() {
+                    let (dx, dy) = to_design(t.position(), win_w, win_h);
+                    if !in_hud_zone(dx, dy) {
+                        match s.angry_birds.phase {
+                            TurnPhase::ReadyToAim => {
+                                let near_sling = (dx - SLING_X).hypot(dy - SLING_Y) <= 150.0;
+                                let in_launch = dx < 440.0 && dy > 320.0 && dy < 630.0;
+                                if near_sling || in_launch {
+                                    st.active_touch = Some(t.id());
+                                    st.dragging = true;
+                                    s.angry_birds.set_pull(dx - SLING_X, dy - SLING_Y);
+                                }
+                            }
+                            TurnPhase::InFlight => {
+                                s.angry_birds.trigger_skill();
+                            }
+                            _ => {}
+                        }
+                    }
+                } else if st.dragging {
+                    if mouse.pressed(MouseButton::Left) {
+                        if let Some(pos) = win.cursor_position() {
+                            let (dx, dy) = to_design(pos, win_w, win_h);
+                            s.angry_birds.set_pull(dx - SLING_X, dy - SLING_Y);
+                        }
+                    } else {
+                        st.dragging = false;
+                        s.angry_birds.release_launch();
+                    }
+                } else if mouse.just_pressed(MouseButton::Left) {
+                    if let Some(pos) = win.cursor_position() {
+                        let (dx, dy) = to_design(pos, win_w, win_h);
+                        if !in_hud_zone(dx, dy) {
+                            match s.angry_birds.phase {
+                                TurnPhase::ReadyToAim => {
+                                    let near_sling = (dx - SLING_X).hypot(dy - SLING_Y) <= 150.0;
+                                    let in_launch = dx < 440.0 && dy > 320.0 && dy < 630.0;
+                                    if near_sling || in_launch {
+                                        st.dragging = true;
+                                        s.angry_birds.set_pull(dx - SLING_X, dy - SLING_Y);
+                                    }
+                                }
+                                TurnPhase::InFlight => {
+                                    s.angry_birds.trigger_skill();
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            } else {
+                st.dragging = false;
+                st.active_touch = None;
+            }
+        }
+    } else {
+        st.dragging = false;
+        st.active_touch = None;
+    }
+
+    if s.angry_birds.save_dirty {
+        s.angry_birds.save_dirty = false;
+        s.persist_angry_birds();
+    }
+    if s.angry_birds.ui_dirty {
+        s.angry_birds.ui_dirty = false;
+        s.ui_dirty = true;
+    }
+}
+
+pub(super) fn sync_angry_birds_canvas(
+    s: Res<Session>,
+    assets: Option<Res<AngryBirdsAssets>>,
+    mut st: ResMut<AngryBirdsInputState>,
+    mut images: ResMut<Assets<Image>>,
+    mut score_q: Query<&mut Text, (With<AbScoreText>, Without<AbSubScoreText>, Without<AbBirdTitle>, Without<AbBirdSub>)>,
+    mut sub_score_q: Query<&mut Text, (With<AbSubScoreText>, Without<AbScoreText>, Without<AbBirdTitle>, Without<AbBirdSub>)>,
+    mut star_fill_q: Query<&mut Node, With<AbStarFill>>,
+    mut star_icon_q: Query<(&AbStarIcon, &mut TextColor)>,
+    mut bird_title_q: Query<&mut Text, (With<AbBirdTitle>, Without<AbScoreText>, Without<AbSubScoreText>, Without<AbBirdSub>)>,
+    mut bird_sub_q: Query<&mut Text, (With<AbBirdSub>, Without<AbScoreText>, Without<AbSubScoreText>, Without<AbBirdTitle>)>,
+    mut bird_img_q: Query<&mut ImageNode, With<AbBirdBadgeImg>>,
+    mut bird_box_q: Query<(&mut BackgroundColor, &mut BorderColor), With<AbBirdBadgeBox>>,
+) {
+    if s.mode != GameMode::AngryBirds || s.library_open {
+        return;
+    }
+    let Some(a) = assets else { return };
+    let g = &s.angry_birds;
+
+    if g.screen == AbScreen::LevelSelect {
+        if g.thumbs_dirty || st.last_lock_flag != g.preview_lock_last {
+            st.last_lock_flag = g.preview_lock_last;
+            for i in 0..TOTAL_LEVELS {
+                let locked = g.preview_lock_last && i == TOTAL_LEVELS - 1;
+                if let Some(img) = images.get_mut(&a.level_thumbs[i]) {
+                    img.data = Some(angry_birds_canvas::render_level_thumb(i, locked));
+                }
+            }
+        }
+        return;
+    }
+
+    // Live 60-FPS battle frame render
+    let mut buf = vec![0u8; AB_CW * AB_CH * 4];
+    angry_birds_canvas::render_battle_frame(g, &a.battle_bg_buf, &mut buf);
+    if let Some(img) = images.get_mut(&a.battle_canvas) {
+        img.data = Some(buf);
+    }
+
+    // Lightweight in-place HUD updates
+    let def = level_def(g.active_level);
+    let best = g.save.best_scores[g.active_level];
+    let pigs = g.alive_pigs();
+    let score_str = format!("得分 {}", format_num(g.score));
+    for mut t in &mut score_q {
+        if t.0 != score_str {
+            t.0 = score_str.clone();
+        }
+    }
+    let sub_str = format!("最高 {} · 剩 {} 猪", format_num(best), pigs);
+    for mut t in &mut sub_score_q {
+        if t.0 != sub_str {
+            t.0 = sub_str.clone();
+        }
+    }
+    let (_, _, s3) = def.star_thresholds;
+    let pct = ((g.score as f32 / s3.max(1) as f32) * 100.0).clamp(0.0, 100.0);
+    for mut node in &mut star_fill_q {
+        node.width = Val::Percent(pct);
+    }
+    let lit = if g.score >= def.star_thresholds.2 {
+        3
+    } else if g.score >= def.star_thresholds.1 {
+        2
+    } else if g.score >= def.star_thresholds.0 {
+        1
+    } else {
+        0
+    };
+    for (st_idx, mut col) in &mut star_icon_q {
+        col.0 = if st_idx.0 < lit { STAR_ON } else { STAR_OFF };
+    }
+
+    let badge_bird = g
+        .active_bird
+        .or_else(|| g.birds.iter().find(|b| b.alive).map(|b| b.kind))
+        .unwrap_or(BirdKind::Red);
+    let (bg_c, bd_c, txt_c) = bird_tint(badge_bird);
+    let title_str = format!("{} · {}", badge_bird.name(), badge_bird.skill_title());
+    let sub_str = if g.queue.is_empty() {
+        "最后一只小鸟".to_string()
+    } else {
+        let list = g.queue.iter().map(|b| b.short_char()).collect::<Vec<_>>().join("/");
+        format!("待命 {} 只（{}）", g.queue.len(), list)
+    };
+    for mut t in &mut bird_title_q {
+        if t.0 != title_str {
+            t.0 = title_str.clone();
+        }
+    }
+    for mut t in &mut bird_sub_q {
+        if t.0 != sub_str {
+            t.0 = sub_str.clone();
+        }
+    }
+    for mut img in &mut bird_img_q {
+        img.image = a.bird_portraits[badge_bird.index()].clone();
+    }
+    for (mut bg, mut bd) in &mut bird_box_q {
+        bg.0 = bg_c;
+        bd.0 = bd_c;
+    }
+    let _ = txt_c;
+}
+
+fn bird_tint(kind: BirdKind) -> (Color, Color, Color) {
+    match kind {
+        BirdKind::Red => (
+            Color::srgb(0.996, 0.886, 0.886),
+            Color::srgb(0.988, 0.647, 0.647),
+            Color::srgb(0.600, 0.106, 0.106),
+        ),
+        BirdKind::Blue => (
+            Color::srgb(0.878, 0.949, 0.996),
+            Color::srgb(0.490, 0.827, 0.988),
+            Color::srgb(0.012, 0.412, 0.631),
+        ),
+        BirdKind::Yellow => (
+            Color::srgb(0.996, 0.976, 0.765),
+            Color::srgb(0.992, 0.878, 0.278),
+            Color::srgb(0.706, 0.325, 0.035),
+        ),
+        BirdKind::Black => (
+            Color::srgb(0.886, 0.910, 0.941),
+            Color::srgb(0.580, 0.639, 0.722),
+            Color::srgb(0.118, 0.161, 0.231),
+        ),
+        BirdKind::White => (
+            Color::srgb(0.961, 0.953, 1.0),
+            Color::srgb(0.769, 0.710, 0.992),
+            Color::srgb(0.427, 0.157, 0.851),
+        ),
+    }
+}
+
+fn bird_tag_colors(kind: BirdKind) -> (Color, Color) {
+    match kind {
+        BirdKind::Red => (Color::srgb(0.996, 0.886, 0.886), Color::srgb(0.725, 0.110, 0.110)),
+        BirdKind::Blue => (Color::srgb(0.878, 0.949, 0.996), Color::srgb(0.012, 0.412, 0.631)),
+        BirdKind::Yellow => (Color::srgb(0.996, 0.953, 0.780), Color::srgb(0.706, 0.325, 0.035)),
+        BirdKind::Black => (Color::srgb(0.945, 0.961, 0.976), Color::srgb(0.200, 0.255, 0.333)),
+        BirdKind::White => (Color::srgb(0.929, 0.914, 0.996), Color::srgb(0.427, 0.157, 0.851)),
+    }
+}
+
+fn format_num(n: u32) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + 4);
+    for (i, ch) in s.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out.chars().rev().collect()
+}
+
+fn txt(
+    parent: &mut ChildSpawnerCommands,
+    font: &Handle<Font>,
+    value: impl Into<String>,
+    size: f32,
+    color: Color,
+) {
+    parent.spawn((
+        Text::new(value),
+        TextFont {
+            font: font.clone(),
+            font_size: size,
+            ..default()
+        },
+        TextColor(color),
+    ));
+}
+
+pub(super) fn angry_birds_ui(
+    commands: &mut Commands,
+    s: &Session,
+    art: &Art,
+    assets: Option<&AngryBirdsAssets>,
+    view_w: f32,
+    view_h: f32,
+) {
+    let Some(a) = assets else { return };
+    let k = (view_w / DESIGN_W).min(view_h / DESIGN_H).max(0.45);
+    let stage_w = DESIGN_W * k;
+    let stage_h = DESIGN_H * k;
+
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                position_type: PositionType::Absolute,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BackgroundColor(SKY_BG),
+        ))
+        .with_children(|outer| {
+            outer
+                .spawn((
+                    Node {
+                        width: Val::Px(stage_w),
+                        height: Val::Px(stage_h),
+                        overflow: Overflow::clip(),
+                        position_type: PositionType::Relative,
+                        ..default()
+                    },
+                    BackgroundColor(SKY_BG),
+                ))
+                .with_children(|stage| match s.angry_birds.screen {
+                    AbScreen::LevelSelect => build_level_select(stage, &s.angry_birds, art, a, k),
+                    AbScreen::Battle => build_battle_hud(stage, &s.angry_birds, art, a, k),
+                });
+        });
+}
+
+fn build_level_select(
+    stage: &mut ChildSpawnerCommands,
+    g: &crate::angry_birds_game::AngryBirdsGame,
+    art: &Art,
+    a: &AngryBirdsAssets,
+    k: f32,
+) {
+    let f = &art.font;
+    // Full sky & hills background
+    stage.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.0),
+            top: Val::Px(0.0),
+            width: Val::Px(DESIGN_W * k),
+            height: Val::Px(DESIGN_H * k),
+            ..default()
+        },
+        ImageNode::new(a.levels_bg_canvas.clone()),
+    ));
+
+    // Top-left back-to-library ivory pill
+    stage
+        .spawn((
+            Button,
+            ButtonTone(IVORY),
+            Action::AngryBirds(AngryBirdsAction::BackToLibrary),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(22.0 * k),
+                top: Val::Px(14.0 * k),
+                height: Val::Px(60.0 * k),
+                padding: UiRect {
+                    left: Val::Px(9.0 * k),
+                    right: Val::Px(22.0 * k),
+                    top: Val::Px(0.0),
+                    bottom: Val::Px(0.0),
+                },
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(12.0 * k),
+                border: UiRect {
+                    left: Val::Px(1.8 * k),
+                    right: Val::Px(1.8 * k),
+                    top: Val::Px(1.8 * k),
+                    bottom: Val::Px(3.5 * k),
+                },
+                ..default()
+            },
+            BackgroundColor(IVORY),
+            BorderColor(IVORY_LIP),
+            BorderRadius::all(Val::Px(18.0 * k)),
+        ))
+        .with_children(|pill| {
+            pill.spawn((
+                Node {
+                    width: Val::Px(44.0 * k),
+                    height: Val::Px(44.0 * k),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border: UiRect {
+                        bottom: Val::Px(3.0 * k),
+                        ..UiRect::all(Val::Px(1.2 * k))
+                    },
+                    ..default()
+                },
+                BackgroundColor(CRIMSON),
+                BorderColor(CRIMSON_DARK),
+                BorderRadius::all(Val::Px(13.0 * k)),
+            ))
+            .with_children(|crest| txt(crest, f, "库", 19.0 * k, Color::WHITE));
+            pill.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(1.0 * k),
+                ..default()
+            })
+            .with_children(|col| {
+                txt(col, f, "怒鸟弹弓", 21.0 * k, INK);
+                txt(col, f, "返回游戏库", 12.5 * k, Color::srgb(0.051, 0.549, 0.388));
+            });
+        });
+
+    // Top-center chapter pills
+    stage
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(514.0 * k),
+                top: Val::Px(14.0 * k),
+                height: Val::Px(60.0 * k),
+                padding: UiRect::all(Val::Px(6.0 * k)),
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(6.0 * k),
+                border: UiRect {
+                    left: Val::Px(1.8 * k),
+                    right: Val::Px(1.8 * k),
+                    top: Val::Px(1.8 * k),
+                    bottom: Val::Px(3.5 * k),
+                },
+                ..default()
+            },
+            BackgroundColor(IVORY),
+            BorderColor(IVORY_LIP),
+            BorderRadius::all(Val::Px(18.0 * k)),
+        ))
+        .with_children(|nav| {
+            let chapters = [(0, "绿野猪堡 1~6"), (1, "巨石峡谷 7~12"), (2, "国王高塔 13~18")];
+            for (ci, label) in chapters {
+                let active = ci == 0;
+                nav.spawn((
+                    Button,
+                    ButtonTone(if active { EMERALD } else { Color::NONE }),
+                    Action::AngryBirds(AngryBirdsAction::SelectChapter(ci)),
+                    Node {
+                        height: Val::Px(46.0 * k),
+                        padding: UiRect::horizontal(Val::Px(22.0 * k)),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        border: if active {
+                            UiRect::bottom(Val::Px(3.0 * k))
+                        } else {
+                            UiRect::ZERO
+                        },
+                        ..default()
+                    },
+                    BackgroundColor(if active { EMERALD } else { Color::NONE }),
+                    BorderColor(if active { EMERALD_LIP } else { Color::NONE }),
+                    BorderRadius::all(Val::Px(12.0 * k)),
+                ))
+                .with_children(|btn| {
+                    txt(
+                        btn,
+                        f,
+                        label,
+                        16.5 * k,
+                        if active { Color::WHITE } else { Color::srgb(0.290, 0.376, 0.471) },
+                    );
+                });
+            }
+        });
+
+    // Top-right star total pill
+    let star_text = if g.preview_lock_last {
+        "24 / 54 星".to_string()
+    } else {
+        format!("{} / {} 星", g.earned_stars(), g.max_stars())
+    };
+    stage
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(22.0 * k),
+                top: Val::Px(14.0 * k),
+                height: Val::Px(60.0 * k),
+                padding: UiRect::horizontal(Val::Px(22.0 * k)),
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(10.0 * k),
+                border: UiRect {
+                    left: Val::Px(1.8 * k),
+                    right: Val::Px(1.8 * k),
+                    top: Val::Px(1.8 * k),
+                    bottom: Val::Px(3.5 * k),
+                },
+                ..default()
+            },
+            BackgroundColor(IVORY),
+            BorderColor(IVORY_LIP),
+            BorderRadius::all(Val::Px(18.0 * k)),
+        ))
+        .with_children(|pill| {
+            txt(pill, f, "★", 22.0 * k, STAR_ON);
+            txt(pill, f, star_text, 18.0 * k, AMBER_DARK);
+        });
+
+    // Optional chapter notice toast
+    if let Some(msg) = g.chapter_notice {
+        stage
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(540.0 * k),
+                    top: Val::Px(78.0 * k),
+                    height: Val::Px(30.0 * k),
+                    padding: UiRect::horizontal(Val::Px(16.0 * k)),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border: UiRect::all(Val::Px(1.2 * k)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(1.0, 0.961, 0.840, 0.96)),
+                BorderColor(AMBER),
+                BorderRadius::all(Val::Px(99.0 * k)),
+                GlobalZIndex(30),
+            ))
+            .with_children(|t| txt(t, f, msg, 13.0 * k, AMBER_TITLE));
+    }
+
+    // Left 2×3 Stage Cards Grid (left 22, top 96, w 938, h 598, gap 18)
+    stage
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(22.0 * k),
+            top: Val::Px(96.0 * k),
+            width: Val::Px(938.0 * k),
+            height: Val::Px(598.0 * k),
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: Val::Px(18.0 * k),
+            row_gap: Val::Px(18.0 * k),
+            align_content: AlignContent::FlexStart,
+            ..default()
+        })
+        .with_children(|grid| {
+            let card_w = (938.0 - 36.0) / 3.0;
+            let card_h = (598.0 - 18.0) / 2.0;
+            for idx in 0..TOTAL_LEVELS {
+                let def = level_def(idx);
+                let is_sel = g.save.selected_level == idx;
+                let locked = g.preview_lock_last && idx == TOTAL_LEVELS - 1;
+                let stars = g.save.stars[idx];
+                let best = g.save.best_scores[idx];
+
+                let card_bg = if locked {
+                    Color::srgb(0.878, 0.910, 0.941)
+                } else if is_sel {
+                    AMBER_CREAM
+                } else {
+                    IVORY
+                };
+                let card_edge = if is_sel && !locked {
+                    AMBER
+                } else if locked {
+                    Color::srgb(0.702, 0.761, 0.820)
+                } else {
+                    Color::WHITE
+                };
+                let card_lip = if is_sel && !locked {
+                    AMBER_DARK
+                } else if locked {
+                    Color::srgb(0.60, 0.67, 0.74)
+                } else {
+                    IVORY_LIP
+                };
+
+                grid.spawn((
+                    Button,
+                    ButtonTone(card_bg),
+                    Action::AngryBirds(AngryBirdsAction::SelectLevel(idx)),
+                    Node {
+                        width: Val::Px(card_w * k),
+                        height: Val::Px(card_h * k),
+                        padding: UiRect::axes(Val::Px(20.0 * k), Val::Px(16.0 * k)),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        border: UiRect {
+                            left: Val::Px((if is_sel { 3.0 } else { 2.0 }) * k),
+                            right: Val::Px((if is_sel { 3.0 } else { 2.0 }) * k),
+                            top: Val::Px((if is_sel { 3.0 } else { 2.0 }) * k),
+                            bottom: Val::Px(5.0 * k),
+                        },
+                        ..default()
+                    },
+                    BackgroundColor(card_bg),
+                    BorderColor(if is_sel && !locked { card_edge } else { card_lip }),
+                    BorderRadius::all(Val::Px(24.0 * k)),
+                ))
+                .with_children(|card| {
+                    // Top row: level number + badge
+                    card.spawn(Node {
+                        width: Val::Percent(100.0),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..default()
+                    })
+                    .with_children(|top| {
+                        txt(
+                            top,
+                            f,
+                            def.code,
+                            25.0 * k,
+                            if is_sel && !locked { AMBER_TITLE } else { INK },
+                        );
+                        let (badge_txt, b_bg, b_fg, b_bd) = if locked {
+                            ("未解锁", Color::srgb(0.796, 0.835, 0.882), Color::srgb(0.278, 0.333, 0.412), Color::srgb(0.580, 0.639, 0.722))
+                        } else if is_sel {
+                            ("正在挑战", AMBER, Color::WHITE, Color::srgb(1.0, 0.969, 0.839))
+                        } else if stars > 0 {
+                            ("已通关", EMERALD_SOFT, Color::srgb(0.020, 0.588, 0.412), EMERALD_EDGE)
+                        } else {
+                            ("待挑战", Color::srgb(1.0, 0.984, 0.922), AMBER_DARK, Color::srgb(0.988, 0.827, 0.302))
+                        };
+                        top.spawn((
+                            Node {
+                                padding: UiRect::axes(Val::Px(11.0 * k), Val::Px(4.0 * k)),
+                                border: UiRect::all(Val::Px(1.2 * k)),
+                                ..default()
+                            },
+                            BackgroundColor(b_bg),
+                            BorderColor(b_bd),
+                            BorderRadius::all(Val::Px(99.0 * k)),
+                        ))
+                        .with_children(|b| txt(b, f, badge_txt, 12.5 * k, b_fg));
+                    });
+
+                    // Mini fortress preview image
+                    card.spawn((
+                        Node {
+                            width: Val::Percent(100.0),
+                            height: Val::Px(124.0 * k),
+                            border: UiRect::all(Val::Px(1.5 * k)),
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                        BorderColor(Color::srgba(1.0, 1.0, 1.0, 0.92)),
+                        BorderRadius::all(Val::Px(16.0 * k)),
+                        ImageNode::new(a.level_thumbs[idx].clone()),
+                    ));
+
+                    // Title
+                    txt(card, f, def.title, 18.0 * k, INK);
+
+                    // Stars row
+                    card.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(5.0 * k),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    })
+                    .with_children(|sr| {
+                        for st in 0..3u8 {
+                            txt(sr, f, "★", 25.0 * k, if st < stars { STAR_ON } else { STAR_OFF });
+                        }
+                    });
+
+                    // Best score
+                    let score_label = if locked {
+                        "通关 1-5 解锁".to_string()
+                    } else if best > 0 {
+                        format!("最高 {}", format_num(best))
+                    } else {
+                        "未通关".to_string()
+                    };
+                    txt(card, f, score_label, 13.5 * k, MUTED);
+                });
+            }
+        });
+
+    // Right 5-Bird Guide Card (right 22, top 96, w 562, h 598)
+    let sel_def = level_def(g.save.selected_level);
+    stage
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(22.0 * k),
+                top: Val::Px(96.0 * k),
+                width: Val::Px(562.0 * k),
+                height: Val::Px(598.0 * k),
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::clip(),
+                border: UiRect {
+                    left: Val::Px(2.0 * k),
+                    right: Val::Px(2.0 * k),
+                    top: Val::Px(2.0 * k),
+                    bottom: Val::Px(5.0 * k),
+                },
+                ..default()
+            },
+            BackgroundColor(IVORY),
+            BorderColor(IVORY_LIP),
+            BorderRadius::all(Val::Px(26.0 * k)),
+        ))
+        .with_children(|guide| {
+            // Crimson header
+            guide
+                .spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        padding: UiRect {
+                            left: Val::Px(24.0 * k),
+                            right: Val::Px(24.0 * k),
+                            top: Val::Px(18.0 * k),
+                            bottom: Val::Px(15.0 * k),
+                        },
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(4.0 * k),
+                        border: UiRect::bottom(Val::Px(3.0 * k)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.894, 0.145, 0.251)),
+                    BorderColor(CRIMSON_DARK),
+                ))
+                .with_children(|head| {
+                    txt(head, f, "怒鸟小队 · 技能图鉴", 23.0 * k, Color::WHITE);
+                    txt(
+                        head,
+                        f,
+                        "发射飞行途中点击屏幕，即可触发对应小鸟专属技能",
+                        14.0 * k,
+                        Color::srgba(1.0, 0.961, 0.922, 0.94),
+                    );
+                });
+
+            // 5 bird rows
+            guide
+                .spawn(Node {
+                    flex_grow: 1.0,
+                    padding: UiRect {
+                        left: Val::Px(20.0 * k),
+                        right: Val::Px(20.0 * k),
+                        top: Val::Px(14.0 * k),
+                        bottom: Val::Px(10.0 * k),
+                    },
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(10.0 * k),
+                    ..default()
+                })
+                .with_children(|list| {
+                    for kind in BirdKind::ALL {
+                        let (bg_c, bd_c, _) = bird_tint(kind);
+                        let (tag_bg, tag_fg) = bird_tag_colors(kind);
+                        list.spawn((
+                            Node {
+                                width: Val::Percent(100.0),
+                                padding: UiRect::axes(Val::Px(14.0 * k), Val::Px(9.0 * k)),
+                                align_items: AlignItems::Center,
+                                column_gap: Val::Px(14.0 * k),
+                                border: UiRect::all(Val::Px(1.5 * k)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::WHITE),
+                            BorderColor(Color::srgb(0.898, 0.906, 0.922)),
+                            BorderRadius::all(Val::Px(16.0 * k)),
+                        ))
+                        .with_children(|row| {
+                            row.spawn((
+                                Node {
+                                    width: Val::Px(52.0 * k),
+                                    height: Val::Px(52.0 * k),
+                                    flex_shrink: 0.0,
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::Center,
+                                    border: UiRect::all(Val::Px(1.5 * k)),
+                                    ..default()
+                                },
+                                BackgroundColor(bg_c),
+                                BorderColor(bd_c),
+                                BorderRadius::all(Val::Px(14.0 * k)),
+                            ))
+                            .with_children(|icon| {
+                                icon.spawn((
+                                    Node {
+                                        width: Val::Px(42.0 * k),
+                                        height: Val::Px(42.0 * k),
+                                        ..default()
+                                    },
+                                    ImageNode::new(a.bird_portraits[kind.index()].clone()),
+                                ));
+                            });
+
+                            row.spawn(Node {
+                                flex_direction: FlexDirection::Column,
+                                row_gap: Val::Px(2.0 * k),
+                                flex_grow: 1.0,
+                                ..default()
+                            })
+                            .with_children(|info| {
+                                info.spawn(Node {
+                                    align_items: AlignItems::Center,
+                                    column_gap: Val::Px(8.0 * k),
+                                    ..default()
+                                })
+                                .with_children(|nr| {
+                                    txt(nr, f, kind.title(), 16.5 * k, INK);
+                                    nr.spawn((
+                                        Node {
+                                            padding: UiRect::axes(Val::Px(8.0 * k), Val::Px(2.0 * k)),
+                                            ..default()
+                                        },
+                                        BackgroundColor(tag_bg),
+                                        BorderRadius::all(Val::Px(99.0 * k)),
+                                    ))
+                                    .with_children(|tg| txt(tg, f, kind.counter_tag(), 11.5 * k, tag_fg));
+                                });
+                                txt(info, f, kind.desc(), 13.5 * k, Color::srgb(0.294, 0.369, 0.451));
+                            });
+                        });
+                    }
+                });
+
+            // CTA button
+            guide
+                .spawn(Node {
+                    padding: UiRect {
+                        left: Val::Px(20.0 * k),
+                        right: Val::Px(20.0 * k),
+                        top: Val::Px(8.0 * k),
+                        bottom: Val::Px(18.0 * k),
+                    },
+                    ..default()
+                })
+                .with_children(|wrap| {
+                    wrap.spawn((
+                        Button,
+                        ButtonTone(AMBER),
+                        Action::AngryBirds(AngryBirdsAction::StartSelectedLevel),
+                        Node {
+                            width: Val::Percent(100.0),
+                            height: Val::Px(58.0 * k),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            border: UiRect {
+                                left: Val::Px(1.5 * k),
+                                right: Val::Px(1.5 * k),
+                                top: Val::Px(1.5 * k),
+                                bottom: Val::Px(4.5 * k),
+                            },
+                            ..default()
+                        },
+                        BackgroundColor(AMBER),
+                        BorderColor(AMBER_DARK),
+                        BorderRadius::all(Val::Px(17.0 * k)),
+                    ))
+                    .with_children(|btn| {
+                        txt(
+                            btn,
+                            f,
+                            format!("▶ 开始第 {} 关 · {}", sel_def.code, sel_def.title),
+                            20.0 * k,
+                            Color::WHITE,
+                        );
+                    });
+                });
+        });
+}
+
+fn build_battle_hud(
+    stage: &mut ChildSpawnerCommands,
+    g: &crate::angry_birds_game::AngryBirdsGame,
+    art: &Art,
+    a: &AngryBirdsAssets,
+    k: f32,
+) {
+    let f = &art.font;
+    let def = level_def(g.active_level);
+
+    // Full-bleed live battle canvas
+    stage.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.0),
+            top: Val::Px(0.0),
+            width: Val::Px(DESIGN_W * k),
+            height: Val::Px(DESIGN_H * k),
+            ..default()
+        },
+        ImageNode::new(a.battle_canvas.clone()),
+    ));
+
+    // Top-left Controls
+    stage
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(18.0 * k),
+            top: Val::Px(14.0 * k),
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(10.0 * k),
+            ..default()
+        })
+        .with_children(|left| {
+            spawn_hud_icon_btn(left, a.icon_back.clone(), GREEN_BTN, GREEN_LIP, AngryBirdsAction::BackToLevels, k);
+            spawn_hud_icon_btn(left, a.icon_retry.clone(), AMBER, AMBER_DARK, AngryBirdsAction::RestartLevel, k);
+            spawn_hud_icon_btn(left, a.icon_zoom.clone(), SKY_BTN, SKY_LIP, AngryBirdsAction::ToggleZoom, k);
+
+            left.spawn((
+                Node {
+                    height: Val::Px(48.0 * k),
+                    padding: UiRect::horizontal(Val::Px(20.0 * k)),
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(10.0 * k),
+                    border: UiRect {
+                        left: Val::Px(1.8 * k),
+                        right: Val::Px(1.8 * k),
+                        top: Val::Px(1.8 * k),
+                        bottom: Val::Px(3.5 * k),
+                    },
+                    ..default()
+                },
+                BackgroundColor(IVORY),
+                BorderColor(IVORY_LIP),
+                BorderRadius::all(Val::Px(15.0 * k)),
+            ))
+            .with_children(|sp| {
+                sp.spawn((
+                    Node {
+                        width: Val::Px(11.0 * k),
+                        height: Val::Px(11.0 * k),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.937, 0.267, 0.267)),
+                    BorderRadius::all(Val::Px(99.0 * k)),
+                ));
+                txt(sp, f, format!("第 {} 关 · {}", def.code, def.title), 16.5 * k, INK);
+            });
+        });
+
+    // Top-right Score & Stars Pill
+    let best = g.save.best_scores[g.active_level];
+    let lit = if g.score >= def.star_thresholds.2 {
+        3
+    } else if g.score >= def.star_thresholds.1 {
+        2
+    } else if g.score >= def.star_thresholds.0 {
+        1
+    } else {
+        0
+    };
+    let fill_pct = ((g.score as f32 / def.star_thresholds.2.max(1) as f32) * 100.0).clamp(0.0, 100.0);
+
+    stage
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(18.0 * k),
+                top: Val::Px(14.0 * k),
+                height: Val::Px(64.0 * k),
+                padding: UiRect::horizontal(Val::Px(20.0 * k)),
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(18.0 * k),
+                border: UiRect {
+                    left: Val::Px(1.8 * k),
+                    right: Val::Px(1.8 * k),
+                    top: Val::Px(1.8 * k),
+                    bottom: Val::Px(3.5 * k),
+                },
+                ..default()
+            },
+            BackgroundColor(IVORY),
+            BorderColor(IVORY_LIP),
+            BorderRadius::all(Val::Px(18.0 * k)),
+        ))
+        .with_children(|right| {
+            // Stars + progress track
+            right
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(4.0 * k),
+                    width: Val::Px(132.0 * k),
+                    ..default()
+                })
+                .with_children(|track| {
+                    track
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            padding: UiRect::horizontal(Val::Px(4.0 * k)),
+                            justify_content: JustifyContent::SpaceBetween,
+                            ..default()
+                        })
+                        .with_children(|si| {
+                            for idx in 0..3u8 {
+                                si.spawn((
+                                    AbStarIcon(idx),
+                                    Text::new("★"),
+                                    TextFont { font: f.clone(), font_size: 18.0 * k, ..default() },
+                                    TextColor(if idx < lit { STAR_ON } else { STAR_OFF }),
+                                ));
+                            }
+                        });
+                    track
+                        .spawn((
+                            Node {
+                                width: Val::Px(132.0 * k),
+                                height: Val::Px(9.0 * k),
+                                overflow: Overflow::clip(),
+                                border: UiRect::all(Val::Px(1.0 * k)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb(0.886, 0.910, 0.941)),
+                            BorderColor(Color::srgb(0.796, 0.835, 0.882)),
+                            BorderRadius::all(Val::Px(99.0 * k)),
+                        ))
+                        .with_children(|bar| {
+                            bar.spawn((
+                                AbStarFill,
+                                Node {
+                                    height: Val::Percent(100.0),
+                                    width: Val::Percent(fill_pct),
+                                    ..default()
+                                },
+                                BackgroundColor(AMBER),
+                                BorderRadius::all(Val::Px(99.0 * k)),
+                            ));
+                        });
+                });
+
+            // Score text column
+            right
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::End,
+                    row_gap: Val::Px(2.0 * k),
+                    ..default()
+                })
+                .with_children(|sc| {
+                    sc.spawn((
+                        AbScoreText,
+                        Text::new(format!("得分 {}", format_num(g.score))),
+                        TextFont { font: f.clone(), font_size: 21.5 * k, ..default() },
+                        TextColor(AMBER_DARK),
+                    ));
+                    sc.spawn((
+                        AbSubScoreText,
+                        Text::new(format!("最高 {} · 剩 {} 猪", format_num(best), g.alive_pigs())),
+                        TextFont { font: f.clone(), font_size: 12.0 * k, ..default() },
+                        TextColor(MUTED),
+                    ));
+                });
+        });
+
+    // Bottom-left Tip Pill
+    stage
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(20.0 * k),
+                top: Val::Px(652.0 * k),
+                height: Val::Px(46.0 * k),
+                padding: UiRect {
+                    left: Val::Px(10.0 * k),
+                    right: Val::Px(20.0 * k),
+                    top: Val::Px(0.0),
+                    bottom: Val::Px(0.0),
+                },
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(10.0 * k),
+                border: UiRect {
+                    left: Val::Px(1.8 * k),
+                    right: Val::Px(1.8 * k),
+                    top: Val::Px(1.8 * k),
+                    bottom: Val::Px(3.0 * k),
+                },
+                ..default()
+            },
+            BackgroundColor(IVORY),
+            BorderColor(IVORY_LIP),
+            BorderRadius::all(Val::Px(15.0 * k)),
+        ))
+        .with_children(|tip| {
+            tip.spawn((
+                Node {
+                    width: Val::Px(50.0 * k),
+                    height: Val::Px(26.0 * k),
+                    flex_shrink: 0.0,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                BackgroundColor(CRIMSON),
+                BorderRadius::all(Val::Px(10.0 * k)),
+            ))
+            .with_children(|tag| {
+                tag.spawn((
+                    Text::new("操作"),
+                    TextLayout::new_with_no_wrap(),
+                    TextFont { font: f.clone(), font_size: 13.5 * k, ..default() },
+                    TextColor(Color::WHITE),
+                ));
+            });
+            txt(
+                tip,
+                f,
+                "按住弹弓向后拉瞄准 · 松手发射 · 飞行中点屏放技能",
+                14.5 * k,
+                Color::srgb(0.141, 0.220, 0.302),
+            );
+        });
+
+    // Bottom-right Active Bird Badge
+    let badge_bird = g
+        .active_bird
+        .or_else(|| g.birds.iter().find(|b| b.alive).map(|b| b.kind))
+        .unwrap_or(BirdKind::Red);
+    let (bg_c, bd_c, txt_c) = bird_tint(badge_bird);
+    let sub_str = if g.queue.is_empty() {
+        "最后一只小鸟".to_string()
+    } else {
+        let list = g.queue.iter().map(|b| b.short_char()).collect::<Vec<_>>().join("/");
+        format!("待命 {} 只（{}）", g.queue.len(), list)
+    };
+
+    stage
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(20.0 * k),
+                top: Val::Px(646.0 * k),
+                height: Val::Px(54.0 * k),
+                padding: UiRect {
+                    left: Val::Px(10.0 * k),
+                    right: Val::Px(18.0 * k),
+                    top: Val::Px(0.0),
+                    bottom: Val::Px(0.0),
+                },
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(10.0 * k),
+                border: UiRect {
+                    left: Val::Px(1.8 * k),
+                    right: Val::Px(1.8 * k),
+                    top: Val::Px(1.8 * k),
+                    bottom: Val::Px(3.0 * k),
+                },
+                ..default()
+            },
+            BackgroundColor(IVORY),
+            BorderColor(IVORY_LIP),
+            BorderRadius::all(Val::Px(16.0 * k)),
+        ))
+        .with_children(|badge| {
+            badge
+                .spawn((
+                    AbBirdBadgeBox,
+                    Node {
+                        width: Val::Px(38.0 * k),
+                        height: Val::Px(38.0 * k),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        border: UiRect::all(Val::Px(1.5 * k)),
+                        ..default()
+                    },
+                    BackgroundColor(bg_c),
+                    BorderColor(bd_c),
+                    BorderRadius::all(Val::Px(12.0 * k)),
+                ))
+                .with_children(|wrap| {
+                    wrap.spawn((
+                        AbBirdBadgeImg,
+                        Node {
+                            width: Val::Px(30.0 * k),
+                            height: Val::Px(30.0 * k),
+                            ..default()
+                        },
+                        ImageNode::new(a.bird_portraits[badge_bird.index()].clone()),
+                    ));
+                });
+
+            badge
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(1.0 * k),
+                    ..default()
+                })
+                .with_children(|col| {
+                    col.spawn((
+                        AbBirdTitle,
+                        Text::new(format!("{} · {}", badge_bird.name(), badge_bird.skill_title())),
+                        TextFont { font: f.clone(), font_size: 15.5 * k, ..default() },
+                        TextColor(txt_c),
+                    ));
+                    col.spawn((
+                        AbBirdSub,
+                        Text::new(sub_str),
+                        TextFont { font: f.clone(), font_size: 12.0 * k, ..default() },
+                        TextColor(MUTED),
+                    ));
+                });
+        });
+
+    // Victory / Defeat Modal Overlay
+    if g.outcome != AbOutcome::Playing {
+        build_outcome_modal(stage, g, f, k);
+    }
+}
+
+fn spawn_hud_icon_btn(
+    parent: &mut ChildSpawnerCommands,
+    icon: Handle<Image>,
+    bg: Color,
+    lip: Color,
+    action: AngryBirdsAction,
+    k: f32,
+) {
+    parent
+        .spawn((
+            Button,
+            ButtonTone(bg),
+            Action::AngryBirds(action),
+            Node {
+                width: Val::Px(48.0 * k),
+                height: Val::Px(48.0 * k),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect {
+                    left: Val::Px(1.6 * k),
+                    right: Val::Px(1.6 * k),
+                    top: Val::Px(1.6 * k),
+                    bottom: Val::Px(3.5 * k),
+                },
+                ..default()
+            },
+            BackgroundColor(bg),
+            BorderColor(lip),
+            BorderRadius::all(Val::Px(15.0 * k)),
+        ))
+        .with_children(|btn| {
+            btn.spawn((
+                Node {
+                    width: Val::Px(24.0 * k),
+                    height: Val::Px(24.0 * k),
+                    ..default()
+                },
+                ImageNode::new(icon),
+            ));
+        });
+}
+
+fn build_outcome_modal(
+    stage: &mut ChildSpawnerCommands,
+    g: &crate::angry_birds_game::AngryBirdsGame,
+    f: &Handle<Font>,
+    k: f32,
+) {
+    let def = level_def(g.active_level);
+    stage
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.06, 0.14, 0.24, 0.56)),
+            GlobalZIndex(40),
+        ))
+        .with_children(|dim| {
+            dim.spawn((
+                Node {
+                    width: Val::Px(480.0 * k),
+                    padding: UiRect::all(Val::Px(28.0 * k)),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    row_gap: Val::Px(16.0 * k),
+                    border: UiRect {
+                        left: Val::Px(2.5 * k),
+                        right: Val::Px(2.5 * k),
+                        top: Val::Px(2.5 * k),
+                        bottom: Val::Px(6.0 * k),
+                    },
+                    ..default()
+                },
+                BackgroundColor(IVORY),
+                BorderColor(IVORY_LIP),
+                BorderRadius::all(Val::Px(26.0 * k)),
+            ))
+            .with_children(|card| match g.outcome {
+                AbOutcome::Victory { stars, bird_bonus, total_score } => {
+                    txt(card, f, format!("第 {} 关 · 通关成功", def.code), 26.0 * k, EMERALD);
+                    card.spawn(Node { column_gap: Val::Px(12.0 * k), ..default() }).with_children(|sr| {
+                        for st in 0..3u8 {
+                            txt(sr, f, "★", 46.0 * k, if st < stars { STAR_ON } else { STAR_OFF });
+                        }
+                    });
+                    txt(card, f, format!("总得分 {}", format_num(total_score)), 24.0 * k, AMBER_DARK);
+                    txt(
+                        card,
+                        f,
+                        format!("剩余小鸟奖励 +{}", format_num(bird_bonus)),
+                        14.5 * k,
+                        MUTED,
+                    );
+                    card.spawn(Node { column_gap: Val::Px(12.0 * k), margin: UiRect::top(Val::Px(6.0 * k)), ..default() })
+                        .with_children(|row| {
+                            modal_btn(row, f, "返回选关", IVORY_SOFT, IVORY_LIP, INK, AngryBirdsAction::BackToLevels, 126.0, k);
+                            modal_btn(row, f, "重玩本关", SKY_BTN, SKY_LIP, Color::WHITE, AngryBirdsAction::RestartLevel, 126.0, k);
+                            if g.active_level + 1 < TOTAL_LEVELS {
+                                modal_btn(row, f, "下一关 ▶", AMBER, AMBER_DARK, Color::WHITE, AngryBirdsAction::NextLevel, 138.0, k);
+                            }
+                        });
+                }
+                AbOutcome::Defeat => {
+                    txt(card, f, format!("第 {} 关 · 再试一次", def.code), 26.0 * k, CRIMSON);
+                    txt(
+                        card,
+                        f,
+                        format!("还有 {} 只小猪守在堡垒里", g.alive_pigs()),
+                        16.5 * k,
+                        MUTED,
+                    );
+                    txt(card, f, format!("本局得分 {}", format_num(g.score)), 20.0 * k, INK);
+                    card.spawn(Node { column_gap: Val::Px(14.0 * k), margin: UiRect::top(Val::Px(6.0 * k)), ..default() })
+                        .with_children(|row| {
+                            modal_btn(row, f, "返回选关", IVORY_SOFT, IVORY_LIP, INK, AngryBirdsAction::BackToLevels, 150.0, k);
+                            modal_btn(row, f, "重新挑战", AMBER, AMBER_DARK, Color::WHITE, AngryBirdsAction::RestartLevel, 150.0, k);
+                        });
+                }
+                AbOutcome::Playing => {}
+            });
+        });
+}
+
+fn modal_btn(
+    row: &mut ChildSpawnerCommands,
+    f: &Handle<Font>,
+    label: &str,
+    bg: Color,
+    lip: Color,
+    fg: Color,
+    action: AngryBirdsAction,
+    width: f32,
+    k: f32,
+) {
+    row.spawn((
+        Button,
+        ButtonTone(bg),
+        Action::AngryBirds(action),
+        Node {
+            width: Val::Px(width * k),
+            height: Val::Px(48.0 * k),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border: UiRect {
+                left: Val::Px(1.5 * k),
+                right: Val::Px(1.5 * k),
+                top: Val::Px(1.5 * k),
+                bottom: Val::Px(4.0 * k),
+            },
+            ..default()
+        },
+        BackgroundColor(bg),
+        BorderColor(lip),
+        BorderRadius::all(Val::Px(14.0 * k)),
+    ))
+    .with_children(|btn| txt(btn, f, label, 16.0 * k, fg));
+}

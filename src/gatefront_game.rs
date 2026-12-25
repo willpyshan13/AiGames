@@ -254,6 +254,91 @@ impl GatefrontAmmo {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GatefrontSynergy {
+    HiveBarrage,
+    FrostfireShatter,
+    PrismShear,
+    ClusterStar,
+    StormFrost,
+    OrbitalSeeker,
+    OverloadGatling,
+    FalconTwinStorm,
+}
+
+impl GatefrontSynergy {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::HiveBarrage => "蜂暴弹幕",
+            Self::FrostfireShatter => "霜火碎甲",
+            Self::PrismShear => "双镜剪击",
+            Self::ClusterStar => "集束星爆",
+            Self::StormFrost => "雷霜电链",
+            Self::OrbitalSeeker => "星轨追击",
+            Self::OverloadGatling => "超载机炮",
+            Self::FalconTwinStorm => "双隼风暴",
+        }
+    }
+
+    pub fn short_desc(self) -> &'static str {
+        match self {
+            Self::HiveBarrage => "弹道+2 · 射速+18%",
+            Self::FrostfireShatter => "减速目标伤害×2 · 碎甲爆破",
+            Self::PrismShear => "贯穿+3 · 重甲/首领×1.35",
+            Self::ClusterStar => "爆炸额外分裂4道破片",
+            Self::StormFrost => "电弧连跳3目标并冰冻",
+            Self::OrbitalSeeker => "追踪弹贯穿+3 · 威力+25%",
+            Self::OverloadGatling => "暴击+25% · 暴击续超频",
+            Self::FalconTwinStorm => "隔轮追加双发高速弹",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SummonKind {
+    MechBeast,
+    Gunship,
+}
+
+impl SummonKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::MechBeast => "机械战兽",
+            Self::Gunship => "武装战机",
+        }
+    }
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::MechBeast => "战援 · 冲刺撕咬",
+            Self::Gunship => "战援 · 盘旋扫射",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BattlefieldSummon {
+    pub kind: SummonKind,
+    pub x: f32,
+    pub z: f32,
+    pub vx: f32,
+    pub fire_cd: f32,
+    pub lunge_cd: f32,
+    pub life: f32,
+    pub max_life: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct RoadBarrier {
+    pub x: f32,
+    pub z: f32,
+    pub half_w: f32,
+    pub hp: f32,
+    pub max_hp: f32,
+    pub flash: f32,
+    pub grazed: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FusedModule {
     pub weapon: GatefrontWeapon,
     pub rank: u8,
@@ -566,6 +651,8 @@ pub struct PausedRunSnapshot {
     pub army_rank: u8,
     #[serde(default)]
     pub army_xp: u8,
+    #[serde(default)]
+    pub active_synergies: Vec<GatefrontSynergy>,
 }
 
 fn default_one_u8() -> u8 {
@@ -748,6 +835,7 @@ pub enum GateEffect {
     AirstrikeAdd(u32),
     WeaponChoice(GatefrontWeapon),
     AmmoChoice(GatefrontAmmo),
+    SummonChoice(SummonKind),
 }
 
 #[derive(Clone, Debug)]
@@ -831,6 +919,15 @@ impl GatePanel {
         }
     }
 
+    pub fn summon_choice(kind: SummonKind) -> Self {
+        Self {
+            effect: GateEffect::SummonChoice(kind),
+            hits: 8,
+            flip_hits_needed: 8,
+            converted: true,
+        }
+    }
+
     pub fn conversion_ratio(&self) -> f32 {
         (self.hits as f32 / self.flip_hits_needed.max(1) as f32).clamp(0.0, 1.0)
     }
@@ -845,7 +942,8 @@ impl GatePanel {
             | GateEffect::ArmorAdd(_)
             | GateEffect::AirstrikeAdd(_)
             | GateEffect::WeaponChoice(_)
-            | GateEffect::AmmoChoice(_) => true,
+            | GateEffect::AmmoChoice(_)
+            | GateEffect::SummonChoice(_) => true,
             GateEffect::BulletDivide(_) => false,
             GateEffect::Add(v) | GateEffect::DamageBoost(v) => v >= 0,
         }
@@ -857,6 +955,10 @@ impl GatePanel {
 
     pub fn is_ammo_gate(&self) -> bool {
         matches!(self.effect, GateEffect::AmmoChoice(_))
+    }
+
+    pub fn is_summon_gate(&self) -> bool {
+        matches!(self.effect, GateEffect::SummonChoice(_))
     }
 
     pub fn register_hit(&mut self) -> bool {
@@ -894,6 +996,7 @@ impl GatePanel {
             GateEffect::AirstrikeAdd(_) => "火力充能",
             GateEffect::WeaponChoice(_) => "主枪 · 融合",
             GateEffect::AmmoChoice(_) => "弹种改装",
+            GateEffect::SummonChoice(k) => k.tag(),
         }
     }
 
@@ -939,6 +1042,7 @@ impl GatePanel {
             GateEffect::AirstrikeAdd(v) => format!("+{v}%"),
             GateEffect::WeaponChoice(w) => w.name().into(),
             GateEffect::AmmoChoice(a) => a.name().into(),
+            GateEffect::SummonChoice(k) => k.name().into(),
         }
     }
 }
@@ -1407,10 +1511,16 @@ pub struct GatefrontGame {
     pub gun_level: u8,
     pub fused_modules: Vec<FusedModule>,
     pub ammo_kind: Option<(GatefrontAmmo, u8)>,
+    pub active_synergies: Vec<GatefrontSynergy>,
     pub army_rank: u8,
     pub army_xp: u8,
     pub volley_counter: u32,
+    pub sig_volley_count: u32,
     pub soldier_fire_cd: f32,
+    pub summons: Vec<BattlefieldSummon>,
+    pub barriers: Vec<RoadBarrier>,
+    barrier_timer: f32,
+    battle_hazard_timer: f32,
     pub bonus_pellets: usize,
     pub bonus_fire_rate: f32,
     pub bonus_damage_mult: f32,
@@ -1513,10 +1623,16 @@ impl GatefrontGame {
             gun_level: 1,
             fused_modules: Vec::new(),
             ammo_kind: None,
+            active_synergies: Vec::new(),
             army_rank: 0,
             army_xp: 0,
             volley_counter: 0,
+            sig_volley_count: 0,
             soldier_fire_cd: 0.55,
+            summons: Vec::new(),
+            barriers: Vec::new(),
+            barrier_timer: 8.5,
+            battle_hazard_timer: 11.5,
             bonus_pellets: 0,
             bonus_fire_rate: 0.0,
             bonus_damage_mult: 1.0,
@@ -1607,6 +1723,465 @@ impl GatefrontGame {
         }
     }
 
+    pub fn has_synergy(&self, s: GatefrontSynergy) -> bool {
+        self.active_synergies.contains(&s)
+    }
+
+    fn has_weapon_anywhere(&self, w: GatefrontWeapon) -> bool {
+        self.active_weapon == w || self.fused_modules.iter().any(|m| m.weapon == w)
+    }
+
+    fn has_ammo(&self, a: GatefrontAmmo) -> bool {
+        matches!(self.ammo_kind, Some((cur, _)) if cur == a)
+    }
+
+    pub fn recompute_synergies(&mut self) {
+        let checks = [
+            (
+                GatefrontSynergy::HiveBarrage,
+                self.has_weapon_anywhere(GatefrontWeapon::ThunderCannon)
+                    && self.has_weapon_anywhere(GatefrontWeapon::RiftShotgun),
+            ),
+            (
+                GatefrontSynergy::FrostfireShatter,
+                (self.has_weapon_anywhere(GatefrontWeapon::GlacierBeam) || self.has_ammo(GatefrontAmmo::Ice))
+                    && (self.has_weapon_anywhere(GatefrontWeapon::NovaCannon) || self.has_ammo(GatefrontAmmo::Fire)),
+            ),
+            (
+                GatefrontSynergy::PrismShear,
+                self.has_weapon_anywhere(GatefrontWeapon::Railgun)
+                    && self.has_weapon_anywhere(GatefrontWeapon::PrismTwin),
+            ),
+            (
+                GatefrontSynergy::ClusterStar,
+                (self.has_weapon_anywhere(GatefrontWeapon::NovaCannon) || self.has_ammo(GatefrontAmmo::Fire))
+                    && self.has_ammo(GatefrontAmmo::Split),
+            ),
+            (
+                GatefrontSynergy::StormFrost,
+                (self.has_weapon_anywhere(GatefrontWeapon::StarRingLaser) || self.has_ammo(GatefrontAmmo::Spark))
+                    && (self.has_weapon_anywhere(GatefrontWeapon::GlacierBeam) || self.has_ammo(GatefrontAmmo::Ice)),
+            ),
+            (
+                GatefrontSynergy::OrbitalSeeker,
+                (self.has_weapon_anywhere(GatefrontWeapon::SeekerPulse) || self.has_weapon_anywhere(GatefrontWeapon::Railgun))
+                    && self.has_ammo(GatefrontAmmo::Through),
+            ),
+            (
+                GatefrontSynergy::OverloadGatling,
+                self.has_weapon_anywhere(GatefrontWeapon::ThunderCannon) && self.has_ammo(GatefrontAmmo::Core),
+            ),
+            (
+                GatefrontSynergy::FalconTwinStorm,
+                self.active_weapon == GatefrontWeapon::FalconRifle
+                    && (!self.fused_modules.is_empty() || self.has_ammo(GatefrontAmmo::Split)),
+            ),
+        ];
+        let mut newly_unlocked = Vec::new();
+        for (syn, on) in checks {
+            if on && !self.active_synergies.contains(&syn) {
+                self.active_synergies.push(syn);
+                newly_unlocked.push(syn);
+            }
+        }
+        for syn in newly_unlocked {
+            self.push_popup(
+                format!("共鸣激活 · {}!", syn.name()),
+                self.squad_x,
+                3.1,
+                SQUAD_Z - 1.2,
+                PopupTone::Gold,
+                true,
+            );
+            self.spawn_shockwave(self.squad_x, 0.2, SQUAD_Z, 3.2, ShockwaveTone::Gold, 0.45);
+            self.set_hint(format!("组合共鸣达成「{}」· {}", syn.name(), syn.short_desc()), 3.4);
+            self.push_sfx(GatefrontSfx::Card);
+        }
+    }
+
+    pub fn spawn_summon(&mut self, kind: SummonKind) {
+        let max_life = match kind {
+            SummonKind::MechBeast => 24.0,
+            SummonKind::Gunship => 26.0,
+        };
+        if self.summons.len() >= 3 {
+            if let Some(s) = self.summons.iter_mut().find(|s| s.kind == kind) {
+                s.life = max_life;
+                self.push_popup(format!("{} 延长!", kind.name()), self.squad_x, 2.7, SQUAD_Z - 0.8, PopupTone::Cyan, true);
+                return;
+            }
+            self.summons.remove(0);
+        }
+        let side = if self.summons.len() % 2 == 0 { -1.2_f32 } else { 1.2_f32 };
+        let z = match kind {
+            SummonKind::MechBeast => SQUAD_Z - 2.6,
+            SummonKind::Gunship => SQUAD_Z - 1.8,
+        };
+        self.summons.push(BattlefieldSummon {
+            kind,
+            x: (self.squad_x + side).clamp(-SQUAD_MAX_X, SQUAD_MAX_X),
+            z,
+            vx: side * 2.2,
+            fire_cd: 0.35,
+            lunge_cd: 0.4,
+            life: max_life,
+            max_life,
+        });
+        self.push_popup(format!("战援部署 · {}!", kind.name()), self.squad_x, 2.8, SQUAD_Z - 0.8, PopupTone::Cyan, true);
+        self.set_hint(format!("{}已加入战斗 · {}!", kind.name(), kind.tag()), 2.8);
+        self.push_sfx(GatefrontSfx::Flip);
+    }
+
+    fn trigger_signature_skill(&mut self) {
+        let tier = self.gun_visual_tier();
+        let w = self.active_weapon;
+        let base_dmg = w.base_damage() * self.bonus_damage_mult * (1.0 + 0.14 * f32::from(self.gun_level.saturating_sub(1)));
+        match w {
+            GatefrontWeapon::FalconRifle | GatefrontWeapon::ThunderCannon => {
+                for i in 0..5usize {
+                    let vx = (i as f32 - 2.0) * 2.4;
+                    self.bullets.push(Bullet {
+                        x: self.squad_x + (i as f32 - 2.0) * 0.25,
+                        y: 1.15,
+                        z: SQUAD_Z - 1.0,
+                        vx,
+                        vz: -40.0,
+                        damage: base_dmg * 1.6,
+                        pierce: 4,
+                        is_arc: true,
+                        homing: false,
+                        track_cone: 4.5,
+                        track_rate: 12.0,
+                        slow: false,
+                        explode_r: 0.0,
+                        split_on_hit: false,
+                        style: BulletStyle::Arc,
+                    });
+                }
+                self.push_popup("招牌齐射!", self.squad_x, 2.8, SQUAD_Z - 0.8, PopupTone::Gold, true);
+            }
+            GatefrontWeapon::RiftShotgun => {
+                for i in 0..7usize {
+                    let vx = (i as f32 - 3.0) * 2.2;
+                    self.bullets.push(Bullet {
+                        x: self.squad_x + (i as f32 - 3.0) * 0.22,
+                        y: 1.08,
+                        z: SQUAD_Z - 1.0,
+                        vx,
+                        vz: -34.0,
+                        damage: base_dmg * 1.4,
+                        pierce: 3,
+                        is_arc: false,
+                        homing: false,
+                        track_cone: 3.6,
+                        track_rate: 11.5,
+                        slow: false,
+                        explode_r: 0.0,
+                        split_on_hit: false,
+                        style: BulletStyle::Shotgun,
+                    });
+                }
+                self.spawn_shockwave(self.squad_x, 0.2, SQUAD_Z - 1.2, 3.0, ShockwaveTone::Cyan, 0.35);
+            }
+            GatefrontWeapon::Railgun | GatefrontWeapon::PrismTwin => {
+                for off in [-0.65_f32, 0.65] {
+                    self.bullets.push(Bullet {
+                        x: self.squad_x + off,
+                        y: 1.15,
+                        z: SQUAD_Z - 1.1,
+                        vx: 0.0,
+                        vz: -54.0,
+                        damage: base_dmg * 2.2,
+                        pierce: 10,
+                        is_arc: false,
+                        homing: false,
+                        track_cone: 4.5,
+                        track_rate: 12.0,
+                        slow: false,
+                        explode_r: 0.0,
+                        split_on_hit: false,
+                        style: BulletStyle::Rail,
+                    });
+                }
+                self.spawn_shockwave(self.squad_x, 0.2, SQUAD_Z - 1.2, 2.8, ShockwaveTone::Cyan, 0.35);
+            }
+            GatefrontWeapon::StarRingLaser => {
+                let mut strikes: Vec<(usize, f32, f32)> = self
+                    .enemies
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, e)| e.hp > 0.0 && e.z < SQUAD_Z)
+                    .map(|(i, e)| (i, e.x, e.z))
+                    .take(4)
+                    .collect();
+                strikes.sort_by(|a, b| b.2.total_cmp(&a.2));
+                let mut killed = Vec::new();
+                for (idx, tx, tz) in strikes {
+                    self.enemies[idx].hp -= base_dmg * 2.0;
+                    self.enemies[idx].flash_timer = 0.14;
+                    self.arcs.push(LightningArc { x1: self.squad_x, z1: SQUAD_Z - 0.8, x2: tx, z2: tz, life: 0.22 });
+                    if self.enemies[idx].hp <= 0.0 {
+                        let e = &self.enemies[idx];
+                        killed.push((e.kind == EnemyKind::SupplyBox, e.kind == EnemyKind::HeavyMech, e.kind == EnemyKind::Drone, e.x, e.z));
+                    }
+                }
+                self.enemies.retain(|e| e.hp > 0.0);
+                for (s, h, d, ex, ez) in killed {
+                    self.record_kill(s, h, d, ex, ez);
+                }
+                if self.screen == GatefrontScreen::Boss {
+                    self.damage_boss(base_dmg * 2.0, false);
+                    self.arcs.push(LightningArc { x1: self.squad_x, z1: SQUAD_Z - 0.8, x2: 0.0, z2: BOSS_Z + 1.5, life: 0.22 });
+                }
+            }
+            GatefrontWeapon::NovaCannon => {
+                self.bullets.push(Bullet {
+                    x: self.squad_x,
+                    y: 1.28,
+                    z: SQUAD_Z - 1.1,
+                    vx: 0.0,
+                    vz: -26.0,
+                    damage: base_dmg * 2.6,
+                    pierce: 1,
+                    is_arc: false,
+                    homing: false,
+                    track_cone: 4.5,
+                    track_rate: 12.0,
+                    slow: false,
+                    explode_r: 4.2,
+                    split_on_hit: false,
+                    style: BulletStyle::Nova,
+                });
+                self.spawn_shockwave(self.squad_x, 0.2, SQUAD_Z - 1.0, 2.8, ShockwaveTone::Orange, 0.35);
+            }
+            GatefrontWeapon::SeekerPulse => {
+                for i in 0..6usize {
+                    let vx = (i as f32 - 2.5) * 2.8;
+                    self.bullets.push(Bullet {
+                        x: self.squad_x + (i as f32 - 2.5) * 0.22,
+                        y: 1.15,
+                        z: SQUAD_Z - 1.0,
+                        vx,
+                        vz: -30.0,
+                        damage: base_dmg * 1.45,
+                        pierce: 2,
+                        is_arc: false,
+                        homing: true,
+                        track_cone: 12.0,
+                        track_rate: 18.0,
+                        slow: false,
+                        explode_r: 0.0,
+                        split_on_hit: false,
+                        style: BulletStyle::Seeker,
+                    });
+                }
+            }
+            GatefrontWeapon::GlacierBeam => {
+                for off in [-1.2_f32, 0.0, 1.2] {
+                    self.bullets.push(Bullet {
+                        x: self.squad_x + off,
+                        y: 1.12,
+                        z: SQUAD_Z - 1.0,
+                        vx: 0.0,
+                        vz: -46.0,
+                        damage: base_dmg * 1.65,
+                        pierce: 8,
+                        is_arc: false,
+                        homing: false,
+                        track_cone: 3.6,
+                        track_rate: 11.5,
+                        slow: true,
+                        explode_r: 0.0,
+                        split_on_hit: false,
+                        style: BulletStyle::Glacier,
+                    });
+                }
+            }
+        }
+        // Tier 4–5 guns also drop an Orbital Meteor Strike!
+        if tier >= 4 {
+            if self.screen == GatefrontScreen::Boss {
+                self.damage_boss(base_dmg * 2.2, true);
+                self.explosions.push(ExplosionFx { x: 0.0, y: 2.8, z: BOSS_Z + 1.4, age: 0.0, duration: 0.7, max_radius: 3.4 });
+                self.spawn_shockwave(0.0, 0.3, BOSS_Z + 1.4, 4.0, ShockwaveTone::Gold, 0.45);
+                self.push_popup("流星轰炸!", 0.0, 4.2, BOSS_Z + 1.4, PopupTone::Gold, true);
+            } else if let Some(t) = self.enemies.iter().filter(|e| e.hp > 0.0).max_by(|a, b| a.z.total_cmp(&b.z)) {
+                let (mx, mz) = (t.x, t.z);
+                let mut killed = Vec::new();
+                for e in &mut self.enemies {
+                    if (e.x - mx).hypot(e.z - mz) <= 3.8 {
+                        e.hp -= base_dmg * 2.2;
+                        e.flash_timer = 0.14;
+                        if e.hp <= 0.0 {
+                            killed.push((e.kind == EnemyKind::SupplyBox, e.kind == EnemyKind::HeavyMech, e.kind == EnemyKind::Drone, e.x, e.z));
+                        }
+                    }
+                }
+                self.enemies.retain(|e| e.hp > 0.0);
+                for (s, h, d, ex, ez) in killed {
+                    self.record_kill(s, h, d, ex, ez);
+                }
+                self.explosions.push(ExplosionFx { x: mx, y: 0.9, z: mz, age: 0.0, duration: 0.6, max_radius: 2.8 });
+                self.spawn_shockwave(mx, 0.2, mz, 3.8, ShockwaveTone::Gold, 0.42);
+                self.push_popup("流星轰炸!", mx, 2.5, mz, PopupTone::Gold, true);
+            }
+        }
+    }
+
+    fn tick_summons(&mut self, dt: f32) {
+        let mut new_bullets = Vec::new();
+        let mut killed = Vec::new();
+        let mut new_explosions = Vec::new();
+        let mut new_waves = Vec::new();
+        let mut boss_dmg = 0.0_f32;
+        let dmg_mul = self.bonus_damage_mult;
+        let is_boss = self.screen == GatefrontScreen::Boss;
+
+        for s in &mut self.summons {
+            s.life -= dt;
+            match s.kind {
+                SummonKind::MechBeast => {
+                    s.lunge_cd = (s.lunge_cd - dt).max(0.0);
+                    let target = if is_boss {
+                        self.boss.as_ref().map(|b| {
+                            if !b.shield_broken {
+                                b.shield_cores
+                                    .iter()
+                                    .filter(|c| c.hp > 0.0)
+                                    .min_by(|a, c| (a.x - s.x).abs().total_cmp(&(c.x - s.x).abs()))
+                                    .map(|c| (c.x, BOSS_Z + 2.5))
+                                    .unwrap_or((0.0, BOSS_Z + 2.5))
+                            } else {
+                                (0.0, BOSS_Z + 2.5)
+                            }
+                        })
+                    } else {
+                        self.enemies
+                            .iter()
+                            .filter(|e| e.hp > 0.0 && e.z > -24.0 && e.z < SQUAD_Z)
+                            .max_by(|a, b| a.z.total_cmp(&b.z))
+                            .map(|e| (e.x, e.z))
+                    };
+                    let (tx, tz) = target.unwrap_or((self.squad_x + 1.2, SQUAD_Z - 3.6));
+                    s.x += (tx - s.x) * (dt * 6.0).min(1.0);
+                    s.z += (tz - s.z) * (dt * 5.2).min(1.0);
+                    s.x = s.x.clamp(-SQUAD_MAX_X, SQUAD_MAX_X);
+                    s.z = s.z.clamp(BOSS_Z + 2.0, SQUAD_Z - 1.2);
+                    if s.lunge_cd <= 0.0 {
+                        if is_boss && (s.z - (BOSS_Z + 2.5)).abs() < 2.2 {
+                            s.lunge_cd = 0.65;
+                            boss_dmg += 48.0 * dmg_mul;
+                            new_waves.push((s.x, 0.25, s.z, 2.2, ShockwaveTone::Cyan, 0.3));
+                            new_explosions.push(ExplosionFx { x: s.x, y: 1.4, z: s.z, age: 0.0, duration: 0.35, max_radius: 1.4 });
+                        } else if !is_boss {
+                            let mut hit_any = false;
+                            for e in &mut self.enemies {
+                                if e.hp > 0.0 && (e.x - s.x).hypot(e.z - s.z) < 2.2 {
+                                    e.hp -= 48.0 * dmg_mul;
+                                    e.flash_timer = 0.12;
+                                    hit_any = true;
+                                    if e.hp <= 0.0 {
+                                        killed.push((e.kind == EnemyKind::SupplyBox, e.kind == EnemyKind::HeavyMech, e.kind == EnemyKind::Drone, e.x, e.z));
+                                    }
+                                }
+                            }
+                            if hit_any {
+                                s.lunge_cd = 0.65;
+                                new_waves.push((s.x, 0.2, s.z, 2.2, ShockwaveTone::Cyan, 0.28));
+                                new_explosions.push(ExplosionFx { x: s.x, y: 0.85, z: s.z, age: 0.0, duration: 0.32, max_radius: 1.3 });
+                            }
+                        }
+                    }
+                }
+                SummonKind::Gunship => {
+                    s.x += s.vx * dt;
+                    if s.x > 3.2 {
+                        s.x = 3.2;
+                        s.vx = -s.vx.abs().max(2.6);
+                    } else if s.x < -3.2 {
+                        s.x = -3.2;
+                        s.vx = s.vx.abs().max(2.6);
+                    }
+                    s.z += ((SQUAD_Z - 2.2) - s.z) * (dt * 4.0).min(1.0);
+                    s.fire_cd -= dt;
+                    if s.fire_cd <= 0.0 {
+                        s.fire_cd = 0.42;
+                        for off in [-0.48_f32, 0.48] {
+                            new_bullets.push(Bullet {
+                                x: s.x + off,
+                                y: 3.6,
+                                z: s.z - 0.6,
+                                vx: 0.0,
+                                vz: -38.0,
+                                damage: 16.0 * dmg_mul,
+                                pierce: 2,
+                                is_arc: false,
+                                homing: true,
+                                track_cone: 6.5,
+                                track_rate: 14.0,
+                                slow: false,
+                                explode_r: 0.0,
+                                split_on_hit: false,
+                                style: BulletStyle::Shotgun,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        self.summons.retain(|s| s.life > 0.0);
+        self.bullets.extend(new_bullets);
+        self.explosions.extend(new_explosions);
+        for (x, y, z, r, c, d) in new_waves {
+            self.spawn_shockwave(x, y, z, r, c, d);
+        }
+        self.enemies.retain(|e| e.hp > 0.0);
+        for (sup, hvy, drn, ex, ez) in killed {
+            self.record_kill(sup, hvy, drn, ex, ez);
+        }
+        if boss_dmg > 0.0 {
+            self.damage_boss(boss_dmg, false);
+        }
+    }
+
+    fn tick_barriers(&mut self, dt: f32, fwd_speed: f32) {
+        let mut hit_dmg = 0.0_f32;
+        let mut grazed_now = false;
+        let sec_mul = if self.sector == 1 { 0.80 } else if self.sector == 2 { 0.90 } else { 1.0 };
+        for b in &mut self.barriers {
+            b.z += fwd_speed * dt;
+            b.flash = (b.flash - dt).max(0.0);
+            if b.hp <= 0.0 {
+                continue;
+            }
+            let dx = (self.squad_x - b.x).abs();
+            if (b.z - SQUAD_Z).abs() < 0.65 && dx < b.half_w + 0.42 {
+                hit_dmg = hit_dmg.max((8.0 + self.sector as f32 * 2.0) * sec_mul);
+                b.hp = 0.0;
+                self.explosions.push(ExplosionFx { x: b.x, y: 0.8, z: b.z, age: 0.0, duration: 0.4, max_radius: 1.5 });
+                continue;
+            }
+            if b.z >= SQUAD_Z + 0.55 && !b.grazed && dx <= b.half_w + 1.55 {
+                b.grazed = true;
+                grazed_now = true;
+            }
+        }
+        self.barriers.retain(|b| b.z < SQUAD_Z + 6.0 && b.hp > 0.0);
+        if hit_dmg > 0.0 {
+            self.apply_squad_hit(hit_dmg);
+        }
+        if grazed_now {
+            self.score += 180;
+            self.airstrike_charge = (self.airstrike_charge + 10.0).min(100.0);
+            self.overdrive_timer = self.overdrive_timer.max(2.0);
+            self.slow_mo_timer = 0.18;
+            self.dodge_flash = 0.55;
+            self.push_popup("极限擦边 +180", self.squad_x, 2.5, SQUAD_Z, PopupTone::Cyan, true);
+            self.set_hint("贴边躲过路障 · +180 分 +10%充能!", 1.8);
+            self.push_sfx(GatefrontSfx::Dodge);
+        }
+    }
+
     pub fn apply_weapon_choice(&mut self, w: GatefrontWeapon) {
         if !self.gun_transformed {
             self.active_weapon = w;
@@ -1661,6 +2236,7 @@ impl GatefrontGame {
             self.bonus_damage_mult += 0.20;
             self.push_popup("武器过载 +20%!", self.squad_x, 2.7, SQUAD_Z - 0.8, PopupTone::Gold, true);
         }
+        self.recompute_synergies();
     }
 
     pub fn apply_ammo_choice(&mut self, ammo: GatefrontAmmo) {
@@ -1694,6 +2270,7 @@ impl GatefrontGame {
             true,
         );
         self.set_hint(format!("弹种已切换：{} ({})", ammo.name(), ammo.short_tag()), 2.8);
+        self.recompute_synergies();
     }
 
     pub fn total_damage_pct(&self) -> u32 {
@@ -1702,12 +2279,14 @@ impl GatefrontGame {
 
     pub fn total_fire_rate_pct(&self) -> u32 {
         let oc = if self.overdrive_timer > 0.05 { 1.42 } else { 1.0 };
-        ((1.0 + self.bonus_fire_rate) * oc * 100.0).round() as u32
+        let syn = if self.has_synergy(GatefrontSynergy::HiveBarrage) { 0.18 } else { 0.0 };
+        ((1.0 + self.bonus_fire_rate + syn) * oc * 100.0).round() as u32
     }
 
     pub fn total_shots_per_sec(&self) -> f32 {
         let oc = if self.overdrive_timer > 0.05 { 1.42 } else { 1.0 };
-        self.active_weapon.base_rate() * (1.0 + self.bonus_fire_rate) * oc
+        let syn = if self.has_synergy(GatefrontSynergy::HiveBarrage) { 0.18 } else { 0.0 };
+        self.active_weapon.base_rate() * (1.0 + self.bonus_fire_rate + syn) * oc
     }
 
     pub fn total_range_m(&self) -> u32 {
@@ -1907,6 +2486,7 @@ impl GatefrontGame {
             ammo_kind: self.ammo_kind,
             army_rank: self.army_rank,
             army_xp: self.army_xp,
+            active_synergies: self.active_synergies.clone(),
         }
     }
 
@@ -1959,11 +2539,17 @@ impl GatefrontGame {
         self.gun_level = snap.gun_level.max(1);
         self.fused_modules = snap.fused_modules;
         self.ammo_kind = snap.ammo_kind;
+        self.active_synergies = snap.active_synergies;
         self.army_rank = snap.army_rank;
         self.army_xp = snap.army_xp;
         self.gates_spawned = snap.gates_passed;
         self.volley_counter = 0;
+        self.sig_volley_count = 0;
         self.soldier_fire_cd = 0.55;
+        self.summons.clear();
+        self.barriers.clear();
+        self.barrier_timer = 8.5;
+        self.battle_hazard_timer = 11.5;
         self.airstrike_charge = snap.airstrike_charge.clamp(0.0, 100.0);
         self.bonus_airstrike_charge_mult = snap.bonus_airstrike_charge_mult.max(0.5);
         self.bonus_airstrike_mult = snap.bonus_airstrike_mult.max(0.5);
@@ -2354,10 +2940,16 @@ impl GatefrontGame {
         self.gun_level = 1;
         self.fused_modules.clear();
         self.ammo_kind = None;
+        self.active_synergies.clear();
         self.army_rank = 0;
         self.army_xp = 0;
         self.volley_counter = 0;
+        self.sig_volley_count = 0;
         self.soldier_fire_cd = 0.55;
+        self.summons.clear();
+        self.barriers.clear();
+        self.barrier_timer = 8.5;
+        self.battle_hazard_timer = 11.5;
         self.bonus_pellets = usize::from(self.save.ammo_lv);
         self.bonus_fire_rate = 0.0;
         self.bonus_damage_mult = 1.0 + f32::from(self.save.fire_lv) * 0.08;
@@ -2539,6 +3131,7 @@ impl GatefrontGame {
             GatefrontCard::WingmanPair => {
                 self.wingman_drones = (self.wingman_drones + 2).min(4);
                 self.armor_pips = (self.armor_pips + 1).min(5);
+                self.spawn_summon(SummonKind::Gunship);
             }
             GatefrontCard::PiercingRay => {
                 self.bonus_pierce = (self.bonus_pierce + 2).min(8);
@@ -2727,13 +3320,26 @@ impl GatefrontGame {
         // Auto-fire weapon
         let weapon = self.active_weapon;
         let oc_mul = if self.overdrive_timer > 0.0 { 1.42 } else { 1.0 };
-        let rate = weapon.base_rate() * (1.0 + self.bonus_fire_rate) * oc_mul;
+        let syn_rate = if self.has_synergy(GatefrontSynergy::HiveBarrage) { 0.18 } else { 0.0 };
+        let rate = weapon.base_rate() * (1.0 + self.bonus_fire_rate + syn_rate) * oc_mul;
         self.fire_cooldown -= eff_dt;
         if self.fire_cooldown <= 0.0 {
             self.fire_cooldown = (1.0 / rate).max(0.05);
             self.volley_counter = self.volley_counter.wrapping_add(1);
             self.spawn_volley(weapon);
             self.fire_fused_modules();
+            let tier = self.gun_visual_tier();
+            if tier >= 1 {
+                self.sig_volley_count = self.sig_volley_count.wrapping_add(1);
+                let cadence = match tier {
+                    1 => 9,
+                    2..=3 => 7,
+                    _ => 5,
+                };
+                if self.sig_volley_count % cadence == 0 {
+                    self.trigger_signature_skill();
+                }
+            }
             self.muzzle_flash = 1.0;
             self.recoil_kick = 0.16;
             self.spawn_shell_casing(self.squad_x, SQUAD_Z);
@@ -2764,6 +3370,7 @@ impl GatefrontGame {
         }
 
         self.tick_bullets(eff_dt);
+        self.tick_summons(eff_dt);
         self.tick_explosions(dt);
         self.tick_enemy_orbs(eff_dt);
         self.tick_scenery(eff_dt, fwd_speed);
@@ -2777,6 +3384,41 @@ impl GatefrontGame {
                 self.spawn_dual_gate_pair(-36.0);
                 self.next_gate_dist = self.dist_traveled + 26.0;
             }
+            if self.dist_traveled > 55.0 {
+                self.barrier_timer -= eff_dt;
+                if self.barrier_timer <= 0.0 {
+                    self.barrier_timer = 10.5;
+                    let clear_of_gates = self.gates.iter().all(|g| (g.z - (-35.0)).abs() > 6.0);
+                    if clear_of_gates && self.barriers.len() < 3 {
+                        let bx = if self.rand_f32() < 0.5 { -2.4 } else { 2.4 };
+                        let hp = 80.0 + self.sector as f32 * 35.0;
+                        self.barriers.push(RoadBarrier {
+                            x: bx,
+                            z: -35.0,
+                            half_w: 1.25,
+                            hp,
+                            max_hp: hp,
+                            flash: 0.0,
+                            grazed: false,
+                        });
+                    }
+                }
+            }
+            if self.dist_traveled > 110.0 {
+                self.battle_hazard_timer -= eff_dt;
+                if self.battle_hazard_timer <= 0.0 {
+                    self.battle_hazard_timer = 13.5;
+                    let hx = (self.squad_x + (self.rand_f32() - 0.5) * 1.6).clamp(-3.4, 3.4);
+                    self.hazards.push(HazardRing {
+                        x: hx,
+                        z: SQUAD_Z,
+                        radius: 1.45,
+                        timer: 1.85,
+                        max_timer: 1.85,
+                        dodged_awarded: false,
+                    });
+                }
+            }
             self.next_wave_z += fwd_speed * eff_dt;
             if self.next_wave_z >= -11.0 {
                 self.spawn_enemy_wave(-34.0);
@@ -2784,6 +3426,7 @@ impl GatefrontGame {
             }
 
             self.tick_gates(eff_dt, fwd_speed);
+            self.tick_barriers(eff_dt, fwd_speed);
             self.tick_enemies(eff_dt, fwd_speed);
             self.tick_hazards(eff_dt);
         } else if self.screen == GatefrontScreen::Boss {
@@ -2894,6 +3537,18 @@ impl GatefrontGame {
                 z,
                 left: GatePanel::weapon_choice(left_w),
                 right: GatePanel::weapon_choice(right_w),
+                resolved: false,
+                is_floor: false,
+            });
+            return;
+        }
+
+        // Occasional Summon deployment gate pair (`机械战兽` vs `武装战机`)
+        if g_idx > 3 && (g_idx % 5) == 2 {
+            self.gates.push(GatePair {
+                z,
+                left: GatePanel::summon_choice(SummonKind::MechBeast),
+                right: GatePanel::summon_choice(SummonKind::Gunship),
                 resolved: false,
                 is_floor: false,
             });
@@ -3038,7 +3693,8 @@ impl GatefrontGame {
 
     fn spawn_volley(&mut self, weapon: GatefrontWeapon) {
         let rounds = self.current_bullets();
-        let pellets = weapon.pellet_count();
+        let pellets = weapon.pellet_count()
+            + if self.has_synergy(GatefrontSynergy::HiveBarrage) { 2 } else { 0 };
         let total = (rounds + pellets - 1).min(9);
         let gun_lv_mul = 1.0 + 0.14 * f32::from(self.gun_level.saturating_sub(1));
         let combo_mul = 1.0 + ((self.combo / 10).min(4) as f32) * 0.25;
@@ -3047,7 +3703,12 @@ impl GatefrontGame {
             Some((GatefrontAmmo::Ice, _)) => 1.08,
             _ => 1.0,
         };
-        let base_dmg = weapon.base_damage() * self.bonus_damage_mult * gun_lv_mul * combo_mul * ammo_dmg_mul;
+        let seeker_mul = if weapon.builtin_homing() && self.has_synergy(GatefrontSynergy::OrbitalSeeker) {
+            1.25
+        } else {
+            1.0
+        };
+        let base_dmg = weapon.base_damage() * self.bonus_damage_mult * gun_lv_mul * combo_mul * ammo_dmg_mul * seeker_mul;
         let track_cone = if weapon.builtin_homing() {
             10.5
         } else if self.save.auto_aim {
@@ -3096,7 +3757,14 @@ impl GatefrontGame {
             Some((GatefrontAmmo::Through, r)) => r.saturating_mul(2),
             _ => 0,
         };
-        let pierce = weapon.base_pierce() + self.bonus_pierce + opening_pierce + ammo_pierce;
+        let syn_pierce = if self.has_synergy(GatefrontSynergy::PrismShear)
+            || (weapon.builtin_homing() && self.has_synergy(GatefrontSynergy::OrbitalSeeker))
+        {
+            3
+        } else {
+            0
+        };
+        let pierce = weapon.base_pierce() + self.bonus_pierce + opening_pierce + ammo_pierce + syn_pierce;
         let is_arc = self.chain_bounces > 0
             || weapon.base_chain() > 0
             || matches!(self.ammo_kind, Some((GatefrontAmmo::Spark, _)));
@@ -3141,6 +3809,27 @@ impl GatefrontGame {
                 split_on_hit,
                 style,
             });
+        }
+        if self.has_synergy(GatefrontSynergy::FalconTwinStorm) && self.volley_counter % 2 == 0 {
+            for off in [-0.72_f32, 0.72] {
+                self.bullets.push(Bullet {
+                    x: self.squad_x + off,
+                    y: 1.12,
+                    z: SQUAD_Z - 1.0,
+                    vx: aim_vx * 0.9,
+                    vz: vz * 1.15,
+                    damage: base_dmg * 1.2,
+                    pierce: pierce.max(2),
+                    is_arc: false,
+                    homing,
+                    track_cone,
+                    track_rate,
+                    slow,
+                    explode_r,
+                    split_on_hit: false,
+                    style: BulletStyle::Arc,
+                });
+            }
         }
     }
 
@@ -3244,6 +3933,14 @@ impl GatefrontGame {
         let chain_on = self.chain_bounces > 0 || self.active_weapon.base_chain() > 0;
 
         let mut split_spawns: Vec<Bullet> = Vec::new();
+        let mut barrier_broken: Vec<(f32, f32)> = Vec::new();
+        let has_frostfire = self.has_synergy(GatefrontSynergy::FrostfireShatter);
+        let has_prism = self.has_synergy(GatefrontSynergy::PrismShear);
+        let has_cluster = self.has_synergy(GatefrontSynergy::ClusterStar);
+        let has_storm_frost = self.has_synergy(GatefrontSynergy::StormFrost);
+        let has_overload = self.has_synergy(GatefrontSynergy::OverloadGatling);
+        let eff_crit_chance = (self.crit_chance + if has_overload { 0.25 } else { 0.0 }).min(0.95);
+        let mut crit_oc_add = 0.0_f32;
         let crit_mult = if matches!(self.ammo_kind, Some((GatefrontAmmo::Core, _))) {
             2.1
         } else {
@@ -3334,6 +4031,29 @@ impl GatefrontGame {
                 }
             }
 
+            // Road Barriers (shoot to shatter for +120 score & +6% air charge!)
+            if !consumed && self.screen == GatefrontScreen::Battle {
+                for br in &mut self.barriers {
+                    if br.hp > 0.0 && (b.z - br.z).abs() < 0.85 && (b.x - br.x).abs() < br.half_w + 0.3 {
+                        br.hp -= b.damage;
+                        br.flash = 0.10;
+                        new_sparks.push((b.x, 0.9, br.z, SparkKind::Gold, 2));
+                        if br.hp <= 0.0 {
+                            barrier_broken.push((br.x, br.z));
+                            new_explosions.push(ExplosionFx { x: br.x, y: 0.9, z: br.z, age: 0.0, duration: 0.42, max_radius: 1.6 });
+                            new_waves.push((br.x, 0.16, br.z, 2.2, ShockwaveTone::Orange, 0.3));
+                            new_popups.push(("破障 +120".into(), br.x, 2.0, br.z, PopupTone::Gold, false));
+                        }
+                        if b.pierce > 1 {
+                            b.pierce -= 1;
+                        } else {
+                            consumed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
             // Enemies
             if !consumed {
                 let mut chain_hit: Option<(usize, f32, f32, f32)> = None;
@@ -3344,10 +4064,19 @@ impl GatefrontGame {
                     }
                     let hit_r = if e.kind == EnemyKind::HeavyMech { 1.15 } else { 0.90 };
                     if (b.x - e.x).abs() < hit_r && (b.z - e.z).abs() < 1.15 {
-                        let is_crit = next_u() < self.crit_chance;
-                        let ice_bonus = if e.slow_timer > 0.0 { 1.15 } else { 1.0 };
-                        let dmg = if is_crit { b.damage * crit_mult * ice_bonus } else { b.damage * ice_bonus };
+                        let is_crit = next_u() < eff_crit_chance;
+                        if is_crit && has_overload {
+                            crit_oc_add += 0.15;
+                        }
+                        let ice_bonus = if e.slow_timer > 0.0 {
+                            if has_frostfire { 2.0 } else { 1.15 }
+                        } else {
+                            1.0
+                        };
+                        let heavy_bonus = if has_prism && e.kind == EnemyKind::HeavyMech { 1.35 } else { 1.0 };
+                        let dmg = (if is_crit { b.damage * crit_mult } else { b.damage }) * ice_bonus * heavy_bonus;
                         let was_shielded = e.kind == EnemyKind::HeavyMech && e.hp > e.max_hp * 0.5;
+                        let triggered_shatter = has_frostfire && e.slow_timer > 0.0;
                         e.hp -= dmg;
                         e.flash_timer = 0.08;
                         if b.slow {
@@ -3360,11 +4089,32 @@ impl GatefrontGame {
                         if is_crit && next_u() < 0.40 && new_popups.len() < 3 {
                             new_popups.push((format!("暴击 {}", dmg.round() as u32), e.x, 1.55, e.z, PopupTone::Gold, false));
                         }
-                        let eff_aoe = aoe_r.max(b.explode_r);
+                        let eff_aoe = aoe_r.max(b.explode_r).max(if triggered_shatter { 2.4 } else { 0.0 });
                         if eff_aoe > 0.0 {
                             aoe_hit = Some((ei, e.x, e.z, dmg * 0.55, eff_aoe));
                         }
-                        if chain_on || b.is_arc {
+                        if has_cluster && eff_aoe > 0.0 && split_spawns.len() < 24 {
+                            for svx in [-6.5_f32, -3.2, 3.2, 6.5] {
+                                split_spawns.push(Bullet {
+                                    x: e.x,
+                                    y: 1.0,
+                                    z: e.z - 0.5,
+                                    vx: svx,
+                                    vz: -28.0,
+                                    damage: dmg * 0.42,
+                                    pierce: 1,
+                                    is_arc: false,
+                                    homing: false,
+                                    track_cone: 3.6,
+                                    track_rate: 11.5,
+                                    slow: false,
+                                    explode_r: 0.0,
+                                    split_on_hit: false,
+                                    style: BulletStyle::Fire,
+                                });
+                            }
+                        }
+                        if chain_on || b.is_arc || has_storm_frost {
                             chain_hit = Some((ei, e.x, e.z, dmg * 0.55));
                         }
                         if b.split_on_hit && split_spawns.len() < 16 {
@@ -3428,15 +4178,22 @@ impl GatefrontGame {
                     }
                 }
                 if let Some((src_i, sx, sz, arc_dmg)) = chain_hit {
-                    if let Some((ti, tx, tz)) = self
-                        .enemies
-                        .iter()
-                        .enumerate()
-                        .find(|(i, o)| *i != src_i && o.hp > 0.0 && (o.x - sx).hypot(o.z - sz) < 4.5)
-                        .map(|(i, o)| (i, o.x, o.z))
-                    {
+                    let max_jumps = if has_storm_frost { 3usize } else { 1usize };
+                    let mut targets = Vec::new();
+                    for (i, o) in self.enemies.iter().enumerate() {
+                        if i != src_i && o.hp > 0.0 && (o.x - sx).hypot(o.z - sz) < 5.0 {
+                            targets.push((i, o.x, o.z));
+                            if targets.len() >= max_jumps {
+                                break;
+                            }
+                        }
+                    }
+                    for (ti, tx, tz) in targets {
                         self.enemies[ti].hp -= arc_dmg;
                         self.enemies[ti].flash_timer = 0.08;
+                        if has_storm_frost {
+                            self.enemies[ti].slow_timer = self.enemies[ti].slow_timer.max(2.6);
+                        }
                         new_arcs.push(LightningArc { x1: sx, z1: sz, x2: tx, z2: tz, life: 0.14 });
                         if self.enemies[ti].hp <= 0.0 {
                             let o = &self.enemies[ti];
@@ -3546,8 +4303,18 @@ impl GatefrontGame {
         for (sup, hvy, drn, ex, ez) in killed {
             self.record_kill(sup, hvy, drn, ex, ez);
         }
+        if crit_oc_add > 0.0 {
+            self.overdrive_timer = (self.overdrive_timer + crit_oc_add).min(6.0);
+        }
+        if !barrier_broken.is_empty() {
+            let cnt = barrier_broken.len() as u32;
+            self.score += 120 * cnt;
+            self.airstrike_charge = (self.airstrike_charge + 6.0 * cnt as f32).min(100.0);
+            self.barriers.retain(|br| br.hp > 0.0);
+        }
         if boss_dmg_accum > 0.0 {
-            self.damage_boss(boss_dmg_accum, false);
+            let boss_mul = if has_prism { 1.35 } else { 1.0 };
+            self.damage_boss(boss_dmg_accum * boss_mul, false);
         }
     }
 
@@ -3662,6 +4429,9 @@ impl GatefrontGame {
                 }
                 GateEffect::AmmoChoice(a) => {
                     self.apply_ammo_choice(a);
+                }
+                GateEffect::SummonChoice(k) => {
+                    self.spawn_summon(k);
                 }
                 GateEffect::BulletDivide(_) => {}
             }
@@ -4062,6 +4832,14 @@ impl GatefrontGame {
                 self.gun_level = 4;
                 self.fused_modules = vec![FusedModule { weapon: GatefrontWeapon::RiftShotgun, rank: 2 }];
                 self.ammo_kind = Some((GatefrontAmmo::Fire, 2));
+                self.active_synergies = vec![GatefrontSynergy::HiveBarrage];
+                self.summons = vec![
+                    BattlefieldSummon { kind: SummonKind::MechBeast, x: -1.8, z: -2.6, vx: 0.0, fire_cd: 0.5, lunge_cd: 0.4, life: 20.0, max_life: 24.0 },
+                    BattlefieldSummon { kind: SummonKind::Gunship, x: 2.0, z: 2.4, vx: -2.4, fire_cd: 0.4, lunge_cd: 0.0, life: 22.0, max_life: 26.0 },
+                ];
+                self.barriers = vec![
+                    RoadBarrier { x: -2.5, z: -9.5, half_w: 1.25, hp: 110.0, max_hp: 110.0, flash: 0.0, grazed: false },
+                ];
                 self.army_rank = 1;
                 self.army_xp = 5;
                 self.active_weapon = GatefrontWeapon::ThunderCannon;
@@ -4074,7 +4852,7 @@ impl GatefrontGame {
                 self.score = 12480;
                 self.airstrike_charge = 64.0;
                 self.muzzle_flash = 0.9;
-                self.hint_text = "主枪已定型 · 肩部副炮协同开火 · 熔火弹爆燃!".into();
+                self.hint_text = "共鸣激活「蜂暴弹幕」· 战兽/战机协同 · 贴边擦过路障!".into();
                 self.boss = None;
                 self.jets.clear();
                 self.enemy_orbs.clear();
@@ -4613,5 +5391,51 @@ mod tests {
         g.next_scenery_dist = 550.0;
         g.tick_scenery(0.05, 6.4);
         assert!(g.scenery_cursor > before);
+    }
+
+    #[test]
+    fn synergies_signature_skills_barriers_and_summons_work() {
+        let mut g = GatefrontGame::new(GatefrontSave::default());
+        g.start_run();
+        // HiveBarrage synergy activates on ThunderCannon + RiftShotgun
+        g.apply_weapon_choice(GatefrontWeapon::ThunderCannon);
+        g.apply_weapon_choice(GatefrontWeapon::RiftShotgun);
+        assert!(g.has_synergy(GatefrontSynergy::HiveBarrage));
+
+        // FrostfireShatter synergy deals bonus damage to slowed enemies
+        g.apply_ammo_choice(GatefrontAmmo::Ice);
+        g.fused_modules.push(FusedModule { weapon: GatefrontWeapon::NovaCannon, rank: 1 });
+        g.recompute_synergies();
+        assert!(g.has_synergy(GatefrontSynergy::FrostfireShatter));
+
+        // High-tier signature skill fires extra bolts / meteor
+        g.gun_level = 8;
+        g.enemies = vec![EnemyUnit { x: 0.0, z: -10.0, hp: 500.0, max_hp: 500.0, speed: 0.0, kind: EnemyKind::HeavyMech, flash_timer: 0.0, slow_timer: 2.0 }];
+        g.bullets.clear();
+        g.trigger_signature_skill();
+        assert!(!g.bullets.is_empty());
+        assert!(g.enemies[0].hp < 500.0);
+
+        // RoadBarrier graze-dodge reward
+        g.squad_x = 0.0;
+        g.barriers = vec![RoadBarrier { x: -2.0, z: SQUAD_Z + 0.6, half_w: 1.25, hp: 100.0, max_hp: 100.0, flash: 0.0, grazed: false }];
+        let pre_score = g.score;
+        g.tick_barriers(0.05, 6.4);
+        assert!(g.score >= pre_score + 180);
+        assert!(g.dodge_flash > 0.4);
+
+        // Summons attack enemies autonomously
+        g.spawn_summon(SummonKind::MechBeast);
+        g.spawn_summon(SummonKind::Gunship);
+        assert_eq!(g.summons.len(), 2);
+        g.summons[0].x = 0.0;
+        g.summons[0].z = -9.5;
+        g.summons[0].lunge_cd = 0.0;
+        g.summons[1].fire_cd = 0.0;
+        let hp_before = g.enemies[0].hp;
+        g.bullets.clear();
+        g.tick_summons(0.05);
+        assert!(g.enemies[0].hp < hp_before);
+        assert!(!g.bullets.is_empty());
     }
 }
