@@ -1609,6 +1609,23 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             p.push_back(QaStep::Wait(8));
         }
         GameMode::AngryBirds => {
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::SelectChapter(4)));
+            p.push_back(QaStep::Wait(4));
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::SelectPage(1)));
+            p.push_back(QaStep::Wait(4));
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::SelectLevel(59)));
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::StartSelectedLevel));
+            check(&mut p, "进入第 5-12 关终极猪皇要塞", |s| {
+                s.angry_birds.screen == angry_birds_game::AbScreen::Battle && s.angry_birds.active_level == 59
+            });
+            p.push_back(QaStep::Wait(10));
+            p.push_back(QaStep::Shot("boss60"));
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::BackToLevels));
+            p.push_back(QaStep::Wait(6));
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::SelectChapter(0)));
+            p.push_back(QaStep::Wait(4));
+            click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::SelectPage(0)));
+            p.push_back(QaStep::Wait(4));
             click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::SelectLevel(3)));
             click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::StartSelectedLevel));
             check(&mut p, "进入第 1-4 关猪王木堡", |s| {

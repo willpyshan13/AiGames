@@ -2,8 +2,8 @@
 //! 严格还原已确认设计稿 `design_angry_birds_battle.png` 与 `design_angry_birds_levels.png`。
 
 use crate::angry_birds_game::{
-    level_def, AngryBirdsGame, BirdKind, BlockBody, BlockMat, ParticleKind, PigBody, PigKind,
-    TurnPhase, DESIGN_H, DESIGN_W, GROUND_Y, SLING_X, SLING_Y,
+    level_def, AbBiome, AngryBirdsGame, BannerSpec, BirdKind, BlockBody, BlockMat, BoulderBody,
+    ParticleKind, PigBody, PigKind, TurnPhase, DESIGN_H, DESIGN_W, GROUND_Y, SLING_X, SLING_Y,
 };
 use std::f32::consts::PI;
 
@@ -556,177 +556,382 @@ fn draw_bg_tree(c: &mut AbCanvas, x: f32, y: f32, sc: f32, col: Rgba, hi: Rgba) 
 // Static Pre-Baked Backgrounds
 // =====================================================================
 
-pub fn render_battle_bg() -> Vec<u8> {
+pub fn render_battle_bg(biome: AbBiome) -> Vec<u8> {
     let mut c = AbCanvas::new(AB_CW, AB_CH, Rgba::rgb(94, 184, 240));
     let gy = GROUND_Y * S;
 
-    // 1. Vibrant sunlit sky
-    c.fill_vgrad_rect(
-        0.0,
-        0.0,
-        AB_CW as f32,
-        gy + 4.0,
-        &[
-            (0.0, Rgba::rgb(60, 157, 227)),
-            (0.45, Rgba::rgb(126, 203, 248)),
-            (0.84, Rgba::rgb(207, 240, 254)),
-            (1.0, Rgba::rgb(244, 251, 230)),
-        ],
-    );
-
-    // 2. Warm sun glow upper-left
-    c.fill_radial_glow(
-        340.0 * S,
-        128.0 * S,
-        320.0 * S,
-        Rgba::rgba(255, 253, 224, 235),
-        Rgba::rgba(255, 245, 190, 0),
-    );
-
-    // 3. Fluffy clouds
-    draw_cloud(&mut c, 190.0 * S, 152.0 * S, 1.05 * S, 240);
-    draw_cloud(&mut c, 605.0 * S, 122.0 * S, 1.25 * S, 242);
-    draw_cloud(&mut c, 1045.0 * S, 148.0 * S, 1.10 * S, 240);
-    draw_cloud(&mut c, 1410.0 * S, 182.0 * S, 0.88 * S, 218);
-    draw_cloud(&mut c, 820.0 * S, 210.0 * S, 0.65 * S, 184);
-
-    // 4. Distant misty turquoise hills
-    c.fill_hill_band(
-        &[
-            (0.0, 440.0),
-            (260.0, 390.0),
-            (560.0, 450.0),
-            (880.0, 378.0),
-            (1220.0, 438.0),
-            (1568.0, 388.0),
-        ],
-        S,
-        Rgba::rgb(139, 207, 199),
-    );
-
-    // Tiny storybook castle silhouette
-    let castle = Rgba::rgb(115, 185, 178);
-    c.fill_rect(855.0 * S, 344.0 * S, 48.0 * S, 36.0 * S, castle);
-    c.fill_rect(849.0 * S, 326.0 * S, 14.0 * S, 54.0 * S, castle);
-    c.fill_rect(894.0 * S, 330.0 * S, 14.0 * S, 50.0 * S, castle);
-    c.fill_triangle((847.0 * S, 326.0 * S), (856.0 * S, 308.0 * S), (865.0 * S, 326.0 * S), castle);
-    c.fill_triangle((892.0 * S, 330.0 * S), (901.0 * S, 314.0 * S), (910.0 * S, 330.0 * S), castle);
-
-    // 5. Midground lush emerald hills + stylized trees
-    c.fill_hill_band(
-        &[
-            (0.0, 488.0),
-            (220.0, 442.0),
-            (490.0, 505.0),
-            (760.0, 466.0),
-            (1080.0, 502.0),
-            (1390.0, 452.0),
-            (1568.0, 486.0),
-        ],
-        S,
-        Rgba::rgb(95, 194, 118),
-    );
-    draw_bg_tree(&mut c, 360.0 * S, 502.0 * S, 0.92 * S, Rgba::rgb(59, 166, 90), Rgba::rgb(92, 209, 120));
-    draw_bg_tree(&mut c, 425.0 * S, 514.0 * S, 0.72 * S, Rgba::rgb(47, 148, 79), Rgba::rgb(78, 192, 106));
-    draw_bg_tree(&mut c, 740.0 * S, 496.0 * S, 0.85 * S, Rgba::rgb(59, 166, 90), Rgba::rgb(92, 209, 120));
-    draw_bg_tree(&mut c, 1505.0 * S, 505.0 * S, 1.05 * S, Rgba::rgb(59, 166, 90), Rgba::rgb(92, 209, 120));
-
-    // 6. Closer rolling ridge
-    c.fill_hill_band(
-        &[
-            (0.0, 548.0),
-            (310.0, 520.0),
-            (640.0, 558.0),
-            (980.0, 535.0),
-            (1340.0, 552.0),
-            (1568.0, 530.0),
-        ],
-        S,
-        Rgba::rgb(72, 181, 91),
-    );
-
-    // 7. Sunlit grass mound under slingshot
-    c.fill_ellipse(230.0 * S, gy + 2.0, 135.0 * S, 18.0 * S, 0.0, Rgba::rgb(86, 201, 80));
-
-    // 8. Foreground ground & rich earth cross-section
-    c.fill_vgrad_rect(
-        0.0,
-        gy,
-        AB_CW as f32,
-        AB_CH as f32 - gy,
-        &[
-            (0.0, Rgba::rgb(106, 217, 91)),
-            (0.11, Rgba::rgb(68, 181, 71)),
-            (0.19, Rgba::rgb(156, 102, 57)),
-            (0.45, Rgba::rgb(122, 75, 40)),
-            (1.0, Rgba::rgb(84, 50, 25)),
-        ],
-    );
-    // Seamless overhanging grass scallops merged into the top grass turf
-    c.fill_rect(0.0, gy + 11.0 * S, AB_CW as f32, 9.0 * S, Rgba::rgb(61, 166, 64));
-    let mut x = 0.0;
-    while x < DESIGN_W {
-        c.fill_ellipse((x + 24.0) * S, gy + 13.0 * S, 22.0 * S, 11.0 * S, 0.0, Rgba::rgb(82, 196, 75));
-        x += 48.0;
-    }
-    c.fill_rect(0.0, gy, AB_CW as f32, 11.0 * S, Rgba::rgb(88, 206, 80));
-    c.fill_rect(0.0, gy, AB_CW as f32, 3.0 * S, Rgba::rgb(122, 228, 106));
-    // Earth pebbles
-    let peb = Rgba::rgb(96, 59, 32);
-    for (px, py, rx, ry) in [
-        (110.0, 645.0, 9.0, 5.0),
-        (290.0, 668.0, 13.0, 6.0),
-        (520.0, 648.0, 11.0, 5.0),
-        (780.0, 675.0, 14.0, 7.0),
-        (1040.0, 642.0, 10.0, 5.0),
-        (1260.0, 672.0, 12.0, 6.0),
-        (1460.0, 650.0, 9.0, 5.0),
-    ] {
-        c.fill_ellipse(px * S, py * S, rx * S, ry * S, 0.1, peb);
+    match biome {
+        AbBiome::Meadow => {
+            c.fill_vgrad_rect(
+                0.0,
+                0.0,
+                AB_CW as f32,
+                gy + 4.0,
+                &[
+                    (0.0, Rgba::rgb(60, 157, 227)),
+                    (0.45, Rgba::rgb(126, 203, 248)),
+                    (0.84, Rgba::rgb(207, 240, 254)),
+                    (1.0, Rgba::rgb(244, 251, 230)),
+                ],
+            );
+            c.fill_radial_glow(
+                340.0 * S,
+                128.0 * S,
+                320.0 * S,
+                Rgba::rgba(255, 253, 224, 235),
+                Rgba::rgba(255, 245, 190, 0),
+            );
+            draw_cloud(&mut c, 190.0 * S, 152.0 * S, 1.05 * S, 240);
+            draw_cloud(&mut c, 605.0 * S, 122.0 * S, 1.25 * S, 242);
+            draw_cloud(&mut c, 1045.0 * S, 148.0 * S, 1.10 * S, 240);
+            draw_cloud(&mut c, 1410.0 * S, 182.0 * S, 0.88 * S, 218);
+            draw_cloud(&mut c, 820.0 * S, 210.0 * S, 0.65 * S, 184);
+            c.fill_hill_band(&[(0.0, 440.0), (260.0, 390.0), (560.0, 450.0), (880.0, 378.0), (1220.0, 438.0), (1568.0, 388.0)], S, Rgba::rgb(139, 207, 199));
+            let castle = Rgba::rgb(115, 185, 178);
+            c.fill_rect(855.0 * S, 344.0 * S, 48.0 * S, 36.0 * S, castle);
+            c.fill_rect(849.0 * S, 326.0 * S, 14.0 * S, 54.0 * S, castle);
+            c.fill_rect(894.0 * S, 330.0 * S, 14.0 * S, 50.0 * S, castle);
+            c.fill_triangle((847.0 * S, 326.0 * S), (856.0 * S, 308.0 * S), (865.0 * S, 326.0 * S), castle);
+            c.fill_triangle((892.0 * S, 330.0 * S), (901.0 * S, 314.0 * S), (910.0 * S, 330.0 * S), castle);
+            c.fill_hill_band(&[(0.0, 488.0), (220.0, 442.0), (490.0, 505.0), (760.0, 466.0), (1080.0, 502.0), (1390.0, 452.0), (1568.0, 486.0)], S, Rgba::rgb(95, 194, 118));
+            draw_bg_tree(&mut c, 360.0 * S, 502.0 * S, 0.92 * S, Rgba::rgb(59, 166, 90), Rgba::rgb(92, 209, 120));
+            draw_bg_tree(&mut c, 425.0 * S, 514.0 * S, 0.72 * S, Rgba::rgb(47, 148, 79), Rgba::rgb(78, 192, 106));
+            draw_bg_tree(&mut c, 740.0 * S, 496.0 * S, 0.85 * S, Rgba::rgb(59, 166, 90), Rgba::rgb(92, 209, 120));
+            draw_bg_tree(&mut c, 1505.0 * S, 505.0 * S, 1.05 * S, Rgba::rgb(59, 166, 90), Rgba::rgb(92, 209, 120));
+            c.fill_hill_band(&[(0.0, 548.0), (310.0, 520.0), (640.0, 558.0), (980.0, 535.0), (1340.0, 552.0), (1568.0, 530.0)], S, Rgba::rgb(72, 181, 91));
+            c.fill_ellipse(230.0 * S, gy + 2.0, 135.0 * S, 18.0 * S, 0.0, Rgba::rgb(86, 201, 80));
+            c.fill_vgrad_rect(0.0, gy, AB_CW as f32, AB_CH as f32 - gy, &[
+                (0.0, Rgba::rgb(106, 217, 91)),
+                (0.11, Rgba::rgb(68, 181, 71)),
+                (0.19, Rgba::rgb(156, 102, 57)),
+                (0.45, Rgba::rgb(122, 75, 40)),
+                (1.0, Rgba::rgb(84, 50, 25)),
+            ]);
+            c.fill_rect(0.0, gy + 11.0 * S, AB_CW as f32, 9.0 * S, Rgba::rgb(61, 166, 64));
+            let mut x = 0.0;
+            while x < DESIGN_W {
+                c.fill_ellipse((x + 24.0) * S, gy + 13.0 * S, 22.0 * S, 11.0 * S, 0.0, Rgba::rgb(82, 196, 75));
+                x += 48.0;
+            }
+            c.fill_rect(0.0, gy, AB_CW as f32, 11.0 * S, Rgba::rgb(88, 206, 80));
+            c.fill_rect(0.0, gy, AB_CW as f32, 3.0 * S, Rgba::rgb(122, 228, 106));
+            let peb = Rgba::rgb(96, 59, 32);
+            for (px, py, rx, ry) in [(110.0, 645.0, 9.0, 5.0), (290.0, 668.0, 13.0, 6.0), (520.0, 648.0, 11.0, 5.0), (780.0, 675.0, 14.0, 7.0), (1040.0, 642.0, 10.0, 5.0), (1260.0, 672.0, 12.0, 6.0), (1460.0, 650.0, 9.0, 5.0)] {
+                c.fill_ellipse(px * S, py * S, rx * S, ry * S, 0.1, peb);
+            }
+        }
+        AbBiome::Canyon => {
+            c.fill_vgrad_rect(0.0, 0.0, AB_CW as f32, gy + 4.0, &[
+                (0.0, Rgba::rgb(194, 65, 12)),
+                (0.38, Rgba::rgb(249, 115, 22)),
+                (0.75, Rgba::rgb(253, 186, 116)),
+                (1.0, Rgba::rgb(254, 243, 199)),
+            ]);
+            c.fill_radial_glow(360.0 * S, 240.0 * S, 280.0 * S, Rgba::rgba(255, 247, 205, 220), Rgba::rgba(251, 146, 60, 0));
+            c.fill_circle(360.0 * S, 240.0 * S, 54.0 * S, Rgba::rgba(254, 240, 138, 215));
+            draw_cloud(&mut c, 240.0 * S, 150.0 * S, 1.0 * S, 125);
+            draw_cloud(&mut c, 940.0 * S, 132.0 * S, 1.2 * S, 110);
+            // Distant flat-topped mesas
+            let mesa_far = Rgba::rgb(194, 92, 42);
+            c.fill_polygon(&[(180.0 * S, gy), (240.0 * S, 360.0 * S), (460.0 * S, 360.0 * S), (520.0 * S, gy)], mesa_far);
+            c.fill_polygon(&[(760.0 * S, gy), (830.0 * S, 326.0 * S), (1080.0 * S, 326.0 * S), (1160.0 * S, gy)], mesa_far);
+            c.fill_hill_band(&[(0.0, 480.0), (290.0, 446.0), (620.0, 502.0), (960.0, 460.0), (1320.0, 492.0), (1568.0, 456.0)], S, Rgba::rgb(154, 52, 18));
+            c.fill_hill_band(&[(0.0, 540.0), (340.0, 514.0), (740.0, 554.0), (1140.0, 522.0), (1568.0, 544.0)], S, Rgba::rgb(124, 45, 18));
+            // Canyon layered ochre ground
+            c.fill_vgrad_rect(0.0, gy, AB_CW as f32, AB_CH as f32 - gy, &[
+                (0.0, Rgba::rgb(217, 119, 6)),
+                (0.18, Rgba::rgb(180, 83, 9)),
+                (0.55, Rgba::rgb(146, 64, 14)),
+                (1.0, Rgba::rgb(92, 36, 12)),
+            ]);
+            c.fill_rect(0.0, gy, AB_CW as f32, 4.0 * S, Rgba::rgb(251, 191, 36));
+            c.fill_rect(0.0, gy + 36.0 * S, AB_CW as f32, 6.0 * S, Rgba::rgba(120, 53, 15, 140));
+            c.fill_rect(0.0, gy + 74.0 * S, AB_CW as f32, 7.0 * S, Rgba::rgba(69, 26, 3, 145));
+        }
+        AbBiome::Glacier => {
+            c.fill_vgrad_rect(0.0, 0.0, AB_CW as f32, gy + 4.0, &[
+                (0.0, Rgba::rgb(15, 23, 42)),
+                (0.35, Rgba::rgb(30, 58, 138)),
+                (0.76, Rgba::rgb(56, 189, 248)),
+                (1.0, Rgba::rgb(224, 242, 254)),
+            ]);
+            // Subtle arctic stars in upper sky
+            for i in 0..42 {
+                let sx = ((i * 251 + 43) % 1568) as f32 * S;
+                let sy = ((i * 67 + 19) % 210) as f32 * S;
+                let r = if i % 6 == 0 { 1.8 } else { 1.1 } * S;
+                let a = (95 + (i % 4) * 32).min(210) as u8;
+                c.fill_circle(sx, sy, r, Rgba::rgba(224, 242, 254, a));
+            }
+            // Smooth luminous emerald-cyan aurora curtains
+            let aurora_w = AB_CW as i32;
+            for band in 0..2 {
+                let base_y = if band == 0 { 128.0 } else { 176.0 } * S;
+                let amp = if band == 0 { 26.0 } else { 20.0 } * S;
+                let freq = if band == 0 { 0.0052 } else { 0.0041 };
+                let phase = if band == 0 { 0.4 } else { 2.3 };
+                let half_h = if band == 0 { 64.0 } else { 50.0 } * S;
+                let col_top = if band == 0 { Rgba::rgb(52, 211, 153) } else { Rgba::rgb(56, 189, 248) };
+                let col_bot = if band == 0 { Rgba::rgb(45, 212, 191) } else { Rgba::rgb(129, 140, 248) };
+                for px in 0..aurora_w {
+                    let xf = px as f32 / S;
+                    let cy = base_y + (xf * freq + phase).sin() * amp + (xf * 0.011 + phase * 1.7).cos() * (8.0 * S);
+                    let shimmer = 0.72 + 0.28 * (xf * 0.019 + band as f32 * 1.5).sin();
+                    let edge_fade = ((xf / 160.0).min(1.0) * ((1568.0 - xf) / 160.0).min(1.0)).clamp(0.0, 1.0);
+                    let y_start = (cy - half_h).max(0.0) as i32;
+                    let y_end = (cy + half_h * 0.42).min(gy) as i32;
+                    for py in y_start..=y_end {
+                        let d = (py as f32 - cy) / half_h;
+                        // Bright lower edge fading smoothly upward like real curtains
+                        let fall = if d <= 0.0 {
+                            (1.0 + d).clamp(0.0, 1.0).powi(2)
+                        } else {
+                            (1.0 - d / 0.42).clamp(0.0, 1.0).powi(2)
+                        };
+                        let alpha = (fall * 0.34 * shimmer * edge_fade).clamp(0.0, 1.0);
+                        if alpha > 0.006 {
+                            let mix_t = ((d + 1.0) * 0.5).clamp(0.0, 1.0);
+                            let col = col_top.lerp(col_bot, mix_t);
+                            c.blend_px(px, py, col, alpha);
+                        }
+                    }
+                }
+            }
+            // Jagged snow-capped peaks
+            let peak_col = Rgba::rgb(148, 197, 224);
+            let cap_col = Rgba::rgb(240, 249, 255);
+            for (px, py, hw) in [(260.0, 310.0, 190.0), (700.0, 268.0, 220.0), (1180.0, 298.0, 210.0), (1490.0, 340.0, 150.0)] {
+                c.fill_triangle(((px - hw) * S, gy), (px * S, py * S), ((px + hw) * S, gy), peak_col);
+                c.fill_triangle(((px - hw * 0.34) * S, (py + (gy / S - py) * 0.34) * S), (px * S, py * S), ((px + hw * 0.34) * S, (py + (gy / S - py) * 0.34) * S), cap_col);
+            }
+            c.fill_hill_band(&[(0.0, 520.0), (360.0, 480.0), (780.0, 528.0), (1220.0, 486.0), (1568.0, 518.0)], S, Rgba::rgb(125, 211, 252));
+            // Crisp snow crust + glacial ice cross-section
+            c.fill_vgrad_rect(0.0, gy, AB_CW as f32, AB_CH as f32 - gy, &[
+                (0.0, Rgba::rgb(240, 249, 255)),
+                (0.16, Rgba::rgb(186, 230, 253)),
+                (0.35, Rgba::rgb(56, 189, 248)),
+                (1.0, Rgba::rgb(3, 105, 161)),
+            ]);
+            c.fill_rect(0.0, gy, AB_CW as f32, 4.0 * S, Rgba::rgb(255, 255, 255));
+        }
+        AbBiome::Volcano => {
+            c.fill_vgrad_rect(0.0, 0.0, AB_CW as f32, gy + 4.0, &[
+                (0.0, Rgba::rgb(42, 10, 24)),
+                (0.42, Rgba::rgb(127, 29, 29)),
+                (0.78, Rgba::rgb(234, 88, 12)),
+                (1.0, Rgba::rgb(253, 186, 116)),
+            ]);
+            c.fill_radial_glow(820.0 * S, 360.0 * S, 320.0 * S, Rgba::rgba(251, 146, 60, 110), Rgba::rgba(234, 88, 12, 0));
+            // Twin volcano cones with glowing crater vents and continuous lava rivers
+            let volc = Rgba::rgb(52, 20, 25);
+            c.fill_radial_glow(555.0 * S, 316.0 * S, 92.0 * S, Rgba::rgba(251, 146, 60, 145), Rgba::rgba(234, 88, 12, 0));
+            c.fill_polygon(&[(360.0 * S, gy), (520.0 * S, 320.0 * S), (590.0 * S, 320.0 * S), (750.0 * S, gy)], volc);
+            // Left volcano lava stream reaching cleanly into ridge
+            c.fill_polygon(
+                &[
+                    (534.0 * S, 320.0 * S),
+                    (576.0 * S, 320.0 * S),
+                    (580.0 * S, 378.0 * S),
+                    (606.0 * S, 444.0 * S),
+                    (638.0 * S, 514.0 * S),
+                    (592.0 * S, 518.0 * S),
+                    (568.0 * S, 456.0 * S),
+                    (546.0 * S, 392.0 * S),
+                ],
+                Rgba::rgba(234, 88, 12, 225),
+            );
+            c.fill_polygon(
+                &[
+                    (544.0 * S, 320.0 * S),
+                    (566.0 * S, 320.0 * S),
+                    (571.0 * S, 376.0 * S),
+                    (594.0 * S, 444.0 * S),
+                    (618.0 * S, 514.0 * S),
+                    (602.0 * S, 516.0 * S),
+                    (578.0 * S, 452.0 * S),
+                    (556.0 * S, 388.0 * S),
+                ],
+                Rgba::rgba(253, 224, 71, 210),
+            );
+            c.fill_radial_glow(1180.0 * S, 292.0 * S, 108.0 * S, Rgba::rgba(251, 146, 60, 155), Rgba::rgba(234, 88, 12, 0));
+            c.fill_polygon(&[(960.0 * S, gy), (1140.0 * S, 296.0 * S), (1220.0 * S, 296.0 * S), (1410.0 * S, gy)], volc);
+            // Right volcano lava stream reaching cleanly into ridge
+            c.fill_polygon(
+                &[
+                    (1156.0 * S, 296.0 * S),
+                    (1204.0 * S, 296.0 * S),
+                    (1190.0 * S, 368.0 * S),
+                    (1162.0 * S, 434.0 * S),
+                    (1148.0 * S, 502.0 * S),
+                    (1106.0 * S, 500.0 * S),
+                    (1134.0 * S, 430.0 * S),
+                    (1154.0 * S, 364.0 * S),
+                ],
+                Rgba::rgba(234, 88, 12, 225),
+            );
+            c.fill_polygon(
+                &[
+                    (1168.0 * S, 296.0 * S),
+                    (1192.0 * S, 296.0 * S),
+                    (1178.0 * S, 368.0 * S),
+                    (1154.0 * S, 434.0 * S),
+                    (1134.0 * S, 500.0 * S),
+                    (1120.0 * S, 498.0 * S),
+                    (1142.0 * S, 430.0 * S),
+                    (1162.0 * S, 364.0 * S),
+                ],
+                Rgba::rgba(253, 224, 71, 210),
+            );
+            // Glowing magma embers rising softly above craters
+            for (ex, ey, er) in [(548.0, 294.0, 3.0), (566.0, 276.0, 2.2), (534.0, 268.0, 1.8), (1168.0, 268.0, 3.2), (1192.0, 250.0, 2.4), (1152.0, 244.0, 1.8)] {
+                c.fill_circle(ex * S, ey * S, er * S, Rgba::rgba(254, 240, 138, 190));
+            }
+            c.fill_hill_band(&[(0.0, 505.0), (280.0, 466.0), (620.0, 520.0), (980.0, 480.0), (1340.0, 515.0), (1568.0, 476.0)], S, Rgba::rgb(46, 20, 26));
+            // Obsidian ground with glowing feathered lava fissures
+            c.fill_vgrad_rect(0.0, gy, AB_CW as f32, AB_CH as f32 - gy, &[
+                (0.0, Rgba::rgb(51, 33, 36)),
+                (0.18, Rgba::rgb(35, 22, 26)),
+                (0.75, Rgba::rgb(24, 15, 18)),
+                (1.0, Rgba::rgb(120, 28, 12)),
+            ]);
+            c.fill_rect(0.0, gy, AB_CW as f32, 3.5 * S, Rgba::rgb(251, 146, 60));
+            for lx in [190.0, 540.0, 920.0, 1310.0] {
+                c.fill_radial_glow(lx * S, gy + 64.0 * S, 96.0 * S, Rgba::rgba(249, 115, 22, 95), Rgba::rgba(234, 88, 12, 0));
+                c.fill_ellipse(lx * S, gy + 64.0 * S, 70.0 * S, 7.5 * S, 0.03, Rgba::rgba(249, 115, 22, 165));
+                c.fill_ellipse(lx * S, gy + 64.0 * S, 42.0 * S, 3.5 * S, 0.03, Rgba::rgba(253, 224, 71, 185));
+            }
+        }
+        AbBiome::NightCastle => {
+            // Exact 1:1 match to design_ab_60_boss.png!
+            c.fill_vgrad_rect(0.0, 0.0, AB_CW as f32, gy + 4.0, &[
+                (0.0, Rgba::rgb(16, 14, 46)),
+                (0.38, Rgba::rgb(35, 29, 88)),
+                (0.75, Rgba::rgb(74, 47, 130)),
+                (1.0, Rgba::rgb(123, 79, 166)),
+            ]);
+            // Twinkling stars
+            for i in 0..88 {
+                let sx = ((i * 217 + 31) % 1568) as f32 * S;
+                let sy = ((i * 83 + 17) % 380) as f32 * S;
+                let r = if i % 7 == 0 { 2.4 } else if i % 3 == 0 { 1.5 } else { 1.0 } * S;
+                let a = (102 + (i % 5) * 35).min(245) as u8;
+                c.fill_circle(sx, sy, r, Rgba::rgba(255, 249, 210, a));
+            }
+            // Full moon + soft craters
+            c.fill_radial_glow(360.0 * S, 148.0 * S, 240.0 * S, Rgba::rgba(255, 251, 214, 215), Rgba::rgba(139, 92, 246, 0));
+            c.fill_circle(360.0 * S, 148.0 * S, 52.0 * S, Rgba::rgb(254, 249, 195));
+            c.fill_circle(345.0 * S, 138.0 * S, 12.0 * S, Rgba::rgba(234, 179, 8, 48));
+            c.fill_circle(378.0 * S, 162.0 * S, 8.0 * S, Rgba::rgba(234, 179, 8, 48));
+            // Lavender translucent clouds
+            for (cx, cy, sc, a) in [(210.0, 210.0, 1.15, 68), (680.0, 132.0, 1.05, 56), (1120.0, 168.0, 1.1, 52)] {
+                c.fill_ellipse(cx * S, cy * S, 54.0 * sc * S, 18.0 * sc * S, 0.0, Rgba::rgba(196, 181, 253, a));
+                c.fill_ellipse((cx - 24.0) * S, (cy - 10.0) * S, 32.0 * sc * S, 18.0 * sc * S, 0.0, Rgba::rgba(196, 181, 253, a));
+                c.fill_ellipse((cx + 22.0) * S, (cy - 12.0) * S, 36.0 * sc * S, 20.0 * sc * S, 0.0, Rgba::rgba(196, 181, 253, a));
+            }
+            // Distant hills
+            c.fill_hill_band(&[(0.0, 445.0), (290.0, 392.0), (580.0, 452.0), (900.0, 380.0), (1250.0, 435.0), (1568.0, 390.0)], S, Rgba::rgb(45, 39, 92));
+            // Gothic royal castle anchored cleanly into midground ridge
+            let cas = Rgba::rgb(34, 28, 74);
+            c.fill_rect(620.0 * S, 315.0 * S, 92.0 * S, 195.0 * S, cas);
+            c.fill_rect(606.0 * S, 286.0 * S, 24.0 * S, 224.0 * S, cas);
+            c.fill_rect(698.0 * S, 294.0 * S, 24.0 * S, 216.0 * S, cas);
+            c.fill_rect(648.0 * S, 260.0 * S, 34.0 * S, 62.0 * S, cas);
+            c.fill_triangle((602.0 * S, 286.0 * S), (618.0 * S, 248.0 * S), (634.0 * S, 286.0 * S), cas);
+            c.fill_triangle((644.0 * S, 260.0 * S), (665.0 * S, 214.0 * S), (686.0 * S, 260.0 * S), cas);
+            c.fill_triangle((694.0 * S, 294.0 * S), (710.0 * S, 258.0 * S), (726.0 * S, 294.0 * S), cas);
+            let win = Rgba::rgb(253, 224, 71);
+            for (wx, wy) in [(614.0, 304.0), (614.0, 332.0), (661.0, 284.0), (661.0, 314.0), (661.0, 344.0), (706.0, 312.0), (706.0, 340.0)] {
+                c.fill_rect(wx * S, wy * S, 7.0 * S, 11.0 * S, win);
+            }
+            c.fill_hill_band(&[(0.0, 502.0), (260.0, 462.0), (560.0, 514.0), (890.0, 476.0), (1220.0, 510.0), (1568.0, 466.0)], S, Rgba::rgb(31, 47, 76));
+            c.fill_hill_band(&[(0.0, 558.0), (320.0, 534.0), (660.0, 566.0), (980.0, 542.0), (1340.0, 558.0), (1568.0, 536.0)], S, Rgba::rgb(27, 58, 75));
+            // Royal cobblestone battlement ground
+            c.fill_vgrad_rect(0.0, gy, AB_CW as f32, AB_CH as f32 - gy, &[
+                (0.0, Rgba::rgb(100, 116, 139)),
+                (0.14, Rgba::rgb(71, 85, 105)),
+                (0.32, Rgba::rgb(51, 65, 85)),
+                (1.0, Rgba::rgb(15, 23, 42)),
+            ]);
+            c.fill_rect(0.0, gy, AB_CW as f32, 3.0 * S, Rgba::rgb(56, 189, 248));
+            let mortar = Rgba::rgba(15, 23, 42, 145);
+            let mut bx = 0.0;
+            while bx < DESIGN_W {
+                c.draw_line(bx * S, gy + 12.0 * S, bx * S, gy + 40.0 * S, 1.5, mortar);
+                c.draw_line((bx + 32.0) * S, gy + 42.0 * S, (bx + 32.0) * S, gy + 72.0 * S, 1.5, mortar);
+                bx += 64.0;
+            }
+            c.draw_line(0.0, gy + 41.0 * S, AB_CW as f32, gy + 41.0 * S, 1.5, mortar);
+        }
     }
 
     c.data
 }
 
-pub fn render_levels_bg() -> Vec<u8> {
+pub fn render_levels_bg(biome: AbBiome) -> Vec<u8> {
     let mut c = AbCanvas::new(AB_CW, AB_CH, Rgba::rgb(76, 168, 230));
-    c.fill_vgrad_rect(
-        0.0,
-        0.0,
-        AB_CW as f32,
-        AB_CH as f32,
-        &[
-            (0.0, Rgba::rgb(76, 168, 230)),
-            (0.55, Rgba::rgb(155, 215, 250)),
-            (1.0, Rgba::rgb(232, 247, 254)),
-        ],
-    );
-    draw_cloud(&mut c, 260.0 * S, 128.0 * S, 1.1 * S, 210);
-    draw_cloud(&mut c, 820.0 * S, 108.0 * S, 1.2 * S, 210);
-    draw_cloud(&mut c, 1320.0 * S, 145.0 * S, 0.95 * S, 200);
-    c.fill_hill_band(
-        &[
-            (0.0, 500.0),
-            (320.0, 448.0),
-            (680.0, 515.0),
-            (1080.0, 442.0),
-            (1568.0, 495.0),
-        ],
-        S,
-        Rgba::rgb(134, 211, 184),
-    );
-    c.fill_hill_band(
-        &[
-            (0.0, 578.0),
-            (390.0, 535.0),
-            (780.0, 588.0),
-            (1180.0, 540.0),
-            (1568.0, 576.0),
-        ],
-        S,
-        Rgba::rgb(90, 199, 114),
-    );
-    c.fill_rect(0.0, 646.0 * S, AB_CW as f32, 74.0 * S, Rgba::rgb(64, 175, 83));
+    match biome {
+        AbBiome::Meadow => {
+            c.fill_vgrad_rect(0.0, 0.0, AB_CW as f32, AB_CH as f32, &[
+                (0.0, Rgba::rgb(76, 168, 230)),
+                (0.55, Rgba::rgb(155, 215, 250)),
+                (1.0, Rgba::rgb(232, 247, 254)),
+            ]);
+            draw_cloud(&mut c, 260.0 * S, 128.0 * S, 1.1 * S, 210);
+            draw_cloud(&mut c, 820.0 * S, 108.0 * S, 1.2 * S, 210);
+            draw_cloud(&mut c, 1320.0 * S, 145.0 * S, 0.95 * S, 200);
+            c.fill_hill_band(&[(0.0, 500.0), (320.0, 448.0), (680.0, 515.0), (1080.0, 442.0), (1568.0, 495.0)], S, Rgba::rgb(134, 211, 184));
+            c.fill_hill_band(&[(0.0, 578.0), (390.0, 535.0), (780.0, 588.0), (1180.0, 540.0), (1568.0, 576.0)], S, Rgba::rgb(90, 199, 114));
+            c.fill_rect(0.0, 646.0 * S, AB_CW as f32, 74.0 * S, Rgba::rgb(64, 175, 83));
+        }
+        AbBiome::Canyon => {
+            c.fill_vgrad_rect(0.0, 0.0, AB_CW as f32, AB_CH as f32, &[
+                (0.0, Rgba::rgb(194, 65, 12)),
+                (0.55, Rgba::rgb(251, 146, 60)),
+                (1.0, Rgba::rgb(254, 243, 199)),
+            ]);
+            c.fill_hill_band(&[(0.0, 510.0), (340.0, 456.0), (720.0, 518.0), (1100.0, 452.0), (1568.0, 502.0)], S, Rgba::rgb(180, 83, 9));
+            c.fill_hill_band(&[(0.0, 590.0), (420.0, 548.0), (880.0, 594.0), (1280.0, 550.0), (1568.0, 582.0)], S, Rgba::rgb(124, 45, 18));
+            c.fill_rect(0.0, 646.0 * S, AB_CW as f32, 74.0 * S, Rgba::rgb(92, 36, 12));
+        }
+        AbBiome::Glacier => {
+            c.fill_vgrad_rect(0.0, 0.0, AB_CW as f32, AB_CH as f32, &[
+                (0.0, Rgba::rgb(15, 23, 42)),
+                (0.45, Rgba::rgb(30, 64, 175)),
+                (1.0, Rgba::rgb(125, 211, 252)),
+            ]);
+            c.fill_hill_band(&[(0.0, 505.0), (320.0, 452.0), (680.0, 514.0), (1080.0, 448.0), (1568.0, 498.0)], S, Rgba::rgb(148, 197, 224));
+            c.fill_hill_band(&[(0.0, 582.0), (390.0, 538.0), (780.0, 586.0), (1180.0, 544.0), (1568.0, 578.0)], S, Rgba::rgb(224, 242, 254));
+            c.fill_rect(0.0, 646.0 * S, AB_CW as f32, 74.0 * S, Rgba::rgb(56, 189, 248));
+        }
+        AbBiome::Volcano => {
+            c.fill_vgrad_rect(0.0, 0.0, AB_CW as f32, AB_CH as f32, &[
+                (0.0, Rgba::rgb(42, 10, 24)),
+                (0.5, Rgba::rgb(127, 29, 29)),
+                (1.0, Rgba::rgb(234, 88, 12)),
+            ]);
+            c.fill_hill_band(&[(0.0, 512.0), (340.0, 462.0), (720.0, 520.0), (1100.0, 458.0), (1568.0, 508.0)], S, Rgba::rgb(69, 24, 28));
+            c.fill_hill_band(&[(0.0, 590.0), (420.0, 548.0), (880.0, 594.0), (1280.0, 550.0), (1568.0, 582.0)], S, Rgba::rgb(35, 22, 26));
+            c.fill_rect(0.0, 646.0 * S, AB_CW as f32, 74.0 * S, Rgba::rgb(24, 15, 18));
+        }
+        AbBiome::NightCastle => {
+            c.fill_vgrad_rect(0.0, 0.0, AB_CW as f32, AB_CH as f32, &[
+                (0.0, Rgba::rgb(20, 19, 54)),
+                (0.45, Rgba::rgb(42, 35, 99)),
+                (0.82, Rgba::rgb(78, 49, 132)),
+                (1.0, Rgba::rgb(107, 66, 152)),
+            ]);
+            for i in 0..65 {
+                let sx = ((i * 251 + 43) % 1568) as f32 * S;
+                let sy = ((i * 97 + 19) % 360) as f32 * S;
+                let r = if i % 5 == 0 { 2.2 } else { 1.2 } * S;
+                c.fill_circle(sx, sy, r, Rgba::rgba(255, 250, 214, (115 + (i % 4) * 35) as u8));
+            }
+            c.fill_radial_glow(340.0 * S, 165.0 * S, 190.0 * S, Rgba::rgba(255, 249, 212, 108), Rgba::rgba(255, 249, 212, 0));
+            c.fill_hill_band(&[(0.0, 505.0), (320.0, 448.0), (680.0, 515.0), (1080.0, 442.0), (1568.0, 495.0)], S, Rgba::rgb(40, 37, 82));
+            c.fill_hill_band(&[(0.0, 580.0), (390.0, 535.0), (780.0, 588.0), (1180.0, 540.0), (1568.0, 576.0)], S, Rgba::rgb(30, 41, 66));
+            c.fill_rect(0.0, 646.0 * S, AB_CW as f32, 74.0 * S, Rgba::rgb(21, 30, 50));
+        }
+    }
     c.data
 }
 
@@ -991,21 +1196,25 @@ fn draw_pig(c: &mut AbCanvas, p: &PigBody, sx: f32, sy: f32, sc: f32) {
             c.stroke_polygon(&dome, 1.6, Rgba::rgb(51, 65, 85));
             c.fill_rect(sx - r * 0.98, sy - r * 0.30, r * 1.96, r * 0.14, Rgba::rgb(148, 163, 184));
         }
-        PigKind::King => {
+        PigKind::King | PigKind::Boss => {
+            if p.kind == PigKind::Boss {
+                c.stroke_circle(sx, sy, r * 1.18, 3.0, Rgba::rgba(253, 224, 71, 150));
+            }
+            let h_mul = if p.kind == PigKind::Boss { 1.62 } else { 1.52 };
             let crown = [
                 (sx - r * 0.56, sy - r * 0.78),
-                (sx - r * 0.66, sy - r * 1.38),
-                (sx - r * 0.22, sy - r * 1.06),
-                (sx, sy - r * 1.52),
-                (sx + r * 0.22, sy - r * 1.06),
-                (sx + r * 0.66, sy - r * 1.38),
+                (sx - r * 0.72, sy - r * (h_mul - 0.14)),
+                (sx - r * 0.24, sy - r * 1.06),
+                (sx, sy - r * h_mul),
+                (sx + r * 0.24, sy - r * 1.06),
+                (sx + r * 0.72, sy - r * (h_mul - 0.14)),
                 (sx + r * 0.56, sy - r * 0.78),
             ];
             c.fill_polygon(&crown, Rgba::rgb(250, 204, 21));
             c.stroke_polygon(&crown, 1.6, Rgba::rgb(146, 64, 14));
-            c.fill_circle(sx, sy - r * 0.98, r * 0.13, Rgba::rgb(239, 68, 68));
-            c.fill_circle(sx - r * 0.36, sy - r * 0.92, r * 0.09, Rgba::rgb(56, 189, 248));
-            c.fill_circle(sx + r * 0.36, sy - r * 0.92, r * 0.09, Rgba::rgb(56, 189, 248));
+            c.fill_circle(sx, sy - r * 0.98, r * 0.14, Rgba::rgb(225, 29, 72));
+            c.fill_circle(sx - r * 0.38, sy - r * 0.92, r * 0.09, Rgba::rgb(56, 189, 248));
+            c.fill_circle(sx + r * 0.38, sy - r * 0.92, r * 0.09, Rgba::rgb(56, 189, 248));
         }
     }
 }
@@ -1071,7 +1280,18 @@ fn draw_block(c: &mut AbCanvas, b: &BlockBody, sx: f32, sy: f32, sc: f32, time: 
             let d1 = tr(w * 0.34, -h * 0.40);
             c.draw_line(d0.0, d0.1, d1.0, d1.1, (w.min(h) * 0.32).max(2.0), Rgba::rgba(255, 255, 255, 118));
         }
-        BlockMat::Stone | BlockMat::Foundation => {
+        BlockMat::Stone | BlockMat::Foundation | BlockMat::FloatingLedge => {
+            if b.mat == BlockMat::FloatingLedge {
+                // Soft mystic hover glow beneath floating stone ledges
+                c.fill_ellipse(
+                    sx,
+                    sy + h * 0.65,
+                    w * 0.44,
+                    h * 0.75,
+                    0.0,
+                    Rgba::rgba(167, 139, 250, 72),
+                );
+            }
             c.fill_rot_round_rect_vgrad(
                 sx,
                 sy,
@@ -1084,6 +1304,9 @@ fn draw_block(c: &mut AbCanvas, b: &BlockBody, sx: f32, sy: f32, sc: f32, time: 
                 Rgba::rgb(100, 116, 139),
                 Some((1.8, Rgba::rgb(51, 65, 85))),
             );
+            if b.mat == BlockMat::FloatingLedge {
+                c.fill_rect(sx - w * 0.43, sy + h * 0.25, w * 0.86, 2.5, Rgba::rgb(167, 139, 250));
+            }
             let h0 = tr(-w * 0.46, -h * 0.5 + 2.5);
             let h1 = tr(w * 0.46, -h * 0.5 + 2.5);
             c.draw_line(h0.0, h0.1, h1.0, h1.1, 1.2, Rgba::rgba(255, 255, 255, 115));
@@ -1151,7 +1374,7 @@ fn draw_block(c: &mut AbCanvas, b: &BlockBody, sx: f32, sy: f32, sc: f32, time: 
     }
 
     // Damage cracks
-    if b.mat != BlockMat::Foundation && b.hp < b.max_hp * 0.65 {
+    if !b.mat.is_static() && b.hp < b.max_hp * 0.65 {
         let crack_col = if b.mat == BlockMat::Glass {
             Rgba::rgba(255, 255, 255, 235)
         } else {
@@ -1213,8 +1436,10 @@ pub fn render_battle_frame(g: &AngryBirdsGame, bg_buf: &[u8], out: &mut [u8]) {
     let wy = |y: f32| (y - cam_top) * sc;
 
     // 1. Queued waiting birds behind slingshot
+    let q_step = if g.queue.len() >= 4 { 38.0 } else { 44.0 };
+    let q_start = if g.queue.len() >= 4 { 154.0 } else { 148.0 };
     for (i, &kind) in g.queue.iter().enumerate() {
-        let qx = 148.0 - i as f32 * 46.0;
+        let qx = q_start - i as f32 * q_step;
         let hop = (g.time * 3.2 + i as f32 * 1.4).sin().max(0.0) * 4.0;
         let qy = GROUND_Y - kind.radius() + 1.0 - hop;
         draw_bird(&mut c, kind, wx(qx), wy(qy), kind.radius() * sc, 0.0);
@@ -1299,15 +1524,37 @@ pub fn render_battle_frame(g: &AngryBirdsGame, bg_buf: &[u8], out: &mut [u8]) {
     c.fill_polygon(&front_prong, Rgba::rgb(168, 95, 42));
     c.stroke_polygon(&front_prong, 2.0, Rgba::rgb(74, 37, 14));
 
-    // 7. Blocks (Foundation first so resting structures visually sit cleanly on top)
+    // 7. Blocks (static plinths & floating ledges first)
     for b in &g.blocks {
-        if b.alive && b.mat == BlockMat::Foundation {
+        if b.alive && b.mat.is_static() {
             draw_block(&mut c, b, wx(b.x), wy(b.y), sc, g.time);
         }
     }
     for b in &g.blocks {
-        if b.alive && b.mat != BlockMat::Foundation {
+        if b.alive && !b.mat.is_static() {
             draw_block(&mut c, b, wx(b.x), wy(b.y), sc, g.time);
+        }
+    }
+
+    // 7b. Royal pennant banners fluttering gently
+    for bn in &g.banners {
+        draw_banner(&mut c, bn, wx(bn.x), wy(bn.base_y), sc, g.time);
+    }
+
+    // 7c. Heavy rolling boulders
+    for bo in &g.boulders {
+        if bo.alive {
+            draw_boulder(&mut c, bo, wx(bo.x), wy(bo.y), sc);
+        }
+    }
+
+    // Subtle yellow dashed rolling hint arc beneath the left floating boulder on Level 60
+    if g.active_level == 59 && matches!(g.phase, TurnPhase::Aiming | TurnPhase::ReadyToAim) {
+        for i in 0..8 {
+            let t0 = i as f32 / 8.0;
+            let px = 855.0 + 110.0 * t0;
+            let py = 306.0 + 139.0 * t0 * t0 + 10.0 * t0;
+            c.fill_circle(wx(px), wy(py), 2.8 * sc, Rgba::rgba(253, 224, 71, 185));
         }
     }
 
@@ -1404,29 +1651,23 @@ pub fn render_bird_portrait(kind: BirdKind) -> Vec<u8> {
 }
 
 pub fn render_level_thumb(level_idx: usize, locked: bool) -> Vec<u8> {
+    let def = level_def(level_idx);
     let mut c = AbCanvas::new(THUMB_W, THUMB_H, Rgba::rgb(223, 243, 253));
-    // Card sky + grass matching design_angry_birds_levels.png
     let horizon = (THUMB_H as f32 * 0.76).round();
-    c.fill_vgrad_rect(
-        0.0,
-        0.0,
-        THUMB_W as f32,
-        horizon,
-        &[
-            (0.0, Rgba::rgb(223, 243, 253)),
-            (1.0, Rgba::rgb(239, 250, 242)),
-        ],
-    );
-    c.fill_vgrad_rect(
-        0.0,
-        horizon,
-        THUMB_W as f32,
-        THUMB_H as f32 - horizon,
-        &[
-            (0.0, Rgba::rgb(122, 217, 93)),
-            (1.0, Rgba::rgb(69, 176, 67)),
-        ],
-    );
+    let (sky_t, sky_b, gr_t, gr_b) = match def.biome {
+        AbBiome::Meadow => (Rgba::rgb(223, 243, 253), Rgba::rgb(239, 250, 242), Rgba::rgb(122, 217, 93), Rgba::rgb(69, 176, 67)),
+        AbBiome::Canyon => (Rgba::rgb(251, 146, 60), Rgba::rgb(254, 243, 199), Rgba::rgb(180, 83, 9), Rgba::rgb(124, 45, 18)),
+        AbBiome::Glacier => (Rgba::rgb(30, 58, 138), Rgba::rgb(125, 211, 252), Rgba::rgb(240, 249, 255), Rgba::rgb(56, 189, 248)),
+        AbBiome::Volcano => (Rgba::rgb(69, 10, 28), Rgba::rgb(194, 65, 12), Rgba::rgb(51, 33, 36), Rgba::rgb(24, 15, 18)),
+        AbBiome::NightCastle => (
+            if def.is_boss { Rgba::rgb(46, 16, 101) } else { Rgba::rgb(30, 27, 75) },
+            if def.is_boss { Rgba::rgb(109, 40, 217) } else { Rgba::rgb(76, 29, 149) },
+            Rgba::rgb(49, 46, 129),
+            Rgba::rgb(30, 41, 59),
+        ),
+    };
+    c.fill_vgrad_rect(0.0, 0.0, THUMB_W as f32, horizon, &[(0.0, sky_t), (1.0, sky_b)]);
+    c.fill_vgrad_rect(0.0, horizon, THUMB_W as f32, THUMB_H as f32 - horizon, &[(0.0, gr_t), (1.0, gr_b)]);
 
     if locked {
         let slate = Rgba::rgb(100, 116, 139);
@@ -1439,8 +1680,6 @@ pub fn render_level_thumb(level_idx: usize, locked: bool) -> Vec<u8> {
         return c.data;
     }
 
-    let def = level_def(level_idx);
-    // Fit fortress cleanly inside thumbnail
     let mut min_x = f32::MAX;
     let mut max_x = f32::MIN;
     let mut min_y = f32::MAX;
@@ -1454,9 +1693,14 @@ pub fn render_level_thumb(level_idx: usize, locked: bool) -> Vec<u8> {
         max_x = max_x.max(p.cx + p.kind.radius());
         min_y = min_y.min(p.cy - p.kind.radius() * 1.4);
     }
+    for bo in &def.boulders {
+        min_x = min_x.min(bo.cx - bo.r);
+        max_x = max_x.max(bo.cx + bo.r);
+        min_y = min_y.min(bo.cy - bo.r);
+    }
     let fw = (max_x - min_x).max(160.0);
     let fh = (GROUND_Y - min_y).max(120.0);
-    let scale = ((THUMB_W as f32 * 0.68) / fw).min((horizon * 0.80) / fh);
+    let scale = ((THUMB_W as f32 * 0.72) / fw).min((horizon * 0.82) / fh);
     let center_wx = (min_x + max_x) * 0.5;
     let tx = |x: f32| THUMB_W as f32 * 0.5 + (x - center_wx) * scale;
     let ty = |y: f32| horizon - (GROUND_Y - y) * scale;
@@ -1465,7 +1709,7 @@ pub fn render_level_thumb(level_idx: usize, locked: bool) -> Vec<u8> {
         let (top, mid, bot, edge) = match b.mat {
             BlockMat::Wood => (Rgba::rgb(232, 168, 86), Rgba::rgb(200, 125, 50), Rgba::rgb(176, 108, 38), Rgba::rgb(107, 59, 16)),
             BlockMat::Glass => (Rgba::rgba(145, 226, 255, 190), Rgba::rgba(125, 211, 252, 180), Rgba::rgba(100, 195, 240, 185), Rgba::rgb(2, 132, 199)),
-            BlockMat::Stone | BlockMat::Foundation => (Rgba::rgb(178, 192, 208), Rgba::rgb(148, 163, 184), Rgba::rgb(118, 132, 152), Rgba::rgb(51, 65, 85)),
+            BlockMat::Stone | BlockMat::Foundation | BlockMat::FloatingLedge => (Rgba::rgb(178, 192, 208), Rgba::rgb(148, 163, 184), Rgba::rgb(118, 132, 152), Rgba::rgb(51, 65, 85)),
             BlockMat::Tnt => (Rgba::rgb(239, 68, 68), Rgba::rgb(220, 38, 38), Rgba::rgb(185, 28, 28), Rgba::rgb(127, 29, 29)),
         };
         c.fill_rot_round_rect_vgrad(
@@ -1478,17 +1722,24 @@ pub fn render_level_thumb(level_idx: usize, locked: bool) -> Vec<u8> {
             top,
             mid,
             bot,
-            Some((1.1, edge)),
+            Some((1.0, edge)),
         );
+    }
+    for bo in &def.boulders {
+        let bx = tx(bo.cx);
+        let by = ty(bo.cy);
+        let br = (bo.r * scale).max(6.0);
+        c.fill_circle(bx, by, br, Rgba::rgb(148, 163, 184));
+        c.stroke_circle(bx, by, br, 1.3, Rgba::rgb(30, 41, 59));
     }
     for p in &def.pigs {
         let px = tx(p.cx);
         let py = ty(p.cy);
-        let pr = (p.kind.radius() * scale).max(6.0);
+        let pr = (p.kind.radius() * scale).max(5.5);
         c.fill_circle(px, py, pr, Rgba::rgb(101, 201, 53));
-        c.stroke_circle(px, py, pr, 1.3, Rgba::rgb(43, 110, 20));
+        c.stroke_circle(px, py, pr, 1.2, Rgba::rgb(43, 110, 20));
         c.fill_ellipse(px, py + pr * 0.14, pr * 0.36, pr * 0.25, 0.0, Rgba::rgb(140, 240, 72));
-        if p.kind == PigKind::King {
+        if matches!(p.kind, PigKind::King | PigKind::Boss) {
             let crown = [
                 (px - pr * 0.5, py - pr * 0.72),
                 (px - pr * 0.55, py - pr * 1.25),
@@ -1500,6 +1751,50 @@ pub fn render_level_thumb(level_idx: usize, locked: bool) -> Vec<u8> {
         }
     }
     c.data
+}
+
+fn draw_boulder(c: &mut AbCanvas, bo: &BoulderBody, sx: f32, sy: f32, sc: f32) {
+    let r = bo.r * sc;
+    let (s, co) = bo.angle.sin_cos();
+    let tr = |lx: f32, ly: f32| -> (f32, f32) { (sx + lx * co - ly * s, sy + lx * s + ly * co) };
+    let (lx, ly) = tr(-r * 0.3, -r * 0.32);
+    c.fill_circle_grad(
+        sx,
+        sy,
+        r,
+        lx,
+        ly,
+        &[
+            (0.0, Rgba::rgb(226, 232, 240)),
+            (0.55, Rgba::rgb(148, 163, 184)),
+            (1.0, Rgba::rgb(51, 65, 85)),
+        ],
+    );
+    c.stroke_circle(sx, sy, r, (r * 0.09).max(1.8), Rgba::rgb(15, 23, 42));
+    // Rotating rocky crack facets
+    let crack = Rgba::rgba(30, 41, 59, 130);
+    let p0 = tr(-r * 0.4, -r * 0.2);
+    let p1 = tr(r * 0.1, r * 0.1);
+    let p2 = tr(r * 0.45, -r * 0.15);
+    let p3 = tr(-r * 0.1, r * 0.55);
+    c.draw_line(p0.0, p0.1, p1.0, p1.1, 1.5, crack);
+    c.draw_line(p1.0, p1.1, p2.0, p2.1, 1.5, crack);
+    c.draw_line(p1.0, p1.1, p3.0, p3.1, 1.5, crack);
+}
+
+fn draw_banner(c: &mut AbCanvas, _bn: &BannerSpec, sx: f32, sy: f32, sc: f32, time: f32) {
+    let wave = (time * 3.8 + sx * 0.04).sin() * 3.0 * sc;
+    let pole_h = 58.0 * sc;
+    c.draw_line(sx, sy, sx, sy - pole_h, (3.6 * sc).max(2.0), Rgba::rgb(250, 204, 21));
+    let flag = [
+        (sx + 1.5 * sc, sy - pole_h + 2.0 * sc),
+        (sx + 34.0 * sc, sy - pole_h + 12.0 * sc + wave),
+        (sx + 24.0 * sc, sy - pole_h + 22.0 * sc + wave * 0.7),
+        (sx + 34.0 * sc, sy - pole_h + 32.0 * sc + wave),
+        (sx + 1.5 * sc, sy - pole_h + 34.0 * sc),
+    ];
+    c.fill_polygon(&flag, Rgba::rgb(225, 29, 72));
+    c.stroke_polygon(&flag, 1.2, Rgba::rgb(159, 18, 57));
 }
 
 pub fn render_hud_icon(icon: HudIcon) -> Vec<u8> {

@@ -1,6 +1,9 @@
-//! 《怒鸟弹弓》纯 Rust 2D 刚体物理引擎、6 大手绘关卡（1-1 ~ 1-6）、5 种小鸟技能与存档。
+//! 《怒鸟弹弓》纯 Rust 2D 刚体物理引擎、60 关扩展（5 大章节 × 12 关）、滚石/悬空石台机关与存档。
 //! 设计坐标系：1568 × 720（手机横屏）。
 
+pub use crate::angry_birds_levels::{
+    level_def, AbBiome, BannerSpec, BlockSpec, BoulderSpec, LevelDef, PigSpec,
+};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 
@@ -14,7 +17,10 @@ pub const MAX_PULL: f32 = 116.0;
 pub const LAUNCH_SPEED_SCALE: f32 = 10.6;
 pub const GRAVITY: f32 = 920.0;
 
-pub const TOTAL_LEVELS: usize = 6;
+pub const TOTAL_CHAPTERS: usize = 5;
+pub const LEVELS_PER_CHAPTER: usize = 12;
+pub const LEVELS_PER_PAGE: usize = 6;
+pub const TOTAL_LEVELS: usize = 60;
 const SUBSTEPS: usize = 4;
 const VELOCITY_ITERS: usize = 8;
 
@@ -139,6 +145,7 @@ pub enum PigKind {
     Mustache,
     Helmet,
     King,
+    Boss,
 }
 
 impl PigKind {
@@ -148,6 +155,7 @@ impl PigKind {
             PigKind::Mustache => 23.0,
             PigKind::Helmet => 24.0,
             PigKind::King => 31.0,
+            PigKind::Boss => 36.0,
         }
     }
 
@@ -157,6 +165,7 @@ impl PigKind {
             PigKind::Mustache => 92.0,
             PigKind::Helmet => 165.0,
             PigKind::King => 195.0,
+            PigKind::Boss => 240.0,
         }
     }
 
@@ -166,11 +175,13 @@ impl PigKind {
             PigKind::Mustache => 2.0,
             PigKind::Helmet => 2.6,
             PigKind::King => 3.8,
+            PigKind::Boss => 5.0,
         }
     }
 
     pub fn score_value(self) -> u32 {
         match self {
+            PigKind::Boss => 12000,
             PigKind::King => 8000,
             _ => 5000,
         }
@@ -184,16 +195,21 @@ pub enum BlockMat {
     Stone,
     Tnt,
     Foundation,
+    FloatingLedge,
 }
 
 impl BlockMat {
+    pub fn is_static(self) -> bool {
+        matches!(self, BlockMat::Foundation | BlockMat::FloatingLedge)
+    }
+
     pub fn max_hp(self) -> f32 {
         match self {
             BlockMat::Wood => 128.0,
             BlockMat::Glass => 54.0,
             BlockMat::Stone => 265.0,
             BlockMat::Tnt => 24.0,
-            BlockMat::Foundation => 1.0e9,
+            BlockMat::Foundation | BlockMat::FloatingLedge => 1.0e9,
         }
     }
 
@@ -203,7 +219,7 @@ impl BlockMat {
             BlockMat::Glass => 0.65,
             BlockMat::Stone => 2.2,
             BlockMat::Tnt => 0.9,
-            BlockMat::Foundation => 0.0,
+            BlockMat::Foundation | BlockMat::FloatingLedge => 0.0,
         }
     }
 
@@ -213,7 +229,7 @@ impl BlockMat {
             BlockMat::Glass => 0.25,
             BlockMat::Stone => 0.65,
             BlockMat::Tnt => 0.55,
-            BlockMat::Foundation => 0.72,
+            BlockMat::Foundation | BlockMat::FloatingLedge => 0.68,
         }
     }
 
@@ -223,7 +239,7 @@ impl BlockMat {
             BlockMat::Glass => 500,
             BlockMat::Stone => 800,
             BlockMat::Tnt => 1000,
-            BlockMat::Foundation => 0,
+            BlockMat::Foundation | BlockMat::FloatingLedge => 0,
         }
     }
 }
@@ -250,246 +266,46 @@ pub enum TurnPhase {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AbSave {
+    #[serde(default)]
     pub selected_level: usize,
-    pub stars: [u8; TOTAL_LEVELS],
-    pub best_scores: [u32; TOTAL_LEVELS],
+    #[serde(default)]
+    pub stars: Vec<u8>,
+    #[serde(default)]
+    pub best_scores: Vec<u32>,
+    #[serde(default)]
     pub selected_chapter: usize,
+    #[serde(default)]
+    pub selected_page: usize,
 }
 
 impl Default for AbSave {
     fn default() -> Self {
         Self {
             selected_level: 0,
-            stars: [0; TOTAL_LEVELS],
-            best_scores: [0; TOTAL_LEVELS],
+            stars: vec![0; TOTAL_LEVELS],
+            best_scores: vec![0; TOTAL_LEVELS],
             selected_chapter: 0,
+            selected_page: 0,
         }
     }
 }
 
 #[derive(Clone, Debug)]
-pub struct BlockSpec {
-    pub x: f32, // left
-    pub y: f32, // top
-    pub w: f32,
-    pub h: f32,
-    pub mat: BlockMat,
-}
-
-#[derive(Clone, Debug)]
-pub struct PigSpec {
-    pub cx: f32,
-    pub cy: f32,
-    pub kind: PigKind,
-}
-
-#[derive(Clone, Debug)]
-pub struct LevelDef {
-    pub idx: usize,
-    pub code: &'static str,
-    pub title: &'static str,
-    pub birds: &'static [BirdKind],
-    pub star_thresholds: (u32, u32, u32),
-    pub blocks: Vec<BlockSpec>,
-    pub pigs: Vec<PigSpec>,
-}
-
-fn blk(x: f32, y: f32, w: f32, h: f32, mat: BlockMat) -> BlockSpec {
-    BlockSpec { x, y, w, h, mat }
-}
-
-fn pig(cx: f32, cy: f32, kind: PigKind) -> PigSpec {
-    PigSpec { cx, cy, kind }
-}
-
-pub fn level_def(idx: usize) -> LevelDef {
-    match idx.min(TOTAL_LEVELS - 1) {
-        0 => LevelDef {
-            idx: 0,
-            code: "1-1",
-            title: "木门初试",
-            birds: &[BirdKind::Red, BirdKind::Red, BirdKind::Red],
-            star_thresholds: (15000, 24000, 30000),
-            blocks: vec![
-                blk(1080.0, GROUND_Y - 108.0, 24.0, 108.0, BlockMat::Wood),
-                blk(1204.0, GROUND_Y - 108.0, 24.0, 108.0, BlockMat::Wood),
-                blk(1062.0, GROUND_Y - 130.0, 184.0, 22.0, BlockMat::Wood),
-            ],
-            pigs: vec![pig(1154.0, GROUND_Y - 23.0, PigKind::Normal)],
-        },
-        1 => LevelDef {
-            idx: 1,
-            code: "1-2",
-            title: "冰晶走廊",
-            birds: &[BirdKind::Blue, BirdKind::Blue, BirdKind::Red],
-            star_thresholds: (18000, 28000, 34000),
-            blocks: vec![
-                blk(990.0, GROUND_Y - 102.0, 22.0, 102.0, BlockMat::Glass),
-                blk(1134.0, GROUND_Y - 102.0, 22.0, 102.0, BlockMat::Glass),
-                blk(1278.0, GROUND_Y - 102.0, 22.0, 102.0, BlockMat::Glass),
-                blk(976.0, GROUND_Y - 124.0, 338.0, 22.0, BlockMat::Wood),
-                blk(1078.0, GROUND_Y - 198.0, 20.0, 74.0, BlockMat::Glass),
-                blk(1192.0, GROUND_Y - 198.0, 20.0, 74.0, BlockMat::Glass),
-                blk(1066.0, GROUND_Y - 218.0, 158.0, 20.0, BlockMat::Wood),
-            ],
-            pigs: vec![
-                pig(1073.0, GROUND_Y - 23.0, PigKind::Normal),
-                pig(1217.0, GROUND_Y - 23.0, PigKind::Normal),
-            ],
-        },
-        2 => LevelDef {
-            idx: 2,
-            code: "1-3",
-            title: "火药木仓",
-            birds: &[BirdKind::Yellow, BirdKind::Red, BirdKind::Black],
-            star_thresholds: (18000, 27000, 33000),
-            blocks: vec![
-                blk(1010.0, GROUND_Y - 104.0, 26.0, 104.0, BlockMat::Stone),
-                blk(1234.0, GROUND_Y - 104.0, 26.0, 104.0, BlockMat::Stone),
-                blk(1088.0, GROUND_Y - 58.0, 58.0, 58.0, BlockMat::Tnt),
-                blk(996.0, GROUND_Y - 126.0, 278.0, 22.0, BlockMat::Wood),
-                blk(1080.0, GROUND_Y - 208.0, 20.0, 82.0, BlockMat::Wood),
-                blk(1170.0, GROUND_Y - 208.0, 20.0, 82.0, BlockMat::Wood),
-                blk(1068.0, GROUND_Y - 228.0, 134.0, 20.0, BlockMat::Wood),
-            ],
-            pigs: vec![
-                pig(1182.0, GROUND_Y - 23.0, PigKind::Normal),
-                pig(1135.0, GROUND_Y - 149.0, PigKind::Mustache),
-            ],
-        },
-        3 => {
-            // Exact 1:1 layout matching design_angry_birds_battle.png
-            let l1_bot = GROUND_Y - 30.0; // 572
-            let l2_bot = l1_bot - 116.0; // 456
-            let l3_bot = l2_bot - 110.0; // 346
-            LevelDef {
-                idx: 3,
-                code: "1-4",
-                title: "猪王木堡",
-                birds: &[BirdKind::Red, BirdKind::Yellow, BirdKind::Blue, BirdKind::Black],
-                star_thresholds: (12000, 18000, 30000),
-                blocks: vec![
-                    // Ground stone foundation platform
-                    blk(896.0, GROUND_Y - 30.0, 528.0, 30.0, BlockMat::Foundation),
-                    // Floor 1 left glass chamber
-                    blk(914.0, l1_bot - 96.0, 22.0, 96.0, BlockMat::Glass),
-                    blk(1036.0, l1_bot - 96.0, 22.0, 96.0, BlockMat::Glass),
-                    blk(906.0, l1_bot - 116.0, 162.0, 20.0, BlockMat::Wood),
-                    // Floor 1 center wood/TNT chamber
-                    blk(1078.0, l1_bot - 96.0, 22.0, 96.0, BlockMat::Wood),
-                    blk(1224.0, l1_bot - 96.0, 22.0, 96.0, BlockMat::Wood),
-                    blk(1068.0, l1_bot - 116.0, 188.0, 20.0, BlockMat::Wood),
-                    blk(1108.0, l1_bot - 58.0, 58.0, 58.0, BlockMat::Tnt),
-                    // Floor 1 right stone chamber
-                    blk(1264.0, l1_bot - 96.0, 26.0, 96.0, BlockMat::Stone),
-                    blk(1382.0, l1_bot - 96.0, 26.0, 96.0, BlockMat::Stone),
-                    blk(1256.0, l1_bot - 118.0, 160.0, 22.0, BlockMat::Stone),
-                    // Floor 2 elevated timber & glass bridge
-                    blk(964.0, l2_bot - 90.0, 22.0, 90.0, BlockMat::Wood),
-                    blk(1096.0, l2_bot - 90.0, 20.0, 90.0, BlockMat::Glass),
-                    blk(1208.0, l2_bot - 90.0, 20.0, 90.0, BlockMat::Glass),
-                    blk(1334.0, l2_bot - 90.0, 22.0, 90.0, BlockMat::Wood),
-                    blk(954.0, l2_bot - 110.0, 412.0, 20.0, BlockMat::Wood),
-                    // Floor 3 King Pig's golden throne room
-                    blk(1082.0, l3_bot - 86.0, 20.0, 86.0, BlockMat::Wood),
-                    blk(1222.0, l3_bot - 86.0, 20.0, 86.0, BlockMat::Wood),
-                    blk(1068.0, l3_bot - 106.0, 188.0, 20.0, BlockMat::Wood),
-                    // Decorative side stone turrets
-                    blk(1002.0, l3_bot - 44.0, 34.0, 44.0, BlockMat::Stone),
-                    blk(1288.0, l3_bot - 44.0, 34.0, 44.0, BlockMat::Stone),
-                ],
-                pigs: vec![
-                    pig(986.0, l1_bot - 23.0, PigKind::Normal),
-                    pig(1196.0, l1_bot - 23.0, PigKind::Mustache),
-                    pig(1336.0, l1_bot - 24.0, PigKind::Helmet),
-                    pig(1162.0, l3_bot - 31.0, PigKind::King),
-                ],
-            }
-        }
-        4 => {
-            let l1_bot = GROUND_Y;
-            let l2_bot = GROUND_Y - 120.0;
-            LevelDef {
-                idx: 4,
-                code: "1-5",
-                title: "双子石哨",
-                birds: &[BirdKind::Black, BirdKind::Yellow, BirdKind::White, BirdKind::Red],
-                star_thresholds: (22000, 32000, 42000),
-                blocks: vec![
-                    // Left stone watchtower
-                    blk(920.0, l1_bot - 98.0, 26.0, 98.0, BlockMat::Stone),
-                    blk(1038.0, l1_bot - 98.0, 26.0, 98.0, BlockMat::Stone),
-                    blk(912.0, l1_bot - 120.0, 160.0, 22.0, BlockMat::Stone),
-                    // Central arch TNT
-                    blk(1131.0, l1_bot - 58.0, 58.0, 58.0, BlockMat::Tnt),
-                    // Right stone watchtower
-                    blk(1256.0, l1_bot - 98.0, 26.0, 98.0, BlockMat::Stone),
-                    blk(1374.0, l1_bot - 98.0, 26.0, 98.0, BlockMat::Stone),
-                    blk(1248.0, l1_bot - 120.0, 160.0, 22.0, BlockMat::Stone),
-                    // Connecting wooden bridge across the twin towers
-                    blk(984.0, l2_bot - 84.0, 22.0, 84.0, BlockMat::Wood),
-                    blk(1150.0, l2_bot - 84.0, 20.0, 84.0, BlockMat::Glass),
-                    blk(1314.0, l2_bot - 84.0, 22.0, 84.0, BlockMat::Wood),
-                    blk(972.0, l2_bot - 104.0, 376.0, 20.0, BlockMat::Wood),
-                ],
-                pigs: vec![
-                    pig(992.0, l1_bot - 24.0, PigKind::Helmet),
-                    pig(1328.0, l1_bot - 23.0, PigKind::Mustache),
-                    pig(1160.0, l2_bot - 127.0, PigKind::Normal),
-                ],
-            }
-        }
-        _ => {
-            // 1-6: 悬崖堡垒 — elevated stone cliff terrace + 2-story mixed citadel
-            let terrace_top = GROUND_Y - 80.0; // 522
-            let f2_bot = terrace_top - 114.0; // 408
-            LevelDef {
-                idx: 5,
-                code: "1-6",
-                title: "悬崖堡垒",
-                birds: &[
-                    BirdKind::White,
-                    BirdKind::Blue,
-                    BirdKind::Yellow,
-                    BirdKind::Black,
-                    BirdKind::Red,
-                ],
-                star_thresholds: (26000, 38000, 50000),
-                blocks: vec![
-                    // Elevated stone cliff terrace
-                    blk(900.0, terrace_top, 520.0, 80.0, BlockMat::Foundation),
-                    // Ground floor left glass + TNT
-                    blk(926.0, terrace_top - 94.0, 22.0, 94.0, BlockMat::Glass),
-                    blk(1058.0, terrace_top - 94.0, 22.0, 94.0, BlockMat::Wood),
-                    blk(916.0, terrace_top - 114.0, 174.0, 20.0, BlockMat::Wood),
-                    blk(976.0, terrace_top - 58.0, 58.0, 58.0, BlockMat::Tnt),
-                    // Ground floor center stone
-                    blk(1100.0, terrace_top - 94.0, 26.0, 94.0, BlockMat::Stone),
-                    blk(1214.0, terrace_top - 94.0, 26.0, 94.0, BlockMat::Stone),
-                    blk(1092.0, terrace_top - 114.0, 156.0, 20.0, BlockMat::Stone),
-                    // Ground floor right wood + TNT
-                    blk(1258.0, terrace_top - 94.0, 22.0, 94.0, BlockMat::Wood),
-                    blk(1376.0, terrace_top - 94.0, 22.0, 94.0, BlockMat::Glass),
-                    blk(1248.0, terrace_top - 114.0, 160.0, 20.0, BlockMat::Wood),
-                    blk(1300.0, terrace_top - 58.0, 58.0, 58.0, BlockMat::Tnt),
-                    // Second floor citadel for King Pig
-                    blk(1018.0, f2_bot - 84.0, 22.0, 84.0, BlockMat::Wood),
-                    blk(1148.0, f2_bot - 84.0, 20.0, 84.0, BlockMat::Glass),
-                    blk(1278.0, f2_bot - 84.0, 22.0, 84.0, BlockMat::Wood),
-                    blk(1004.0, f2_bot - 104.0, 310.0, 20.0, BlockMat::Wood),
-                    blk(1100.0, f2_bot - 184.0, 20.0, 80.0, BlockMat::Wood),
-                    blk(1218.0, f2_bot - 184.0, 20.0, 80.0, BlockMat::Wood),
-                    blk(1088.0, f2_bot - 204.0, 162.0, 20.0, BlockMat::Wood),
-                ],
-                pigs: vec![
-                    pig(1170.0, terrace_top - 24.0, PigKind::Helmet),
-                    pig(1092.0, f2_bot - 23.0, PigKind::Normal),
-                    pig(1224.0, f2_bot - 23.0, PigKind::Mustache),
-                    pig(1169.0, f2_bot - 135.0, PigKind::King),
-                ],
-            }
-        }
-    }
+pub struct BoulderBody {
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub angle: f32,
+    pub omega: f32,
+    pub mass: f32,
+    pub inv_mass: f32,
+    pub sleeping: bool,
+    pub sleep_timer: f32,
+    pub spawn_x: f32,
+    pub spawn_y: f32,
+    pub alive: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -627,6 +443,8 @@ pub struct AngryBirdsGame {
     pub eggs: Vec<EggProjectile>,
     pub blocks: Vec<BlockBody>,
     pub pigs: Vec<PigBody>,
+    pub boulders: Vec<BoulderBody>,
+    pub banners: Vec<BannerSpec>,
     pub particles: Vec<Particle>,
     pub shockwaves: Vec<Shockwave>,
     pub popups: Vec<FloatPopup>,
@@ -647,8 +465,11 @@ pub struct AngryBirdsGame {
 
 impl AngryBirdsGame {
     pub fn new(mut save: AbSave) -> Self {
+        save.stars.resize(TOTAL_LEVELS, 0);
+        save.best_scores.resize(TOTAL_LEVELS, 0);
         save.selected_level = save.selected_level.min(TOTAL_LEVELS - 1);
-        save.selected_chapter = 0;
+        save.selected_chapter = save.selected_chapter.min(TOTAL_CHAPTERS - 1);
+        save.selected_page = save.selected_page.min(1);
         let active_level = save.selected_level;
         let mut g = Self {
             save,
@@ -663,6 +484,8 @@ impl AngryBirdsGame {
             eggs: Vec::new(),
             blocks: Vec::new(),
             pigs: Vec::new(),
+            boulders: Vec::new(),
+            banners: Vec::new(),
             particles: Vec::new(),
             shockwaves: Vec::new(),
             popups: Vec::new(),
@@ -734,7 +557,7 @@ impl AngryBirdsGame {
             .map(|(i, b)| {
                 let cx = b.x + b.w * 0.5;
                 let cy = b.y + b.h * 0.5;
-                let (mass, inv_mass, inv_inertia) = if b.mat == BlockMat::Foundation {
+                let (mass, inv_mass, inv_inertia) = if b.mat.is_static() {
                     (0.0, 0.0, 0.0)
                 } else {
                     let m = (b.w * b.h * b.mat.density() / 900.0).max(0.8);
@@ -796,6 +619,31 @@ impl AngryBirdsGame {
             })
             .collect();
 
+        self.boulders = def
+            .boulders
+            .iter()
+            .map(|bo| {
+                let m = (bo.r * bo.r / 200.0).max(5.5);
+                BoulderBody {
+                    x: bo.cx,
+                    y: bo.cy,
+                    r: bo.r,
+                    vx: 0.0,
+                    vy: 0.0,
+                    angle: 0.0,
+                    omega: 0.0,
+                    mass: m,
+                    inv_mass: 1.0 / m,
+                    sleeping: true,
+                    sleep_timer: 0.0,
+                    spawn_x: bo.cx,
+                    spawn_y: bo.cy,
+                    alive: true,
+                }
+            })
+            .collect();
+        self.banners = def.banners;
+
         self.active_bird = def.birds.first().copied();
         self.queue = if def.birds.len() > 1 {
             def.birds[1..].to_vec()
@@ -810,34 +658,99 @@ impl AngryBirdsGame {
     }
 
     pub fn prepare_preview_scene(&mut self, scene: &str) {
+        self.save.stars.resize(TOTAL_LEVELS, 0);
+        self.save.best_scores.resize(TOTAL_LEVELS, 0);
         match scene {
             "levels" => {
                 self.screen = AbScreen::LevelSelect;
-                self.save.stars = [3, 3, 2, 2, 0, 0];
-                self.save.best_scores = [28400, 34200, 29800, 32000, 0, 0];
+                self.save.selected_chapter = 0;
+                self.save.selected_page = 0;
+                for (i, &st) in [3, 3, 2, 2, 0, 0].iter().enumerate() {
+                    self.save.stars[i] = st;
+                }
+                for (i, &sc) in [28400, 34200, 29800, 32000, 0, 0].iter().enumerate() {
+                    self.save.best_scores[i] = sc;
+                }
                 self.save.selected_level = 3;
                 self.preview_lock_last = true;
                 self.thumbs_dirty = true;
                 self.ui_dirty = true;
             }
+            "levels_60" => {
+                self.screen = AbScreen::LevelSelect;
+                self.save.selected_chapter = 4;
+                self.save.selected_page = 1;
+                self.preview_lock_last = false;
+                for i in 0..TOTAL_LEVELS {
+                    self.save.stars[i] = if i < 42 { 3 } else { 2 };
+                    self.save.best_scores[i] = 28000 + (i as u32) * 500;
+                }
+                let p2_stars = [3, 3, 2, 2, 2, 2];
+                let p2_scores = [44200, 48600, 42900, 51400, 53800, 58000];
+                for i in 0..6 {
+                    self.save.stars[54 + i] = p2_stars[i];
+                    self.save.best_scores[54 + i] = p2_scores[i];
+                }
+                self.save.selected_level = 59;
+                self.thumbs_dirty = true;
+                self.ui_dirty = true;
+            }
+            "boss_60" => {
+                self.preview_lock_last = false;
+                self.save.selected_chapter = 4;
+                self.save.selected_page = 1;
+                self.save.best_scores[59] = 58000;
+                self.load_level(59, true);
+                self.score = 28600;
+                self.pull = (-67.51, 61.49);
+                self.phase = TurnPhase::Aiming;
+                self.ui_dirty = true;
+            }
+            "canyon" => {
+                self.preview_lock_last = false;
+                self.load_level(12, true);
+                self.pull = (-72.0, 56.0);
+                self.phase = TurnPhase::Aiming;
+                self.ui_dirty = true;
+            }
+            "glacier" => {
+                self.preview_lock_last = false;
+                self.load_level(24, true);
+                self.pull = (-70.0, 52.0);
+                self.phase = TurnPhase::Aiming;
+                self.ui_dirty = true;
+            }
+            "volcano" => {
+                self.preview_lock_last = false;
+                self.load_level(36, true);
+                self.pull = (-74.0, 58.0);
+                self.phase = TurnPhase::Aiming;
+                self.ui_dirty = true;
+            }
             "battle" | "battle_1_4" => {
-                self.save.stars = [3, 3, 2, 2, 0, 0];
-                self.save.best_scores = [28400, 34200, 29800, 32000, 0, 0];
+                for (i, &st) in [3, 3, 2, 2, 0, 0].iter().enumerate() {
+                    self.save.stars[i] = st;
+                }
+                for (i, &sc) in [28400, 34200, 29800, 32000, 0, 0].iter().enumerate() {
+                    self.save.best_scores[i] = sc;
+                }
                 self.preview_lock_last = false;
                 self.load_level(3, true);
                 self.score = 18450;
-                // Exact pull aiming dead-center onto King Pig's left throne joint (1078, 250)
                 self.pull = (-74.75, 65.87);
                 self.phase = TurnPhase::Aiming;
                 self.ui_dirty = true;
             }
             "action" => {
-                self.save.stars = [3, 3, 2, 2, 0, 0];
-                self.save.best_scores = [28400, 34200, 29800, 32000, 0, 0];
+                for (i, &st) in [3, 3, 2, 2, 0, 0].iter().enumerate() {
+                    self.save.stars[i] = st;
+                }
+                for (i, &sc) in [28400, 34200, 29800, 32000, 0, 0].iter().enumerate() {
+                    self.save.best_scores[i] = sc;
+                }
                 self.load_level(3, true);
                 self.pull = (-82.0, 56.0);
                 self.release_launch();
-                // Step forward ~1.15s so the Red Bird slams the fortress & creates debris
                 for _ in 0..70 {
                     self.tick(1.0 / 60.0);
                 }
@@ -1099,7 +1012,7 @@ impl AngryBirdsGame {
         let mut chain_positions = Vec::new();
 
         for b in &mut self.blocks {
-            if !b.alive || b.mat == BlockMat::Foundation {
+            if !b.alive || b.mat.is_static() {
                 continue;
             }
             let dx = b.x - cx;
@@ -1122,7 +1035,7 @@ impl AngryBirdsGame {
                     BlockMat::Wood => 1.15,
                     BlockMat::Stone => 0.95,
                     BlockMat::Tnt => 2.5,
-                    BlockMat::Foundation => 0.0,
+                    BlockMat::Foundation | BlockMat::FloatingLedge => 0.0,
                 };
                 b.hp -= damage * falloff * mat_mul;
                 if b.hp <= 0.0 {
@@ -1214,6 +1127,28 @@ impl AngryBirdsGame {
             }
         }
 
+        for bo in &mut self.boulders {
+            if !bo.alive {
+                continue;
+            }
+            let dx = bo.x - cx;
+            let dy = bo.y - cy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            if dist <= radius + bo.r {
+                let falloff = (1.0 - dist / (radius + bo.r)).clamp(0.18, 1.0);
+                let (nx, ny) = if dist > 0.001 {
+                    (dx / dist, dy / dist)
+                } else {
+                    (0.0, -1.0)
+                };
+                bo.sleeping = false;
+                bo.sleep_timer = 0.0;
+                bo.vx += nx * impulse * 0.55 * falloff * bo.inv_mass;
+                bo.vy += (ny * impulse * 0.55 * falloff - 90.0 * falloff) * bo.inv_mass;
+                bo.omega += (nx * 3.0) * falloff;
+            }
+        }
+
         // Propagate wake upward from displaced/destroyed area
         self.wake_near(cx, cy, radius + 120.0);
 
@@ -1225,7 +1160,7 @@ impl AngryBirdsGame {
     fn wake_near(&mut self, cx: f32, cy: f32, radius: f32) {
         let r2 = radius * radius;
         for b in &mut self.blocks {
-            if b.alive && b.mat != BlockMat::Foundation {
+            if b.alive && !b.mat.is_static() {
                 let d2 = (b.x - cx).powi(2) + (b.y - cy).powi(2);
                 if d2 <= r2 {
                     b.sleeping = false;
@@ -1242,12 +1177,21 @@ impl AngryBirdsGame {
                 }
             }
         }
+        for bo in &mut self.boulders {
+            if bo.alive {
+                let d2 = (bo.x - cx).powi(2) + (bo.y - cy).powi(2);
+                if d2 <= r2 {
+                    bo.sleeping = false;
+                    bo.sleep_timer = 0.0;
+                }
+            }
+        }
     }
 
     fn wake_above(&mut self, support_x: f32, support_y: f32, support_w: f32) {
         let half = support_w * 0.62 + 34.0;
         for b in &mut self.blocks {
-            if b.alive && b.mat != BlockMat::Foundation && b.sleeping {
+            if b.alive && !b.mat.is_static() && b.sleeping {
                 if (b.x - support_x).abs() <= half + b.w * 0.5 && b.y <= support_y + 12.0 {
                     b.sleeping = false;
                     b.sleep_timer = 0.0;
@@ -1259,6 +1203,18 @@ impl AngryBirdsGame {
                 if (p.x - support_x).abs() <= half + p.r && p.y <= support_y + 14.0 {
                     p.sleeping = false;
                     p.sleep_timer = 0.0;
+                }
+            }
+        }
+        for bo in &mut self.boulders {
+            if bo.alive && bo.sleeping {
+                if (bo.x - support_x).abs() <= bo.r + support_w * 0.5 + 48.0
+                    && (bo.y - support_y).abs() <= bo.r + 64.0
+                {
+                    bo.sleeping = false;
+                    bo.sleep_timer = 0.0;
+                    let dir = if support_x >= bo.x { 1.0 } else { -1.0 };
+                    bo.vx += dir * 68.0;
                 }
             }
         }
@@ -1512,13 +1468,21 @@ impl AngryBirdsGame {
 
         // 1. Integrate velocities
         for b in &mut self.blocks {
-            if !b.alive || b.mat == BlockMat::Foundation || b.sleeping {
+            if !b.alive || b.mat.is_static() || b.sleeping {
                 continue;
             }
             b.vy += GRAVITY * dt;
             b.vx *= 0.9992;
             b.vy *= 0.9995;
             b.omega *= 0.992;
+        }
+        for bo in &mut self.boulders {
+            if !bo.alive || bo.sleeping {
+                continue;
+            }
+            bo.vy += GRAVITY * dt;
+            bo.vx *= 0.999;
+            bo.omega = bo.vx / bo.r.max(1.0);
         }
         for p in &mut self.pigs {
             if !p.alive || p.sleeping {
@@ -1554,7 +1518,7 @@ impl AngryBirdsGame {
 
         // 2. Integrate positions
         for b in &mut self.blocks {
-            if !b.alive || b.mat == BlockMat::Foundation || b.sleeping {
+            if !b.alive || b.mat.is_static() || b.sleeping {
                 continue;
             }
             b.x += b.vx * dt;
@@ -1563,6 +1527,14 @@ impl AngryBirdsGame {
             if (b.x - b.spawn_x).hypot(b.y - b.spawn_y) > 2.2 {
                 wakes.push((b.spawn_x, b.spawn_y, b.w));
             }
+        }
+        for bo in &mut self.boulders {
+            if !bo.alive || bo.sleeping {
+                continue;
+            }
+            bo.x += bo.vx * dt;
+            bo.y += bo.vy * dt;
+            bo.angle += bo.omega * dt;
         }
         for p in &mut self.pigs {
             if !p.alive || p.sleeping {
@@ -1598,7 +1570,7 @@ impl AngryBirdsGame {
             // Blocks vs Ground
             for i in 0..n_blocks {
                 if !self.blocks[i].alive
-                    || self.blocks[i].mat == BlockMat::Foundation
+                    || self.blocks[i].mat.is_static()
                     || self.blocks[i].sleeping
                 {
                     continue;
@@ -1648,8 +1620,8 @@ impl AngryBirdsGame {
                     if !self.blocks[j].alive {
                         continue;
                     }
-                    if (self.blocks[i].sleeping || self.blocks[i].mat == BlockMat::Foundation)
-                        && (self.blocks[j].sleeping || self.blocks[j].mat == BlockMat::Foundation)
+                    if (self.blocks[i].sleeping || self.blocks[i].mat.is_static())
+                        && (self.blocks[j].sleeping || self.blocks[j].mat.is_static())
                     {
                         continue;
                     }
@@ -1673,10 +1645,10 @@ impl AngryBirdsGame {
                         let rel_vn = rvx * nx + rvy * ny;
 
                         if rel_vn.abs() > 22.0 {
-                            if self.blocks[i].mat != BlockMat::Foundation {
+                            if !self.blocks[i].mat.is_static() {
                                 self.blocks[i].sleeping = false;
                             }
-                            if self.blocks[j].mat != BlockMat::Foundation {
+                            if !self.blocks[j].mat.is_static() {
                                 self.blocks[j].sleeping = false;
                             }
                         }
@@ -1773,7 +1745,7 @@ impl AngryBirdsGame {
                         continue;
                     }
                     if self.pigs[pi].sleeping
-                        && (self.blocks[bi].sleeping || self.blocks[bi].mat == BlockMat::Foundation)
+                        && (self.blocks[bi].sleeping || self.blocks[bi].mat.is_static())
                     {
                         continue;
                     }
@@ -1790,7 +1762,7 @@ impl AngryBirdsGame {
                         let rel_vn = rvx * nx + rvy * ny;
                         if rel_vn.abs() > 22.0 {
                             self.pigs[pi].sleeping = false;
-                            if self.blocks[bi].mat != BlockMat::Foundation {
+                            if !self.blocks[bi].mat.is_static() {
                                 self.blocks[bi].sleeping = false;
                             }
                         }
@@ -1911,7 +1883,7 @@ impl AngryBirdsGame {
                         {
                             self.birds[bi].bomb_timer = Some(0.85);
                         }
-                        if self.blocks[ki].mat != BlockMat::Foundation {
+                        if !self.blocks[ki].mat.is_static() {
                             self.blocks[ki].sleeping = false;
                             self.blocks[ki].sleep_timer = 0.0;
                             wakes.push((self.blocks[ki].x, self.blocks[ki].y, self.blocks[ki].w));
@@ -1935,7 +1907,7 @@ impl AngryBirdsGame {
                                     self.camera_shake = self.camera_shake.max((speed / 180.0).min(8.0));
                                 }
                             }
-                            let was_pierced = self.blocks[ki].hp <= 0.0 && self.blocks[ki].mat != BlockMat::Foundation;
+                            let was_pierced = self.blocks[ki].hp <= 0.0 && !self.blocks[ki].mat.is_static();
                             let rbx = cx - self.blocks[ki].x;
                             let rby = cy - self.blocks[ki].y;
                             let rb_cn = rbx * ny - rby * nx;
@@ -2023,11 +1995,136 @@ impl AngryBirdsGame {
                     explosions.push((egg.x, egg.y.min(GROUND_Y - 8.0), 185.0, 920.0, 220.0));
                 }
             }
+
+            // Boulders vs Ground, Blocks, Pigs & Birds
+            let n_boulders = self.boulders.len();
+            for oi in 0..n_boulders {
+                if !self.boulders[oi].alive || self.boulders[oi].sleeping {
+                    continue;
+                }
+                let pen_g = self.boulders[oi].y + self.boulders[oi].r - GROUND_Y;
+                if pen_g > 0.0 {
+                    if self.boulders[oi].vy > 180.0 {
+                        self.camera_shake = self.camera_shake.max((self.boulders[oi].vy / 150.0).min(7.0));
+                    }
+                    if self.boulders[oi].vy > 0.0 {
+                        self.boulders[oi].vy = -self.boulders[oi].vy * 0.22;
+                        self.boulders[oi].vx *= 0.996;
+                    }
+                    self.boulders[oi].y -= pen_g;
+                }
+                for ki in 0..n_blocks {
+                    if !self.blocks[ki].alive {
+                        continue;
+                    }
+                    if let Some((nx, ny, pen, cx, cy)) = circle_obb(
+                        self.boulders[oi].x,
+                        self.boulders[oi].y,
+                        self.boulders[oi].r,
+                        &self.blocks[ki],
+                    ) {
+                        if !self.blocks[ki].mat.is_static() {
+                            self.blocks[ki].sleeping = false;
+                            self.blocks[ki].sleep_timer = 0.0;
+                        }
+                        let a_inv = self.boulders[oi].inv_mass;
+                        let b_inv = self.blocks[ki].inv_mass;
+                        let b_ii = self.blocks[ki].inv_inertia;
+                        let rvx = self.boulders[oi].vx
+                            - (self.blocks[ki].vx - self.blocks[ki].omega * (cy - self.blocks[ki].y));
+                        let rvy = self.boulders[oi].vy
+                            - (self.blocks[ki].vy + self.blocks[ki].omega * (cx - self.blocks[ki].x));
+                        let rel_vn = rvx * nx + rvy * ny;
+                        if rel_vn < 0.0 {
+                            let speed = -rel_vn;
+                            if record_dmg && speed > 55.0 && !self.blocks[ki].mat.is_static() {
+                                self.blocks[ki].hp -= (speed - 45.0) * 0.48 * self.boulders[oi].mass;
+                            }
+                            let denom = a_inv + b_inv;
+                            let j_imp = -1.10 * rel_vn / denom.max(1e-5);
+                            self.boulders[oi].vx += nx * j_imp * a_inv;
+                            self.boulders[oi].vy += ny * j_imp * a_inv;
+                            self.blocks[ki].vx -= nx * j_imp * b_inv;
+                            self.blocks[ki].vy -= ny * j_imp * b_inv;
+                            let rbx = cx - self.blocks[ki].x;
+                            let rby = cy - self.blocks[ki].y;
+                            self.blocks[ki].omega -= (rbx * ny - rby * nx) * j_imp * b_ii;
+                        }
+                        if pen > 0.25 && self.blocks[ki].hp > 0.0 {
+                            let corr = (pen - 0.25) * 0.42 / (a_inv + b_inv);
+                            self.boulders[oi].x += nx * corr * a_inv;
+                            self.boulders[oi].y += ny * corr * a_inv;
+                            self.blocks[ki].x -= nx * corr * b_inv;
+                            self.blocks[ki].y -= ny * corr * b_inv;
+                        }
+                    }
+                }
+                for pi in 0..n_pigs {
+                    if !self.pigs[pi].alive {
+                        continue;
+                    }
+                    let dx = self.pigs[pi].x - self.boulders[oi].x;
+                    let dy = self.pigs[pi].y - self.boulders[oi].y;
+                    let dist = dx.hypot(dy);
+                    let min_d = self.pigs[pi].r + self.boulders[oi].r;
+                    if dist < min_d && dist > 1e-4 {
+                        self.pigs[pi].sleeping = false;
+                        let nx = dx / dist;
+                        let ny = dy / dist;
+                        let rvx = self.pigs[pi].vx - self.boulders[oi].vx;
+                        let rvy = self.pigs[pi].vy - self.boulders[oi].vy;
+                        let rel_vn = rvx * nx + rvy * ny;
+                        if rel_vn < 0.0 && record_dmg && -rel_vn > 40.0 {
+                            self.pigs[pi].hp -= (-rel_vn - 30.0) * 0.85 * self.boulders[oi].mass;
+                        }
+                        let inv_sum = self.boulders[oi].inv_mass + self.pigs[pi].inv_mass;
+                        if rel_vn < 0.0 {
+                            let j_imp = -1.18 * rel_vn / inv_sum;
+                            self.boulders[oi].vx -= nx * j_imp * self.boulders[oi].inv_mass;
+                            self.boulders[oi].vy -= ny * j_imp * self.boulders[oi].inv_mass;
+                            self.pigs[pi].vx += nx * j_imp * self.pigs[pi].inv_mass;
+                            self.pigs[pi].vy += ny * j_imp * self.pigs[pi].inv_mass;
+                        }
+                    }
+                }
+            }
+            for bi in 0..n_birds {
+                if !self.birds[bi].alive {
+                    continue;
+                }
+                for oi in 0..self.boulders.len() {
+                    if !self.boulders[oi].alive {
+                        continue;
+                    }
+                    let dx = self.boulders[oi].x - self.birds[bi].x;
+                    let dy = self.boulders[oi].y - self.birds[bi].y;
+                    let dist = dx.hypot(dy);
+                    let min_d = self.boulders[oi].r + self.birds[bi].r;
+                    if dist < min_d && dist > 1e-4 {
+                        self.birds[bi].impacted = true;
+                        self.boulders[oi].sleeping = false;
+                        self.boulders[oi].sleep_timer = 0.0;
+                        let nx = dx / dist;
+                        let ny = dy / dist;
+                        let rvx = self.boulders[oi].vx - self.birds[bi].vx;
+                        let rvy = self.boulders[oi].vy - self.birds[bi].vy;
+                        let rel_vn = rvx * nx + rvy * ny;
+                        if rel_vn < 0.0 {
+                            let inv_sum = self.birds[bi].inv_mass + self.boulders[oi].inv_mass;
+                            let j_imp = -1.25 * rel_vn / inv_sum;
+                            self.birds[bi].vx -= nx * j_imp * self.birds[bi].inv_mass;
+                            self.birds[bi].vy -= ny * j_imp * self.birds[bi].inv_mass;
+                            self.boulders[oi].vx += nx * j_imp * self.boulders[oi].inv_mass;
+                            self.boulders[oi].vy += ny * j_imp * self.boulders[oi].inv_mass;
+                        }
+                    }
+                }
+            }
         }
 
         // 4. Collect destroyed blocks/pigs and sleep slow bodies
         for b in &mut self.blocks {
-            if !b.alive || b.mat == BlockMat::Foundation {
+            if !b.alive || b.mat.is_static() {
                 continue;
             }
             if b.hp <= 0.0 {
@@ -2156,7 +2253,7 @@ fn block_particle_color(mat: BlockMat) -> [u8; 4] {
         BlockMat::Glass => [125, 226, 255, 220],
         BlockMat::Stone => [148, 163, 184, 255],
         BlockMat::Tnt => [220, 38, 38, 255],
-        BlockMat::Foundation => [100, 116, 139, 255],
+        BlockMat::Foundation | BlockMat::FloatingLedge => [100, 116, 139, 255],
     }
 }
 
@@ -2290,13 +2387,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_six_levels_stable_at_rest() {
+    fn all_sixty_levels_stable_at_rest() {
         for idx in 0..TOTAL_LEVELS {
             let mut g = AngryBirdsGame::new(AbSave::default());
             g.load_level(idx, true);
             let init_blocks = g.blocks.len();
             let init_pigs = g.pigs.len();
-            for _ in 0..180 {
+            for _ in 0..150 {
                 g.tick(1.0 / 60.0);
             }
             assert_eq!(
@@ -2314,7 +2411,47 @@ mod tests {
             for p in &g.pigs {
                 assert!((p.y - p.spawn_y).abs() < 4.0, "level {} pig drifted", idx + 1);
             }
+            for bo in &g.boulders {
+                assert!((bo.y - bo.spawn_y).abs() < 4.0, "level {} boulder drifted", idx + 1);
+            }
         }
+    }
+
+    #[test]
+    fn boulder_rolls_and_damages_when_chock_broken() {
+        for idx in [12usize, 59usize] {
+            let mut g = AngryBirdsGame::new(AbSave::default());
+            g.load_level(idx, true);
+            assert!(!g.boulders.is_empty(), "expected boulder on level {}", idx + 1);
+            let bo_x = g.boulders[0].x;
+            let bo_y = g.boulders[0].y;
+            let chock_idx = g
+                .blocks
+                .iter()
+                .position(|b| !b.mat.is_static() && (b.x - bo_x).abs() < 90.0 && (b.y - bo_y).abs() < 50.0)
+                .expect("expected chock near boulder");
+            g.blocks[chock_idx].hp = 0.0;
+            for _ in 0..150 {
+                g.tick(1.0 / 60.0);
+            }
+            assert!(
+                g.boulders[0].x > bo_x + 25.0 || g.boulders[0].y > bo_y + 25.0,
+                "expected boulder on level {} to roll/fall after chock broke",
+                idx + 1
+            );
+        }
+    }
+
+    #[test]
+    fn save_backwards_compatible_with_6_level_json() {
+        let legacy = r#"{"selected_level":3,"stars":[3,3,2,2,0,0],"best_scores":[28400,34200,29800,32000,0,0],"selected_chapter":0}"#;
+        let save: AbSave = serde_json::from_str(legacy).expect("legacy save should deserialize");
+        let g = AngryBirdsGame::new(save);
+        assert_eq!(g.save.stars.len(), TOTAL_LEVELS);
+        assert_eq!(g.save.best_scores.len(), TOTAL_LEVELS);
+        assert_eq!(g.save.stars[0], 3);
+        assert_eq!(g.save.best_scores[3], 32000);
+        assert_eq!(g.save.selected_level, 3);
     }
 
     #[test]

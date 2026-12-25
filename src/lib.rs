@@ -1,6 +1,7 @@
 mod app;
 pub mod angry_birds_canvas;
 pub mod angry_birds_game;
+pub mod angry_birds_levels;
 pub mod bad_piggies_game;
 pub mod bnb_game;
 pub mod cloud_walk_game;
