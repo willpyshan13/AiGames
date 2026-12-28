@@ -474,6 +474,7 @@ pub struct ContraGame {
     pub bridges: Vec<BridgeSeg>,
     pub triggered_bridge_groups: Vec<u8>,
     pub bridge_group_timers: Vec<(u8, f32, u8)>, // (group, timer, next_seg)
+    pub bridge_rebuild_t: f32,
     pub boss: BossState,
     pub explosions: Vec<ExplosionFx>,
     pub popups: Vec<PopupFx>,
@@ -517,6 +518,7 @@ impl ContraGame {
             bridges: Vec::new(),
             triggered_bridge_groups: Vec::new(),
             bridge_group_timers: Vec::new(),
+            bridge_rebuild_t: 0.0,
             boss,
             explosions: Vec::new(),
             popups: Vec::new(),
@@ -559,7 +561,7 @@ impl ContraGame {
             diving: false,
             jumping: false,
             somersault_angle: 0.0,
-            invuln_t: 1.2,
+            invuln_t: 0.0,
             barrier_t: 0.0,
             rapid_level: 0,
             weapon,
@@ -625,6 +627,7 @@ impl ContraGame {
         self.bridges.clear();
         self.triggered_bridge_groups.clear();
         self.bridge_group_timers.clear();
+        self.bridge_rebuild_t = 0.0;
         self.explosions.clear();
         self.popups.clear();
         self.dusts.clear();
@@ -796,7 +799,7 @@ impl ContraGame {
     pub fn trigger_bridge_group(&mut self, group: u8) {
         if !self.triggered_bridge_groups.contains(&group) {
             self.triggered_bridge_groups.push(group);
-            self.bridge_group_timers.push((group, 0.25, 0));
+            self.bridge_group_timers.push((group, 0.40, 0));
         }
     }
 
@@ -1256,11 +1259,11 @@ impl ContraGame {
         for (grp, mut timer, mut next_seg) in self.bridge_group_timers.drain(..) {
             timer -= dt;
             if timer <= 0.0 {
-                timer = 0.30;
+                timer = 0.46;
                 let mut found = false;
                 for b in &mut self.bridges {
                     if b.group == grp && b.seg == next_seg && b.state == BridgeState::Intact {
-                        b.state = BridgeState::Detonating(0.28);
+                        b.state = BridgeState::Detonating(0.36);
                         found = true;
                     }
                 }
@@ -1289,6 +1292,50 @@ impl ContraGame {
             self.spawn_explosion(bx, by, 78.0, ExplosionKind::BridgePlank);
             self.spawn_explosion(bx + 12.0, by - 8.0, 56.0, ExplosionKind::Fire);
             self.screen_shake = self.screen_shake.max(10.0);
+        }
+
+        // Anti-soft-lock: if hero is grounded & stranded on the left side of a fully collapsed bridge, rebuild after 2.5s!
+        let mut stranded_group: Option<(u8, f32, f32)> = None;
+        if self.hero.grounded && !self.hero.in_water {
+            for &grp in &self.triggered_bridge_groups {
+                let mut segs = 0usize;
+                let mut collapsed = 0usize;
+                let mut b_min_x = f32::MAX;
+                let mut b_max_x = f32::MIN;
+                let mut b_y = 470.0f32;
+                for b in &self.bridges {
+                    if b.group == grp {
+                        segs += 1;
+                        if b.state == BridgeState::Collapsed {
+                            collapsed += 1;
+                        }
+                        let p = &self.def.platforms[b.plat_idx];
+                        b_min_x = b_min_x.min(p.x);
+                        b_max_x = b_max_x.max(p.x + p.w);
+                        b_y = p.y;
+                    }
+                }
+                if segs > 0 && collapsed == segs && self.hero.x < b_min_x + 12.0 {
+                    stranded_group = Some((grp, (b_min_x + b_max_x) * 0.5, b_y));
+                    break;
+                }
+            }
+        }
+        if let Some((grp, mid_x, b_y)) = stranded_group {
+            self.bridge_rebuild_t += dt;
+            if self.bridge_rebuild_t >= 2.5 {
+                self.bridge_rebuild_t = 0.0;
+                for b in &mut self.bridges {
+                    if b.group == grp {
+                        b.state = BridgeState::Intact;
+                    }
+                }
+                self.triggered_bridge_groups.retain(|&g| g != grp);
+                self.bridge_group_timers.retain(|&(g, _, _)| g != grp);
+                self.spawn_popup(mid_x, b_y - 36.0, "吊桥已修复!".to_string(), [132, 242, 168], true);
+            }
+        } else {
+            self.bridge_rebuild_t = 0.0;
         }
     }
 
@@ -1739,6 +1786,116 @@ impl ContraGame {
         }
     }
 
+    fn find_safe_respawn_point(&self) -> (f32, f32) {
+        if self.def.is_vertical {
+            let mut best: Option<(f32, f32, f32)> = None;
+            let ideal_y = self.cam_y + DESIGN_H * 0.65;
+            for p in &self.def.platforms {
+                if !matches!(p.kind, PlatformKind::SolidGround | PlatformKind::OneWay) {
+                    continue;
+                }
+                if p.y < self.cam_y + 160.0 || p.y > self.cam_y + DESIGN_H - 90.0 {
+                    continue;
+                }
+                let rx = p.x + p.w * 0.5;
+                let ry = p.y - 105.0;
+                let score = (rx - self.hero.x).abs() * 0.6 + (p.y - ideal_y).abs();
+                if best.map_or(true, |b| score < b.2) {
+                    best = Some((rx, ry, score));
+                }
+            }
+            return best
+                .map(|(x, y, _)| (x, y))
+                .unwrap_or((self.def.spawn_x, self.def.spawn_y - 40.0));
+        }
+
+        // 1. If hero fell inside a collapsed exploding bridge gap, drop onto the SolidGround island immediately to the right!
+        for &grp in &self.triggered_bridge_groups {
+            let mut any_collapsed = false;
+            let mut b_min_x = f32::MAX;
+            let mut b_max_x = f32::MIN;
+            for b in &self.bridges {
+                if b.group == grp {
+                    if b.state == BridgeState::Collapsed {
+                        any_collapsed = true;
+                    }
+                    let p = &self.def.platforms[b.plat_idx];
+                    b_min_x = b_min_x.min(p.x);
+                    b_max_x = b_max_x.max(p.x + p.w);
+                }
+            }
+            if any_collapsed && self.hero.x >= b_min_x - 40.0 && self.hero.x <= b_max_x + 40.0 {
+                let mut far_ground: Option<&crate::contra_levels::PlatformDef> = None;
+                for p in &self.def.platforms {
+                    if p.kind == PlatformKind::SolidGround && p.x >= b_max_x - 24.0 {
+                        if far_ground.map_or(true, |fg| p.x < fg.x) {
+                            far_ground = Some(p);
+                        }
+                    }
+                }
+                if let Some(fg) = far_ground {
+                    let rx = (fg.x + 76.0).min(fg.x + fg.w - 48.0);
+                    return (rx, fg.y - 105.0);
+                }
+            }
+        }
+
+        // 2. Otherwise pick nearest safe platform inside the visible viewport (strongly preferring SolidGround).
+        let view_min = self.cam_x + 48.0;
+        let view_max = self.cam_x + DESIGN_W - 120.0;
+        let mut best: Option<(f32, f32, f32)> = None;
+        for (i, p) in self.def.platforms.iter().enumerate() {
+            if p.kind == PlatformKind::Water {
+                continue;
+            }
+            if p.kind == PlatformKind::ExplodingBridge {
+                if let Some(b) = self.bridges.iter().find(|b| b.plat_idx == i) {
+                    if b.state == BridgeState::Collapsed {
+                        continue;
+                    }
+                }
+            }
+            let ox0 = p.x.max(view_min);
+            let ox1 = (p.x + p.w).min(view_max);
+            if ox1 <= ox0 {
+                continue;
+            }
+            let rx = if ox1 - ox0 >= 128.0 {
+                self.hero.x.clamp(ox0 + 64.0, ox1 - 64.0)
+            } else {
+                (ox0 + ox1) * 0.5
+            };
+            let bonus = if p.kind == PlatformKind::SolidGround { -200.0 } else { 0.0 };
+            let score = (rx - self.hero.x).abs() + bonus;
+            if best.map_or(true, |b| score < b.2) {
+                best = Some((rx, p.y - 105.0, score));
+            }
+        }
+        if let Some((rx, ry, _)) = best {
+            return (rx, ry);
+        }
+
+        // 3. Fallback across the entire stage: nearest SolidGround platform.
+        let mut fallback: Option<(f32, f32, f32)> = None;
+        for p in &self.def.platforms {
+            if p.kind != PlatformKind::SolidGround {
+                continue;
+            }
+            let rx = if p.w >= 128.0 {
+                self.hero.x.clamp(p.x + 64.0, p.x + p.w - 64.0)
+            } else {
+                p.x + p.w * 0.5
+            };
+            let score = (rx - self.hero.x).abs();
+            if fallback.map_or(true, |b| score < b.2) {
+                fallback = Some((rx, p.y - 105.0, score));
+            }
+        }
+        fallback
+            .map(|(x, y, _)| (x, y))
+            .unwrap_or((self.def.spawn_x, self.def.spawn_y - 40.0))
+    }
+
     fn kill_hero(&mut self, fell_in_pit: bool) {
         if !fell_in_pit && (self.hero.invuln_t > 0.0 || self.hero.barrier_t > 0.0) {
             return;
@@ -1751,12 +1908,25 @@ impl ContraGame {
             return;
         }
         self.hero.lives -= 1;
-        self.hero.invuln_t = 2.4;
+        self.hero.invuln_t = 1.6;
         self.hero.hit_flash = 1.0;
         if fell_in_pit {
-            self.hero.x = (self.cam_x + 180.0).max(120.0);
-            self.hero.y = self.cam_y + 220.0;
+            let (rx, ry) = self.find_safe_respawn_point();
+            self.hero.x = rx;
+            self.hero.y = ry;
+            self.hero.vx = 0.0;
             self.hero.vy = 0.0;
+            self.hero.jumping = false;
+            self.hero.prone = false;
+            self.hero.diving = false;
+            self.hero.in_water = false;
+            self.hero.grounded = false;
+            if !self.def.is_vertical && (rx < self.cam_x + 64.0 || rx > self.cam_x + DESIGN_W - 180.0) {
+                let max_world = (self.def.world_w - DESIGN_W).max(0.0);
+                self.cam_x = (rx - DESIGN_W * 0.25).clamp(0.0, max_world);
+                self.max_cam_x = self.max_cam_x.max(self.cam_x);
+            }
+            self.hero.reset_ribbon();
         }
     }
 
@@ -2200,6 +2370,37 @@ mod tests {
         let low = boot_lowest_dy(g.hero.hip_dy, g.hero.b_leg[0], g.hero.b_leg[1], g.hero.b_leg[2], RIG_SCALE)
             .max(boot_lowest_dy(g.hero.hip_dy, g.hero.f_leg[0], g.hero.f_leg[1], g.hero.f_leg[2], RIG_SCALE));
         assert!(low.abs() < 1.5, "foot ground offset {}", low);
+    }
+
+    #[test]
+    fn stage_start_has_no_invuln_blink() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(0);
+        assert_eq!(g.hero.invuln_t, 0.0);
+    }
+
+    #[test]
+    fn pit_respawn_after_collapsed_bridge_lands_on_solid_ground() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(0);
+        let start_lives = g.hero.lives;
+        g.trigger_bridge_group(0);
+        for b in &mut g.bridges {
+            if b.group == 0 {
+                b.state = BridgeState::Collapsed;
+            }
+        }
+        g.cam_x = 680.0;
+        g.max_cam_x = 680.0;
+        g.hero.x = 900.0;
+        g.hero.y = 470.0;
+        g.hero.grounded = false;
+        for _ in 0..120 {
+            g.step(1.0 / 60.0, ContraInput::default());
+        }
+        assert!(g.hero.lives >= start_lives - 1, "death loop! lives={}", g.hero.lives);
+        assert!(g.hero.grounded, "hero should land safely on solid ground");
+        assert!(g.hero.x >= 1170.0, "hero should respawn on far solid island, got x={}", g.hero.x);
     }
 
     #[test]

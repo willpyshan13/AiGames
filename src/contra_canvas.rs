@@ -616,8 +616,7 @@ pub fn render_contra_canvas(game: &ContraGame, buf: &mut [u8]) {
     }
 
     // 4b. Hero Contact Shadow, Articulated Camo Legs, Headband Ribbon & Somersault Smear Arcs!
-    let blink_hide = game.hero.invuln_t > 0.0 && ((game.time * 18.0) as i32) % 2 == 0;
-    if !blink_hide {
+    {
         let hs = RIG_SCALE;
         let hf = game.hero.facing;
         let sc = (SX + SY) * 0.5;
@@ -703,6 +702,10 @@ pub fn render_contra_canvas(game: &ContraGame, buf: &mut [u8]) {
         let pulse = 0.88 + (time * 10.0).sin() * 0.12;
         draw_ring(buf, hx, hy, 42.0 * pulse, 5.0, 255, 216, 68, 0.85);
         draw_glow_disc(buf, hx, hy, 46.0 * pulse, 255, 196, 52, 0.24, 1.6, false);
+    } else if game.hero.invuln_t > 0.0 {
+        let pulse = 0.90 + (time * 14.0).sin() * 0.10;
+        let alpha = 0.38 + 0.24 * (time * 14.0).sin().abs();
+        draw_ring(buf, hx, hy, 40.0 * pulse, 2.8, 255, 238, 178, alpha);
     }
     if game.hero.muzzle_t > 0.0 && !game.hero.diving {
         let (mwx, mwy) = game.hero.muzzle_pos();

@@ -454,19 +454,21 @@ pub(super) fn sync_contra_canvas(
     let hf = g.hero.facing;
     let anc = g.hero.anchors();
     let is_jump = g.hero.jumping && !g.hero.grounded;
-    let blink_hide = g.hero.invuln_t > 0.0 && ((g.time * 18.0) as i32) % 2 == 0;
+    let invuln_alpha = if g.hero.invuln_t > 0.0 {
+        0.62 + 0.38 * (g.time * 16.0).sin().abs()
+    } else {
+        1.0
+    };
     let flash_tint = if g.hero.hit_flash > 0.05 {
-        Color::srgb(2.0, 1.85, 1.75)
+        Color::srgba(2.0, 1.85, 1.75, invuln_alpha)
+    } else if g.hero.invuln_t > 0.0 {
+        Color::srgba(1.15, 1.12, 1.0, invuln_alpha)
     } else {
         Color::WHITE
     };
 
     // 2. Sync V3 Centered-Pivot Articulated Hero GPU Parts
     for (part, mut node, mut img, mut tf, mut vis) in &mut hero_q {
-        if blink_hide {
-            *vis = Visibility::Hidden;
-            continue;
-        }
         let place = |node: &mut Node, wx: f32, wy: f32, w_px: f32, h_px: f32| {
             let wp = w_px / DESIGN_W * 100.0;
             let hp = h_px / DESIGN_H * 100.0;
