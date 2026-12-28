@@ -274,7 +274,15 @@ pub struct MathOdysseyGame {
     pub step: LessonStep,
     pub visual_progress: f32,
     pub auto_animating: bool,
+    pub auto_target_progress: f32,
     pub alt_variant: bool,
+    pub seat_is_chick: [bool; 12],
+    pub seat_pop_idx: Option<usize>,
+    pub seat_pop_timer: f32,
+    pub seat_pop_delta: i32,
+    pub seat_auto_accum: f32,
+    pub dog_run_t: f32,
+    pub show_secret_modal: bool,
     pub transfer_idx: u8, // 1..=3
     pub problem_seed: u32,
     pub current_problem: GeneratedProblem,
@@ -328,9 +336,17 @@ impl MathOdysseyGame {
             clock: 0.0,
             active_lesson: init_lesson,
             step: LessonStep::VisualDiscover,
-            visual_progress: 0.72,
+            visual_progress: 0.42,
             auto_animating: false,
+            auto_target_progress: 1.0,
             alt_variant: false,
+            seat_is_chick: [false; 12],
+            seat_pop_idx: None,
+            seat_pop_timer: 0.0,
+            seat_pop_delta: 0,
+            seat_auto_accum: 0.0,
+            dog_run_t: 0.0,
+            show_secret_modal: false,
             transfer_idx: 1,
             problem_seed: 0,
             current_problem: prob,
@@ -381,23 +397,165 @@ impl MathOdysseyGame {
             .unwrap_or(0)
     }
 
+    pub fn seat_counts(&self) -> (usize, usize, usize, i32, i32, i32) {
+        let p = &self.current_problem.visual_params;
+        let total = (p[0].clamp(4, 12)) as usize;
+        let target_legs = p[1];
+        let big_w = p[2].max(2);
+        let sm_w = p[3];
+        let diff = (big_w - sm_w).max(1);
+        let chicks = self.seat_is_chick.iter().take(total).filter(|&&c| c).count();
+        let bunnies = total - chicks;
+        let cur_legs = bunnies as i32 * big_w + chicks as i32 * sm_w;
+        (total, bunnies, chicks, cur_legs, target_legs, diff)
+    }
+
+    pub fn is_visual_solved(&self) -> bool {
+        let def = lesson_def(self.active_lesson);
+        if def.visual_kind == VisualKind::SeatReplace {
+            let (_, _, _, cur, target, _) = self.seat_counts();
+            cur == target
+        } else {
+            self.visual_progress >= 0.96
+        }
+    }
+
+    pub fn reset_visual_toy(&mut self) {
+        self.seat_is_chick = [false; 12];
+        self.seat_pop_idx = None;
+        self.seat_pop_timer = 0.0;
+        self.seat_pop_delta = 0;
+        self.seat_auto_accum = 0.0;
+        self.visual_progress = 0.0;
+        self.dog_run_t = 0.0;
+        self.auto_animating = false;
+        self.auto_target_progress = 1.0;
+        self.ui_dirty = true;
+    }
+
+    pub fn toggle_seat_animal(&mut self, idx: usize) {
+        let (total, _, _, _, _, diff) = self.seat_counts();
+        if idx >= total {
+            return;
+        }
+        self.auto_animating = false;
+        self.seat_is_chick[idx] = !self.seat_is_chick[idx];
+        self.seat_pop_idx = Some(idx);
+        self.seat_pop_timer = 0.70;
+        self.seat_pop_delta = if self.seat_is_chick[idx] { -diff } else { diff };
+        let (_, _, chicks, cur, target, _) = self.seat_counts();
+        let expected_sm = ((total as i32 * self.current_problem.visual_params[2].max(2) - target) / diff).max(1) as f32;
+        self.visual_progress = (chicks as f32 / expected_sm).clamp(0.0, 1.0);
+        if cur == target {
+            self.step_done[0] = true;
+        }
+        self.ui_dirty = true;
+    }
+
+    pub fn step_visual_once(&mut self) {
+        let def = lesson_def(self.active_lesson);
+        if def.visual_kind == VisualKind::SeatReplace {
+            let (total, _, _, cur, target, _) = self.seat_counts();
+            if cur > target {
+                if let Some(idx) = (0..total).rev().find(|&i| !self.seat_is_chick[i]) {
+                    self.toggle_seat_animal(idx);
+                }
+            } else if cur < target {
+                if let Some(idx) = (0..total).find(|&i| self.seat_is_chick[i]) {
+                    self.toggle_seat_animal(idx);
+                }
+            } else {
+                self.seat_pop_idx = Some(0);
+                self.seat_pop_timer = 0.55;
+                self.seat_pop_delta = 0;
+                self.step_done[0] = true;
+                self.ui_dirty = true;
+            }
+            return;
+        }
+        if def.visual_kind == VisualKind::PerimeterShift {
+            self.auto_animating = true;
+            self.auto_target_progress = if self.visual_progress < 0.46 { 0.50 } else { 1.0 };
+            self.ui_dirty = true;
+            return;
+        }
+        let next = if self.visual_progress < 0.32 {
+            0.34
+        } else if self.visual_progress < 0.66 {
+            0.68
+        } else {
+            1.0
+        };
+        self.auto_animating = true;
+        self.auto_target_progress = next;
+        self.ui_dirty = true;
+    }
+
+    pub fn complete_visual_instant(&mut self) {
+        let def = lesson_def(self.active_lesson);
+        if def.visual_kind == VisualKind::SeatReplace {
+            if self.is_visual_solved() {
+                self.reset_visual_toy();
+            }
+            self.auto_animating = true;
+            self.seat_auto_accum = 0.35;
+            self.ui_dirty = true;
+            return;
+        }
+        self.auto_animating = false;
+        self.auto_target_progress = 1.0;
+        self.visual_progress = 1.0;
+        self.dog_run_t = 0.0;
+        self.step_done[0] = true;
+        self.ui_dirty = true;
+    }
+
     pub fn tick(&mut self, dt: f32) {
         if !dt.is_finite() || dt <= 1e-5 {
             return;
         }
         let dt = dt.min(0.05);
         self.clock += dt;
-        if self.screen == MoScreen::Lesson
-            && self.step == LessonStep::VisualDiscover
-            && self.auto_animating
-        {
-            self.visual_progress += dt * 0.55;
-            if self.visual_progress >= 1.0 {
-                self.visual_progress = 1.0;
-                self.auto_animating = false;
-                self.step_done[0] = true;
+        if self.seat_pop_timer > 0.0 {
+            self.seat_pop_timer = (self.seat_pop_timer - dt).max(0.0);
+        }
+        if self.screen != MoScreen::Lesson || self.step != LessonStep::VisualDiscover {
+            return;
+        }
+        let def = lesson_def(self.active_lesson);
+        if def.visual_kind == VisualKind::SeatReplace {
+            if self.auto_animating {
+                self.seat_auto_accum += dt;
+                if self.seat_auto_accum >= 0.42 {
+                    self.seat_auto_accum = 0.0;
+                    if !self.is_visual_solved() {
+                        self.step_visual_once();
+                        self.auto_animating = !self.is_visual_solved();
+                    } else {
+                        self.auto_animating = false;
+                        self.step_done[0] = true;
+                        self.ui_dirty = true;
+                    }
+                }
             }
-            self.ui_dirty = true;
+            return;
+        }
+        if self.auto_animating {
+            self.visual_progress += dt * 0.72;
+            let tgt = self.auto_target_progress.clamp(0.0, 1.0);
+            if self.visual_progress >= tgt {
+                self.visual_progress = tgt;
+                self.auto_animating = false;
+                if tgt >= 0.96 {
+                    self.step_done[0] = true;
+                }
+                self.ui_dirty = true;
+            }
+        }
+        if def.visual_kind == VisualKind::PerimeterShift && self.visual_progress >= 0.96 {
+            self.dog_run_t = (self.dog_run_t + dt * 0.48).min(1.0);
+        } else if def.visual_kind == VisualKind::PerimeterShift && self.visual_progress < 0.92 {
+            self.dog_run_t = 0.0;
         }
     }
 
@@ -435,9 +593,21 @@ impl MathOdysseyGame {
         self.save.selected_island = def.island;
         self.screen = MoScreen::Lesson;
         self.step = step;
-        self.visual_progress = if def.id == 12 { 0.72 } else { 0.65 };
+        self.visual_progress = match def.visual_kind {
+            VisualKind::SeatReplace => 0.0,
+            VisualKind::PerimeterShift => 0.28,
+            _ => 0.45,
+        };
         self.auto_animating = false;
+        self.auto_target_progress = 1.0;
         self.alt_variant = false;
+        self.seat_is_chick = [false; 12];
+        self.seat_pop_idx = None;
+        self.seat_pop_timer = 0.0;
+        self.seat_pop_delta = 0;
+        self.seat_auto_accum = 0.0;
+        self.dog_run_t = 0.0;
+        self.show_secret_modal = false;
         self.transfer_idx = variation_idx.clamp(1, 3);
         self.problem_seed = 0;
         let v_for_prob = match step {
@@ -500,7 +670,8 @@ impl MathOdysseyGame {
 
     pub fn toggle_alt_variant(&mut self) {
         self.alt_variant = !self.alt_variant;
-        self.visual_progress = 0.65;
+        self.visual_progress = if lesson_def(self.active_lesson).visual_kind == VisualKind::PerimeterShift { 0.35 } else { 0.60 };
+        self.dog_run_t = 0.0;
         self.auto_animating = false;
         self.ui_dirty = true;
     }
@@ -1898,10 +2069,137 @@ pub fn generate_problem(lesson_id: u16, variation_idx: u8, seed: u32) -> Generat
 
 fn var_label(v: u8) -> String {
     match v {
-        0 => "实战母题 · 核心模型".into(),
-        1 => "变式题 1 / 3 · 基础巩固".into(),
-        2 => "变式题 2 / 3 · 生活应用迁移".into(),
-        _ => "变式题 3 / 3 · 进阶综合挑战".into(),
+        0 => "实战母题".into(),
+        1 => "第 1 关 · 练一练".into(),
+        2 => "第 2 关 · 举一反三".into(),
+        _ => "第 3 关 · 小挑战".into(),
+    }
+}
+
+// =========================================================================
+// V5 Kids Picture-Book Copy Helpers (All 12 VisualKinds Covered)
+// =========================================================================
+
+pub fn kid_lesson_title(def: &LessonDef) -> String {
+    match def.id {
+        34 => "农场点脚丫（鸡兔同笼）".into(),
+        12 => "小狗修花园篱笆（平移周长）".into(),
+        13 => "凹字菜地修篱笆（加两边）".into(),
+        22 => "积木糖果排排队（和倍问题）".into(),
+        27 => "马路种小树（植树间隔）".into(),
+        35 => "小松鼠分松果（盈亏问题）".into(),
+        _ => match def.visual_kind {
+            VisualKind::SeatReplace => format!("农场点脚丫（{}）", def.model_name),
+            VisualKind::PerimeterShift => format!("小狗修花园（{}）", def.model_name),
+            VisualKind::PlantIntervals => format!("马路种小树（{}）", def.model_name),
+            VisualKind::BarModel => format!("积木排排队（{}）", def.model_name),
+            VisualKind::SurplusDeficit => format!("松鼠分松果（{}）", def.model_name),
+            VisualKind::NumberLineJump => format!("青蛙跳荷叶（{}）", def.model_name),
+            VisualKind::AreaGridCut => format!("巧拼小方块（{}）", def.model_name),
+            VisualKind::BalanceScale => format!("水果跷跷板（{}）", def.model_name),
+            VisualKind::MotionTrack => format!("阳光赛车场（{}）", def.model_name),
+            VisualKind::ParallelArea => format!("折纸魔术台（{}）", def.model_name),
+            VisualKind::CircleWater => format!("披萨与水杯（{}）", def.model_name),
+            VisualKind::VennMirror => format!("重叠贴贴纸（{}）", def.model_name),
+        },
+    }
+}
+
+pub fn kid_story_hook(def: &LessonDef, prob: &GeneratedProblem) -> String {
+    match def.visual_kind {
+        VisualKind::SeatReplace => {
+            let total = prob.visual_params[0].clamp(4, 12);
+            let legs = prob.visual_params[1];
+            format!("{total} 只小动物一共 {legs} 条腿，点一点帮小兔和小鸡分家!")
+        }
+        VisualKind::PerimeterShift => {
+            let w = prob.visual_params[0].max(6);
+            let h = prob.visual_params[1].max(4);
+            format!("绿木板上推、红木板右推，直接拼出 {w}×{h} 完整花园!")
+        }
+        VisualKind::PlantIntervals => "点一点种出小树苗，数数树和间隔谁更多!".into(),
+        VisualKind::BarModel => "咔嚓剪掉多出的糖果块，整齐分份一眼看懂!".into(),
+        VisualKind::SurplusDeficit => "把多出来的和缺的松果拼一起，总差立刻现形!".into(),
+        VisualKind::NumberLineJump => "跟着小青蛙跳荷叶，凑成整十整百超轻松!".into(),
+        VisualKind::AreaGridCut => "铺满小方砖、剪拼长方形，面积马上算出来!".into(),
+        VisualKind::BalanceScale => "两边同时拿走一样的水果，跷跷板还是平平的!".into(),
+        VisualKind::MotionTrack => "发车喽！看看两辆小车什么时候插旗相遇!".into(),
+        VisualKind::ParallelArea => "轻轻拉动彩纸顶点，形状变了面积一点不变!".into(),
+        VisualKind::CircleWater => "切披萨拼长方形，小石子让水位嘟嘟往上长!".into(),
+        VisualKind::VennMirror => "叠起两个透明彩圈，中间重复部分一眼看清!".into(),
+    }
+}
+
+pub fn kid_owl_speech(def: &LessonDef, g: &MathOdysseyGame) -> String {
+    let solved = g.is_visual_solved();
+    match def.visual_kind {
+        VisualKind::SeatReplace => {
+            let (_, bunnies, chicks, cur, target, diff) = g.seat_counts();
+            if solved {
+                format!("太棒啦！{bunnies} 只小兔 + {chicks} 只小鸡，\n正好 {target} 条腿！")
+            } else if cur > target {
+                format!("现在腿太多啦！点一只小兔变小鸡，\n腿就会少 {diff} 条哦！")
+            } else {
+                format!("腿变少啦！点一只小鸡变回小兔，\n腿就会多 {diff} 条哦！")
+            }
+        }
+        VisualKind::PerimeterShift => {
+            if g.alt_variant {
+                if solved {
+                    "哇！凹字推平后，别忘了加上\n中间 2 根红竖木板哦！".into()
+                } else {
+                    "底边绿木板往上推！看看左右\n两根红木板能推掉吗？".into()
+                }
+            } else if solved {
+                "木板长度一点没变，\n秒变完整大长方形！".into()
+            } else if g.visual_progress >= 0.48 {
+                "真棒！再把红竖木板往右推，\n马上就拼好啦！".into()
+            } else {
+                "小台阶多长都不用管！\n把绿木板往上推、红木板往右推！".into()
+            }
+        }
+        VisualKind::PlantIntervals => if solved { "看！两头都种树，树总比间隔多 1 棵！".into() } else { "点点按钮种小树，数数中间有几个空！".into() },
+        VisualKind::BarModel => if solved { "剪完凑成整份啦，一眼就能除出 1 份！".into() } else { "先剪掉多出来的小方块，再对齐数份数！".into() },
+        VisualKind::SurplusDeficit => if solved { "一盈一亏拼起来，总差 ÷ 每人差 = 人数！".into() } else { "把多出的和不够的松果条并在一起看看！".into() },
+        VisualKind::NumberLineJump => if solved { "跳到整十整百再算零头，又快又稳！".into() } else { "看小青蛙怎么跳荷叶找好朋友凑整！".into() },
+        VisualKind::AreaGridCut => if solved { "剪下小块挪过来，秒变规则大长方形！".into() } else { "动手把缺角补一补、切一切看看面积！".into() },
+        VisualKind::BalanceScale => if solved { "两边一样重，天平还是稳稳平平的！".into() } else { "点按钮同时拿走同样的砝码保持平衡！".into() },
+        VisualKind::MotionTrack => if solved { "叮！两辆小车相遇啦，路程刚好拼满！".into() } else { "点发车看看两辆小车怎么越开越近！".into() },
+        VisualKind::ParallelArea => if solved { "拉动顶点面积没变，魔术是不是超神奇？".into() } else { "试试拉动纸片角，盯着面积数字瞧！".into() },
+        VisualKind::CircleWater => if solved { "切得越碎拼起来越像长方形，真巧妙！".into() } else { "点按钮把披萨切开，或者放进小石子！".into() },
+        VisualKind::VennMirror => if solved { "重复的那一份只算一次，记得减掉哦！".into() } else { "拖动彩圈叠一叠，找找谁被数了两遍！".into() },
+    }
+}
+
+pub fn kid_short_secret(def: &LessonDef) -> String {
+    match def.visual_kind {
+        VisualKind::SeatReplace => "小秘密：每换 1 只，腿就少 2 条!".into(),
+        VisualKind::PerimeterShift => "横边上推、竖边右推，秒变长方形!".into(),
+        VisualKind::PlantIntervals => "两头都种加 1，围成圆圈一样多!".into(),
+        VisualKind::BarModel => "多了剪掉、少了补齐，凑整再平分!".into(),
+        VisualKind::SurplusDeficit => "一盈一亏相加，除以每人差就出人数!".into(),
+        VisualKind::NumberLineJump => "先凑整十整百，再算剩下的小尾巴!".into(),
+        VisualKind::AreaGridCut => "不规则别慌张，一割一补变方框!".into(),
+        VisualKind::BalanceScale => "两边同去同加，跷跷板永远平衡!".into(),
+        VisualKind::MotionTrack => "相向速度相加，同向速度相减!".into(),
+        VisualKind::ParallelArea => "底和高都不变，拉动顶点面积不变!".into(),
+        VisualKind::CircleWater => "切块拼长方形，水升多少就是石子大!".into(),
+        VisualKind::VennMirror => "重叠算了两遍，总数必须减一遍!".into(),
+    }
+}
+
+pub fn kid_challenge_analogy(def: &LessonDef, prob: &GeneratedProblem) -> String {
+    match def.visual_kind {
+        VisualKind::SeatReplace => match prob.variation_idx {
+            2 => "大船像小兔(6座)，小船像小鸡(4座)!".into(),
+            3 => "答对像小兔(+5分)，答错倒扣(-2分)!".into(),
+            1 => "小羊4条腿像小兔，鸭子2条腿像小鸡!".into(),
+            _ => "先全当小兔，每换1只小鸡少2条腿!".into(),
+        },
+        VisualKind::PerimeterShift => "绿横边上推、红竖边右推，长度不变!".into(),
+        VisualKind::PlantIntervals => "先算总长÷间距，再看两头种不种!".into(),
+        VisualKind::BarModel => "先画短的那 1 份，多了就减再除以份数!".into(),
+        _ => kid_short_secret(def),
     }
 }
 

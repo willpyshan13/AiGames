@@ -111,6 +111,9 @@ enum QaStep {
     Keys(Vec<KeyCode>, u32),
     RabbitRunUntil(f32),
     BuildCell,
+    WogBuild(u32),
+    WogTapNoAttach,
+    BpTapCell(usize, usize),
     BuilderPlace([i32; 3]),
     CloudPlace(usize),
     CloudPosition([i32; 2]),
@@ -123,6 +126,8 @@ enum QaStep {
     AssaultReset,
     GardenDefeat,
     GardenShowcase,
+    CdAction(carrot_defense_ui::CarrotDefenseAction),
+    ContraAction(contra_ui::ContraAction),
     UiRefresh,
     Wait(u32),
     Check(&'static str, fn(&Session) -> bool),
@@ -1534,9 +1539,55 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             click(&mut p, PolyBridge(poly_bridge_ui::PolyBridgeAction::StopSim));
         }
         GameMode::BadPiggies => {
+            // === 第一轮实机试玩：第 1 关真实屏幕触控拼车 → 发车 → 过终点三星 ===
+            check(&mut p, "默认进入第1关", |s| s.bad_piggies.level_idx == 0);
+            p.push_back(QaStep::Wait(10));
+            p.push_back(QaStep::Shot("bp_playtest1_start"));
+            // 空白处单指滑动：绝不误转镜头
+            p.push_back(QaStep::Point(Area::Window, Vec2::new(0.75, 0.25), Vec2::new(0.85, 0.35), 8));
+            check(&mut p, "空白单指不误转镜头", |s| !s.bad_piggies.cam_manual_orbit);
+            // 真实触控点击蓝图格 (2, 2) 放绿色车手（用完自动切换成车轮！）
+            p.push_back(QaStep::BpTapCell(2, 2));
+            p.push_back(QaStep::Wait(6));
+            check(&mut p, "放车手并自动切车轮", |s| {
+                s.bad_piggies.blueprint.has_pilot()
+                    && s.bad_piggies.selected_part == bad_piggies_game::PartKind::Wheel
+            });
+            // 真实触控点击蓝图格 (2, 0) 放前轮
+            p.push_back(QaStep::BpTapCell(2, 0));
+            p.push_back(QaStep::Wait(6));
+            check(&mut p, "前轮安装完成", |s| s.bad_piggies.blueprint.parts.len() == 5);
+            p.push_back(QaStep::Shot("bp_playtest1_build"));
+            // 发车测试
             click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::StartSim));
-            p.push_back(QaStep::Wait(20));
+            p.push_back(QaStep::Wait(60));
+            p.push_back(QaStep::Shot("bp_playtest1_drive"));
+            p.push_back(QaStep::Wait(460));
+            check(&mut p, "第1关真实过终点通关", |s| {
+                s.bad_piggies.sim.as_ref().is_some_and(|x| x.outcome == bad_piggies_game::SimOutcome::Victory)
+            });
+            p.push_back(QaStep::Shot("bp_playtest1_victory"));
+
+            // === 第二轮实机试玩：第 4 关「山谷冲刺」一键示范 → 发车点火飞跃 → 拆件/撤销/回库 ===
             click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::StopSim));
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::ToggleLevels));
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::SelectLevel(3)));
+            check(&mut p, "切换到第4关", |s| s.bad_piggies.level_idx == 3);
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::LoadReference));
+            check(&mut p, "载入第4关参考车型", |s| s.bad_piggies.blueprint.parts.len() == 10);
+            p.push_back(QaStep::Wait(8));
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::StartSim));
+            check(&mut p, "第4关自动挂入马达", |s| {
+                s.bad_piggies.sim.as_ref().is_some_and(|x| x.motor_dir == 1)
+            });
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::TriggerRockets));
+            p.push_back(QaStep::Wait(55));
+            p.push_back(QaStep::Shot("bp_playtest2_lv4_drive"));
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::StopSim));
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::Undo));
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::SetCameraPreset(bad_piggies_game::BpCameraPreset::Cinema3D)));
+            click(&mut p, BadPiggies(bad_piggies_ui::BadPiggiesAction::SetCameraPreset(bad_piggies_game::BpCameraPreset::SideBuild)));
+            p.push_back(QaStep::Wait(6));
         }
         GameMode::Townscaper => {
             click(&mut p, Townscaper(townscaper_ui::TownscaperAction::SelectColor(0)));
@@ -1563,18 +1614,69 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             p.push_back(QaStep::Wait(8));
         }
         GameMode::WorldOfGoo => {
+            // === 第一轮实机试玩：第 1 关从开局到真实屏幕拖拽搭桥通关 ===
+            check(&mut p, "默认进入第1关", |s| s.world_of_goo.level_idx == 0);
+            p.push_back(QaStep::Wait(30));
+            check(&mut p, "备用胶球贴地分散未堆叠", |s| {
+                let pts: Vec<_> = s.world_of_goo.nodes.iter()
+                    .filter(|n| matches!(n.state, world_of_goo_game::GooState::Crawling { .. }))
+                    .map(|n| n.pos).collect();
+                pts.len() >= 10
+                    && (0..pts.len()).all(|i| (i + 1..pts.len()).all(|j| pts[i].distance(pts[j]) >= 0.30))
+                    && pts.iter().all(|pt| pt.y <= 1.8)
+            });
+            p.push_back(QaStep::Shot("playtest1_start"));
+            // 空白天空区域单指滑动：绝不误转 3D 镜头
+            p.push_back(QaStep::Point(Area::Window, Vec2::new(0.50, 0.25), Vec2::new(0.62, 0.32), 10));
+            check(&mut p, "空白单指不误转镜头", |s| {
+                (s.world_of_goo.cam_yaw_target - (-0.06)).abs() < 0.01
+                    && (s.world_of_goo.cam_pitch_target - 0.14).abs() < 0.01
+            });
+            // 轻点备用球误触测试：绝不误粘死浪费胶球
+            p.push_back(QaStep::WogTapNoAttach);
+            check(&mut p, "轻点不误焊胶球", |s| s.world_of_goo.struts.len() == 3);
+            // 多步真实屏幕触控拖拽向右搭三角桥直至激活吸管
+            for step in 0..8u32 {
+                p.push_back(QaStep::WogBuild(step));
+                p.push_back(QaStep::Wait(10));
+                if step == 2 {
+                    p.push_back(QaStep::Shot("playtest1_bridge"));
+                }
+            }
+            check(&mut p, "第1关真实搭桥激活吸管", |s| s.world_of_goo.pipe_active);
+            p.push_back(QaStep::Wait(480));
+            check(&mut p, "第1关真实吸入过关", |s| {
+                matches!(s.world_of_goo.outcome, world_of_goo_game::WogOutcome::Victory { .. })
+            });
+            p.push_back(QaStep::Shot("playtest1_victory"));
+
+            // === 第二轮实机试玩：第 2 关搭高塔 + 第 5 关风车峡谷拖拽/撤销/视角 ===
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::NextLevel));
+            check(&mut p, "下一关进入第2关", |s| s.world_of_goo.level_idx == 1);
+            p.push_back(QaStep::Wait(24));
+            for step in 0..4u32 {
+                p.push_back(QaStep::WogBuild(step));
+                p.push_back(QaStep::Wait(10));
+            }
+            check(&mut p, "第2关真实拖拽搭高塔增杆", |s| s.world_of_goo.struts.len() >= 7);
+            p.push_back(QaStep::Shot("playtest2_lv2_tower"));
+
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::ToggleLevels));
+            check(&mut p, "打开关卡抽屉", |s| s.world_of_goo.level_drawer_open);
+            p.push_back(QaStep::Shot("levels"));
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SelectLevel(4)));
+            check(&mut p, "切换到第5关风车峡谷", |s| s.world_of_goo.level_idx == 4);
+            p.push_back(QaStep::Wait(20));
+            p.push_back(QaStep::Shot("playtest2_lv5_start"));
+            p.push_back(QaStep::WogBuild(0));
+            p.push_back(QaStep::Wait(8));
+            check(&mut p, "第5关拖球搭杆生效", |s| s.world_of_goo.struts.len() >= 4);
+            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::Undo));
+            check(&mut p, "撤销恢复连杆数", |s| s.world_of_goo.struts.len() == 3);
             click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SetCameraPreset(world_of_goo_game::WogCameraPreset::SideEng)));
             check(&mut p, "切换工程侧视", |s| s.world_of_goo.cam_preset == world_of_goo_game::WogCameraPreset::SideEng);
             click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SetCameraPreset(world_of_goo_game::WogCameraPreset::FreeOrbit)));
             click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SetCameraPreset(world_of_goo_game::WogCameraPreset::Depth3D)));
-            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::ToggleLevels));
-            check(&mut p, "打开关卡抽屉", |s| s.world_of_goo.level_drawer_open);
-            p.push_back(QaStep::Shot("levels"));
-            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SelectLevel(0)));
-            check(&mut p, "切换到第1关", |s| s.world_of_goo.level_idx == 0);
-            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::ToggleLevels));
-            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::SelectLevel(4)));
-            click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::Undo));
             click(&mut p, WorldOfGoo(world_of_goo_ui::WorldOfGooAction::Retry));
             p.push_back(QaStep::Wait(10));
         }
@@ -1590,23 +1692,41 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             p.push_back(QaStep::Wait(10));
         }
         GameMode::MathOdyssey => {
-            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::OpenCodex));
-            check(&mut p, "打开数学模型图鉴", |s| s.math_odyssey.screen == math_odyssey_game::MoScreen::Codex);
-            p.push_back(QaStep::Shot("codex"));
-            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::GoMap));
-            check(&mut p, "返回3D群岛地图", |s| s.math_odyssey.screen == math_odyssey_game::MoScreen::Map);
-            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::EnterLesson(12)));
-            check(&mut p, "进入阶梯周长互动课", |s| s.math_odyssey.screen == math_odyssey_game::MoScreen::Lesson && s.math_odyssey.active_lesson == 12);
-            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::ToggleAltVariant));
-            p.push_back(QaStep::Shot("explain"));
-            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::GoMap));
-            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::OpenCodex));
-            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::SelectCodexModel(34)));
-            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::CodexPracticeTransfer(34)));
-            check(&mut p, "进入鸡兔同笼举一反三", |s| s.math_odyssey.screen == math_odyssey_game::MoScreen::Lesson && s.math_odyssey.active_lesson == 34);
+            p.push_back(QaStep::Wait(24));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::SelectIsland(3)));
+            p.push_back(QaStep::Wait(10));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::SelectIslandLesson(34)));
+            p.push_back(QaStep::Wait(14));
+            p.push_back(QaStep::Shot("v5map"));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::EnterLesson(34)));
+            check(&mut p, "进入农场点脚丫互动课", |s| s.math_odyssey.screen == math_odyssey_game::MoScreen::Lesson && s.math_odyssey.active_lesson == 34);
+            p.push_back(QaStep::Wait(8));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::StepVisualOnce));
+            p.push_back(QaStep::Wait(4));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::StepVisualOnce));
+            p.push_back(QaStep::Wait(4));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::StepVisualOnce));
+            p.push_back(QaStep::Wait(6));
+            p.push_back(QaStep::Shot("v5farm"));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::SetLessonStep(math_odyssey_game::LessonStep::TransferDrill)));
+            p.push_back(QaStep::Wait(8));
             click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::SelectVariation(2)));
+            p.push_back(QaStep::Wait(12));
+            p.push_back(QaStep::Shot("v5quiz"));
             click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::GoMap));
             p.push_back(QaStep::Wait(8));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::SelectIsland(1)));
+            p.push_back(QaStep::Wait(8));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::EnterLesson(12)));
+            check(&mut p, "进入小狗修花园篱笆互动课", |s| s.math_odyssey.screen == math_odyssey_game::MoScreen::Lesson && s.math_odyssey.active_lesson == 12);
+            p.push_back(QaStep::Wait(8));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::StepVisualOnce));
+            p.push_back(QaStep::Wait(20));
+            p.push_back(QaStep::Shot("v5garden"));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::CompleteVisualInstant));
+            p.push_back(QaStep::Wait(10));
+            click(&mut p, MathOdyssey(math_odyssey_ui::MathOdysseyAction::GoMap));
+            p.push_back(QaStep::Wait(6));
         }
         GameMode::AngryBirds => {
             click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::SelectChapter(4)));
@@ -1643,6 +1763,83 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             click(&mut p, AngryBirds(angry_birds_ui::AngryBirdsAction::BackToLevels));
             check(&mut p, "返回怒鸟弹弓选关", |s| {
                 s.angry_birds.screen == angry_birds_game::AbScreen::LevelSelect
+            });
+            p.push_back(QaStep::Wait(6));
+        }
+        GameMode::CarrotDefense => {
+            p.push_back(QaStep::Wait(24));
+            p.push_back(QaStep::Shot("cd_levels"));
+            click(&mut p, CarrotDefense(carrot_defense_ui::CarrotDefenseAction::StartSelectedLevel));
+            check(&mut p, "进入保卫萝卜第 6 关阳光草坪", |s| {
+                s.carrot_defense.screen == carrot_defense_game::CdScreen::Battle
+                    && s.carrot_defense.active_level == 5
+            });
+            p.push_back(QaStep::Wait(16));
+            p.push_back(QaStep::CdAction(carrot_defense_ui::CarrotDefenseAction::QaSelectEmpty));
+            check(&mut p, "点选空草格弹出原地建塔条", |s| {
+                matches!(s.carrot_defense.selection, carrot_defense_game::SelectionState::EmptyTile(_, _))
+            });
+            p.push_back(QaStep::Wait(8));
+            p.push_back(QaStep::Shot("cd_battle_build"));
+            click(&mut p, CarrotDefense(carrot_defense_ui::CarrotDefenseAction::BuildTurret(crate::carrot_defense_levels::TurretKind::Bottle)));
+            check(&mut p, "建造瓶子炮", |s| s.carrot_defense.turrets.len() == 1);
+            p.push_back(QaStep::CdAction(carrot_defense_ui::CarrotDefenseAction::QaSelectEmpty));
+            p.push_back(QaStep::Wait(4));
+            click(&mut p, CarrotDefense(carrot_defense_ui::CarrotDefenseAction::BuildTurret(crate::carrot_defense_levels::TurretKind::Rocket)));
+            check(&mut p, "建造小火箭", |s| s.carrot_defense.turrets.len() == 2);
+            p.push_back(QaStep::CdAction(carrot_defense_ui::CarrotDefenseAction::QaSelectChest));
+            check(&mut p, "锁定宝箱集火准星", |s| s.carrot_defense.focus.is_some());
+            p.push_back(QaStep::CdAction(carrot_defense_ui::CarrotDefenseAction::QaSelectTurret));
+            check(&mut p, "选中炮塔显示射程圈和升级/卖", |s| {
+                matches!(s.carrot_defense.selection, carrot_defense_game::SelectionState::TurretTile(_, _))
+            });
+            p.push_back(QaStep::Wait(45));
+            p.push_back(QaStep::Shot("cd_battle_upgrade"));
+            click(&mut p, CarrotDefense(carrot_defense_ui::CarrotDefenseAction::TogglePause));
+            check(&mut p, "暂停游戏进入布阵", |s| s.carrot_defense.paused);
+            p.push_back(QaStep::CdAction(carrot_defense_ui::CarrotDefenseAction::QaSelectEmpty));
+            p.push_back(QaStep::Wait(4));
+            click(&mut p, CarrotDefense(carrot_defense_ui::CarrotDefenseAction::BuildTurret(crate::carrot_defense_levels::TurretKind::Sunflower)));
+            check(&mut p, "暂停期间可正常建塔", |s| s.carrot_defense.turrets.len() == 3);
+            click(&mut p, CarrotDefense(carrot_defense_ui::CarrotDefenseAction::TogglePause));
+            p.push_back(QaStep::CdAction(carrot_defense_ui::CarrotDefenseAction::QaTriggerVictory));
+            check(&mut p, "通关弹出金萝卜双徽章结算", |s| {
+                s.carrot_defense.outcome == carrot_defense_game::CdOutcome::Victory
+            });
+            p.push_back(QaStep::Wait(10));
+            p.push_back(QaStep::Shot("cd_victory"));
+            click(&mut p, CarrotDefense(carrot_defense_ui::CarrotDefenseAction::BackToLevels));
+            check(&mut p, "返回保卫萝卜选关", |s| {
+                s.carrot_defense.screen == carrot_defense_game::CdScreen::LevelSelect
+            });
+            p.push_back(QaStep::Wait(6));
+        }
+        GameMode::Contra => {
+            p.push_back(QaStep::Wait(24));
+            p.push_back(QaStep::Shot("contra_title"));
+            p.push_back(QaStep::ContraAction(contra_ui::ContraAction::QaSetupJungle));
+            check(&mut p, "进入魂斗罗热带丛林吊桥战斗", |s| {
+                s.contra.screen == contra_game::ContraScreen::Playing
+                    && s.contra.bullets.len() >= 5
+            });
+            p.push_back(QaStep::Wait(14));
+            p.push_back(QaStep::Shot("contra_jungle"));
+            p.push_back(QaStep::ContraAction(contra_ui::ContraAction::QaJumpToBoss));
+            check(&mut p, "切换第 1 关防御要塞 Boss 战", |s| {
+                s.contra.boss.active && s.contra.boss.hp < s.contra.boss.max_hp
+            });
+            p.push_back(QaStep::Wait(14));
+            p.push_back(QaStep::Shot("contra_boss"));
+            click(&mut p, Contra(contra_ui::ContraAction::TogglePause));
+            check(&mut p, "魂斗罗暂停弹窗", |s| s.contra.paused);
+            click(&mut p, Contra(contra_ui::ContraAction::TogglePause));
+            p.push_back(QaStep::ContraAction(contra_ui::ContraAction::QaForceClear));
+            check(&mut p, "击败 Boss 进入过关结算", |s| {
+                s.contra.outcome == contra_game::ContraOutcome::StageClear
+            });
+            click(&mut p, Contra(contra_ui::ContraAction::BackToTitle));
+            check(&mut p, "返回魂斗罗选关主页", |s| {
+                s.contra.screen == contra_game::ContraScreen::Title
             });
             p.push_back(QaStep::Wait(6));
         }
@@ -2422,7 +2619,8 @@ fn input(
             Some(QaStep::Click(a)) | Some(QaStep::Hold(a, _)) | Some(QaStep::Optional(a))
                 if qa.remaining >= 5 || qa.remaining == 4 =>
             {
-                if let Some(pos) = action_point(&surfaces, &window, a)
+                let live_pos = action_point(&surfaces, &window, a);
+                if let Some(pos) = live_pos.or(if qa.remaining == 4 { qa.point } else { None })
                     && !(matches!(a, Action::SelectGame(_))
                         && std::env::var_os("MAGNET_OFFSCREEN_QA").is_some())
                 {
@@ -2431,10 +2629,13 @@ fn input(
                         Some(QaStep::Hold(_, frames)) if qa.remaining == *frames + 4
                     );
                     let phase = if qa.remaining == 4 {
+                        qa.point = None;
                         bevy::input::touch::TouchPhase::Ended
                     } else if qa.remaining == 5 || hold_start {
+                        qa.point = Some(pos);
                         bevy::input::touch::TouchPhase::Started
                     } else {
+                        qa.point = Some(pos);
                         bevy::input::touch::TouchPhase::Moved
                     };
                     touch_events.write(bevy::input::touch::TouchInput {
@@ -2515,6 +2716,50 @@ fn input(
                         position: pos,
                         force: None,
                         id: 71,
+                        window: window_entity,
+                    });
+                }
+            }
+            Some(QaStep::WogBuild(_) | QaStep::WogTapNoAttach)
+                if qa.remaining >= 5 || qa.remaining == 4 =>
+            {
+                if let Some((from, to)) = qa.drag_points {
+                    let frame = 17u32.saturating_sub(qa.remaining);
+                    let t = if qa.remaining == 4 {
+                        1.0
+                    } else {
+                        ((frame as f32) / 12.0).clamp(0.0, 1.0)
+                    };
+                    let phase = if qa.remaining == 4 {
+                        bevy::input::touch::TouchPhase::Ended
+                    } else if qa.remaining == 17 {
+                        bevy::input::touch::TouchPhase::Started
+                    } else {
+                        bevy::input::touch::TouchPhase::Moved
+                    };
+                    touch_events.write(bevy::input::touch::TouchInput {
+                        phase,
+                        position: from.lerp(to, t),
+                        force: None,
+                        id: 75,
+                        window: window_entity,
+                    });
+                }
+            }
+            Some(QaStep::BpTapCell(_, _)) if qa.remaining >= 5 || qa.remaining == 4 => {
+                if let Some((pos, _)) = qa.drag_points {
+                    let phase = if qa.remaining == 4 {
+                        bevy::input::touch::TouchPhase::Ended
+                    } else if qa.remaining == 6 {
+                        bevy::input::touch::TouchPhase::Started
+                    } else {
+                        bevy::input::touch::TouchPhase::Moved
+                    };
+                    touch_events.write(bevy::input::touch::TouchInput {
+                        phase,
+                        position: pos,
+                        force: None,
+                        id: 76,
                         window: window_entity,
                     });
                 }
@@ -2666,6 +2911,102 @@ fn input(
         QaStep::Keys(_, frames) => {
             qa.remaining = frames;
             qa.active = Some(step);
+        }
+        QaStep::BpTapCell(col, row) => {
+            if let Ok((camera, transform)) = cameras.single() {
+                let wp = s.bad_piggies.cell_world_pos(col, row);
+                let Ok(sp) = camera.world_to_viewport(transform, Vec3::new(wp[0], wp[1], 0.0)) else {
+                    qa.fail(&s, "蓝图格子投影失败");
+                    return;
+                };
+                qa.drag_points = Some((sp, sp));
+                qa.remaining = 7;
+                qa.active = Some(step);
+            }
+        }
+        QaStep::WogTapNoAttach => {
+            if let Ok((camera, transform)) = cameras.single() {
+                let g = &s.world_of_goo;
+                let Some(n) = g.nodes.iter().find(|n| matches!(n.state, world_of_goo_game::GooState::Crawling { .. })) else {
+                    qa.fail(&s, "找不到备用胶球");
+                    return;
+                };
+                let p_wp = Vec3::new(n.pos.x, n.pos.y, 0.0);
+                let Ok(from) = camera.world_to_viewport(transform, p_wp) else {
+                    qa.fail(&s, "胶球投影失败");
+                    return;
+                };
+                // Simulate a real light tap with tiny 4px finger jitter: must NOT jump or weld!
+                qa.drag_points = Some((from, from + Vec2::new(4.0, -3.0)));
+                qa.remaining = 18;
+                qa.active = Some(step);
+            }
+        }
+        QaStep::WogBuild(step_idx) => {
+            if let Ok((camera, transform)) = cameras.single() {
+                let g = &s.world_of_goo;
+                let pipe = g.level().pipe.pos;
+                if g.pipe_active
+                    && g.level_idx != 1
+                    && g.nodes
+                        .iter()
+                        .filter(|n| matches!(n.state, world_of_goo_game::GooState::Structural { .. }))
+                        .any(|n| n.pos.distance(pipe) <= g.level().pipe.pull_radius)
+                {
+                    // Already reached the suction pipe cleanly!
+                    qa.remaining = 0;
+                    qa.active = None;
+                    return;
+                }
+                let Some(n) = g.nodes.iter().find(|n| {
+                    matches!(n.state, world_of_goo_game::GooState::Crawling { .. })
+                        && matches!(
+                            n.kind,
+                            world_of_goo_game::GooKind::Black
+                                | world_of_goo_game::GooKind::Green
+                                | world_of_goo_game::GooKind::Iron
+                        )
+                }) else {
+                    qa.remaining = 0;
+                    qa.active = None;
+                    return;
+                };
+                let mut struct_nodes: Vec<Vec2> = g
+                    .nodes
+                    .iter()
+                    .filter(|sn| matches!(sn.state, world_of_goo_game::GooState::Structural { .. }))
+                    .map(|sn| sn.pos)
+                    .collect();
+                struct_nodes.sort_by(|a, b| {
+                    a.distance(pipe)
+                        .partial_cmp(&b.distance(pipe))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
+                let f0 = struct_nodes.first().copied().unwrap_or(Vec2::ZERO);
+                let to_pipe = (pipe - f0).normalize_or_zero();
+                let target = if g.level_idx == 1 {
+                    let y_up = struct_nodes.iter().map(|p| p.y).fold(-10.0f32, f32::max);
+                    Vec2::new(if step_idx % 2 == 0 { -0.95 } else { 0.95 }, y_up + 1.15)
+                } else {
+                    let f1 = struct_nodes.get(1).copied().unwrap_or(f0);
+                    let mid = (f0 + f1) * 0.5;
+                    let side = if step_idx % 2 == 0 { -1.0 } else { 1.0 };
+                    let perp = Vec2::new(-to_pipe.y, to_pipe.x) * side * 0.85;
+                    mid + to_pipe * 1.95 + perp
+                };
+                // Convert real world coordinates through the active 3D camera,
+                // subtracting the real +0.95 thumb offset on touch release so the ball lands on `target`.
+                let (Ok(from), Ok(to)) = (
+                    camera.world_to_viewport(transform, Vec3::new(n.pos.x, n.pos.y, 0.0)),
+                    camera.world_to_viewport(transform, Vec3::new(target.x, target.y - 0.95, 0.0)),
+                ) else {
+                    qa.fail(&s, "胶球搭桥投影失败");
+                    return;
+                };
+                qa.drag_points = Some((from, to));
+                qa.remaining = 18;
+                qa.active = Some(step);
+            }
         }
         QaStep::BuildCell => {
             if let Ok((camera, transform)) = cameras.single() {
@@ -2841,6 +3182,14 @@ fn input(
             qa.records
                 .push(serde_json::json!({"input":"GardenLateWaveShowcase"}));
         }
+        QaStep::CdAction(act) => {
+            carrot_defense_ui::apply_carrot_defense_action(&mut s, act);
+            qa.remaining = 2;
+        }
+        QaStep::ContraAction(act) => {
+            contra_ui::apply_contra_action(&mut s, act);
+            qa.remaining = 2;
+        }
         QaStep::UiRefresh => {
             s.ui_dirty = true;
         }
@@ -3008,6 +3357,10 @@ fn input(
                 qa.steps.push_front(QaStep::Click(Action::MathOdyssey(math_odyssey_ui::MathOdysseyAction::BackToLibrary)));
             } else if available(Action::AngryBirds(angry_birds_ui::AngryBirdsAction::BackToLibrary)) {
                 qa.steps.push_front(QaStep::Click(Action::AngryBirds(angry_birds_ui::AngryBirdsAction::BackToLibrary)));
+            } else if available(Action::CarrotDefense(carrot_defense_ui::CarrotDefenseAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::CarrotDefense(carrot_defense_ui::CarrotDefenseAction::BackToLibrary)));
+            } else if available(Action::Contra(contra_ui::ContraAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::Contra(contra_ui::ContraAction::BackToLibrary)));
             } else if available(Action::BadPiggies(bad_piggies_ui::BadPiggiesAction::BackToLibrary)) {
                 qa.steps.push_front(QaStep::Click(Action::BadPiggies(bad_piggies_ui::BadPiggiesAction::BackToLibrary)));
             } else if available(Action::PolyBridge(poly_bridge_ui::PolyBridgeAction::BackToLibrary)) {

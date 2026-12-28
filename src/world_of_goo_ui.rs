@@ -94,6 +94,7 @@ pub(super) struct WorldOfGooAssets {
     cube: Handle<Mesh>,
     cone: Handle<Mesh>,
     quad: Handle<Mesh>,
+    torus: Handle<Mesh>,
     saw_tooth: Handle<Mesh>,
     ico_star: Handle<Image>,
     mat_sky_sunset: Handle<StandardMaterial>,
@@ -122,7 +123,8 @@ pub(super) struct WorldOfGooAssets {
     mat_strut_drop: Handle<StandardMaterial>,
     mat_eye_white: Handle<StandardMaterial>,
     mat_eye_pupil: Handle<StandardMaterial>,
-    mat_preview_dash: Handle<StandardMaterial>,
+    mat_preview_valid: Handle<StandardMaterial>,
+    mat_preview_invalid: Handle<StandardMaterial>,
     mat_saw_metal: Handle<StandardMaterial>,
     mat_saw_tip: Handle<StandardMaterial>,
     mat_spike: Handle<StandardMaterial>,
@@ -147,8 +149,9 @@ pub(super) struct WorldOfGooSceneState {
     pointer_down: bool,
     last_cursor: Vec2,
     active_touch: Option<u64>,
-    touch_orbit: bool,
+    touch_start: Vec2,
     pinch_dist: Option<f32>,
+    pinch_mid: Option<Vec2>,
 }
 
 #[derive(Component)]
@@ -409,6 +412,7 @@ pub(super) fn setup_world_of_goo_assets(
         cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
         cone: meshes.add(Cone::new(1.0, 1.0)),
         quad: meshes.add(Rectangle::new(1.0, 1.0)),
+        torus: meshes.add(Torus::new(0.49, 0.58)),
         saw_tooth: meshes.add(build_saw_tooth_mesh()),
         ico_star,
         mat_sky_sunset,
@@ -561,9 +565,15 @@ pub(super) fn setup_world_of_goo_assets(
             unlit: true,
             ..default()
         }),
-        mat_preview_dash: materials.add(StandardMaterial {
-            base_color: Color::srgba(0.96, 0.99, 1.0, 0.92),
-            emissive: LinearRgba::new(1.2, 1.4, 1.6, 1.0),
+        mat_preview_valid: materials.add(StandardMaterial {
+            base_color: Color::srgba(0.28, 1.0, 0.72, 0.96),
+            emissive: LinearRgba::new(0.45, 2.1, 1.35, 1.0),
+            unlit: true,
+            ..default()
+        }),
+        mat_preview_invalid: materials.add(StandardMaterial {
+            base_color: Color::srgba(1.0, 0.44, 0.32, 0.86),
+            emissive: LinearRgba::new(1.6, 0.42, 0.24, 1.0),
             unlit: true,
             ..default()
         }),
@@ -1021,14 +1031,20 @@ pub(super) fn sync_world_of_goo_3d(
             ));
         }
 
-        // 2. Dashed White Preview Lines when dragging a goo ball
+        // 2. Dashed Preview Lines + Anchor Highlight Rings when dragging a goo ball
         if let Some(gi) = g.grabbed_idx {
             let gp = g.nodes[gi].pos;
+            let valid = g.is_drag_valid();
+            let dash_mat = if valid {
+                a.mat_preview_valid.clone()
+            } else {
+                a.mat_preview_invalid.clone()
+            };
             // Glowing halo behind grabbed ball
             root.spawn((
                 Mesh3d(a.quad.clone()),
                 MeshMaterial3d(a.mat_halo.clone()),
-                Transform::from_xyz(gp.x, gp.y, -0.08).with_scale(Vec3::splat(2.05)),
+                Transform::from_xyz(gp.x, gp.y, -0.06).with_scale(Vec3::splat(if valid { 2.25 } else { 1.75 })),
             ));
             for &anc in &g.preview_anchors {
                 let ap = g.nodes[anc].pos;
@@ -1041,12 +1057,19 @@ pub(super) fn sync_world_of_goo_3d(
                     let dp = gp.lerp(ap, frac);
                     root.spawn((
                         Mesh3d(a.cube.clone()),
-                        MeshMaterial3d(a.mat_preview_dash.clone()),
-                        Transform::from_xyz(dp.x, dp.y, 0.18)
+                        MeshMaterial3d(dash_mat.clone()),
+                        Transform::from_xyz(dp.x, dp.y, 0.24)
                             .with_rotation(Quat::from_rotation_z(ang))
-                            .with_scale(Vec3::new((len / dashes as f32) * 0.55, 0.068, 0.04)),
+                            .with_scale(Vec3::new((len / dashes as f32) * 0.56, 0.082, 0.04)),
                     ));
                 }
+                // Sleek glowing outer ring around valid target anchor (clears 0.42 ball radius cleanly!)
+                root.spawn((
+                    Mesh3d(a.torus.clone()),
+                    MeshMaterial3d(dash_mat.clone()),
+                    Transform::from_xyz(ap.x, ap.y, 0.14)
+                        .with_rotation(Quat::from_rotation_x(PI * 0.5)),
+                ));
             }
         }
 
@@ -1081,8 +1104,13 @@ pub(super) fn sync_world_of_goo_3d(
             let blink_cyc = (t * 0.85 + n.blink_phase).rem_euclid(4.2);
             let blink_open = if blink_cyc < 0.12 { 0.18 } else { 1.0 };
 
+            let z_off = match n.state {
+                GooState::Grabbed => 0.28,
+                GooState::Crawling { .. } => 0.16,
+                _ => 0.0,
+            };
             root.spawn((
-                Transform::from_xyz(n.pos.x, n.pos.y, 0.0),
+                Transform::from_xyz(n.pos.x, n.pos.y, z_off),
                 GlobalTransform::default(),
                 Visibility::Visible,
                 InheritedVisibility::default(),
@@ -1168,13 +1196,14 @@ fn pointer_blocked_by_hud(pos: Vec2, w: f32, h: f32, g: &WorldOfGooGame) -> bool
     if matches!(g.outcome, WogOutcome::Victory { .. }) && dx >= 1020.0 && dy >= 210.0 {
         return true;
     }
-    if dy <= 88.0 {
+    // Only block exact top bar, right zoom rail, and bottom corner pills (never swallow bottom-center balls!)
+    if dy <= 82.0 {
         return true;
     }
-    if dx >= 1468.0 && dy >= 230.0 && dy <= 470.0 {
+    if dx >= 1474.0 && dy >= 244.0 && dy <= 462.0 {
         return true;
     }
-    if dy >= 630.0 {
+    if dy >= 638.0 && (dx <= 440.0 || dx >= 1118.0) {
         return true;
     }
     false
@@ -1259,75 +1288,125 @@ pub(super) fn world_of_goo_input(
         }
     }
 
-    if let Some(cursor) = window.cursor_position() {
-        let blocked = pointer_blocked_by_hud(cursor, w, h, &s.world_of_goo);
-        if mouse.just_pressed(MouseButton::Left) && !blocked {
-            st.pointer_down = true;
-            st.last_cursor = cursor;
-            if let Some(wp) = ray_to_z0_plane(camera, cam_tf, cursor) {
-                if !s.world_of_goo.try_grab(wp) {
-                    st.orbit_dragging = true;
-                }
-            }
+    // Clear stale touch state whenever a touch is canceled or level switches
+    if touches.iter_just_canceled().next().is_some() {
+        if s.world_of_goo.grabbed_idx.is_some() {
+            let _ = s.world_of_goo.release_drag();
         }
-        if st.pointer_down && mouse.pressed(MouseButton::Left) {
-            let delta = cursor - st.last_cursor;
-            st.last_cursor = cursor;
-            if s.world_of_goo.grabbed_idx.is_some() {
-                if let Some(wp) = ray_to_z0_plane(camera, cam_tf, cursor) {
-                    s.world_of_goo.update_drag(wp);
-                }
-            } else if st.orbit_dragging {
-                s.world_of_goo.orbit_by(-delta.x * 0.006, delta.y * 0.0045);
-            }
-        }
-        if mouse.just_released(MouseButton::Left) {
-            if s.world_of_goo.grabbed_idx.is_some() {
-                let _ = s.world_of_goo.release_drag();
-            }
-            st.pointer_down = false;
-            st.orbit_dragging = false;
-        }
+        st.active_touch = None;
+        st.pinch_dist = None;
+        st.pinch_mid = None;
     }
 
-    // Touch controls: grab/drag goo ball OR drag blank space to orbit OR 2-finger pinch zoom
+    // Touch controls (mutually exclusive with mouse):
+    // - 1 finger: 100% dedicated to grab & drag goo balls (offset upward +0.95 so thumb never hides ball!)
+    // - 2 fingers: pinch to zoom + drag midpoint to orbit camera
     let active: Vec<_> = touches.iter().collect();
-    if active.len() == 2 {
-        let d = active[0].position().distance(active[1].position());
+    let touch_active = !active.is_empty()
+        || st.active_touch.is_some()
+        || touches.iter_just_released().next().is_some()
+        || touches.iter_just_canceled().next().is_some();
+
+    if active.len() >= 2 {
+        if s.world_of_goo.grabbed_idx.is_some() {
+            let _ = s.world_of_goo.release_drag();
+        }
+        st.active_touch = None;
+        let p0 = active[0].position();
+        let p1 = active[1].position();
+        let d = p0.distance(p1);
+        let mid = (p0 + p1) * 0.5;
         if let Some(prev) = st.pinch_dist {
             if prev > 8.0 && d > 8.0 {
                 s.world_of_goo.zoom_by((prev / d).clamp(0.85, 1.18));
             }
         }
+        if let Some(prev_mid) = st.pinch_mid {
+            let delta = mid - prev_mid;
+            s.world_of_goo.orbit_by(-delta.x * 0.0055, delta.y * 0.0042);
+        }
         st.pinch_dist = Some(d);
+        st.pinch_mid = Some(mid);
     } else {
         st.pinch_dist = None;
-        for t in touches.iter_just_pressed() {
-            let p = t.position();
-            if pointer_blocked_by_hud(p, w, h, &s.world_of_goo) {
-                continue;
-            }
-            st.active_touch = Some(t.id());
-            if let Some(wp) = ray_to_z0_plane(camera, cam_tf, p) {
-                st.touch_orbit = !s.world_of_goo.try_grab(wp);
+        st.pinch_mid = None;
+        if st.active_touch.is_none() {
+            for t in touches.iter_just_pressed() {
+                let p = t.position();
+                if pointer_blocked_by_hud(p, w, h, &s.world_of_goo) {
+                    continue;
+                }
+                if let Some(wp) = ray_to_z0_plane(camera, cam_tf, p) {
+                    if s.world_of_goo.try_grab(wp) {
+                        st.active_touch = Some(t.id());
+                        st.touch_start = p;
+                        break;
+                    }
+                }
             }
         }
         if let Some(tid) = st.active_touch {
             if let Some(t) = touches.get_pressed(tid) {
                 if s.world_of_goo.grabbed_idx.is_some() {
-                    if let Some(wp) = ray_to_z0_plane(camera, cam_tf, t.position()) {
-                        s.world_of_goo.update_drag(wp);
+                    let tp = t.position();
+                    let drag_px = tp.distance(st.touch_start);
+                    // Only apply upward thumb offset once user intentionally drags (>14px),
+                    // so a quick accidental tap never jumps & welds a ball onto the bridge!
+                    if drag_px > 14.0 {
+                        let ramp = ((drag_px - 14.0) / 48.0).clamp(0.0, 1.0);
+                        if let Some(wp) = ray_to_z0_plane(camera, cam_tf, tp) {
+                            s.world_of_goo.update_drag(wp + Vec2::new(0.0, 0.95 * ramp));
+                        }
                     }
-                } else if st.touch_orbit {
-                    let delta = t.delta();
-                    s.world_of_goo.orbit_by(-delta.x * 0.0065, delta.y * 0.005);
                 }
             } else {
                 if s.world_of_goo.grabbed_idx.is_some() {
                     let _ = s.world_of_goo.release_drag();
                 }
                 st.active_touch = None;
-                st.touch_orbit = false;
+            }
+        }
+    }
+
+    // Desktop mouse controls (ignored while touch is active):
+    // - Left button: 100% dedicated to grab & drag goo balls (never spins camera on miss!)
+    // - Right button: drag to orbit camera smoothly
+    if !touch_active {
+        if let Some(cursor) = window.cursor_position() {
+            let blocked = pointer_blocked_by_hud(cursor, w, h, &s.world_of_goo);
+            if mouse.just_pressed(MouseButton::Left) && !blocked {
+                st.pointer_down = true;
+                st.last_cursor = cursor;
+                if let Some(wp) = ray_to_z0_plane(camera, cam_tf, cursor) {
+                    let _ = s.world_of_goo.try_grab(wp);
+                }
+            }
+            if st.pointer_down && mouse.pressed(MouseButton::Left) {
+                if s.world_of_goo.grabbed_idx.is_some() {
+                    if let Some(wp) = ray_to_z0_plane(camera, cam_tf, cursor) {
+                        s.world_of_goo.update_drag(wp);
+                    }
+                }
+                st.last_cursor = cursor;
+            }
+            if mouse.just_released(MouseButton::Left) {
+                if s.world_of_goo.grabbed_idx.is_some() {
+                    let _ = s.world_of_goo.release_drag();
+                }
+                st.pointer_down = false;
+            }
+
+            if mouse.just_pressed(MouseButton::Right) && !blocked {
+                st.orbit_dragging = true;
+                st.last_cursor = cursor;
+            }
+            if st.orbit_dragging && mouse.pressed(MouseButton::Right) {
+                let delta = cursor - st.last_cursor;
+                st.last_cursor = cursor;
+                s.world_of_goo.orbit_by(-delta.x * 0.006, delta.y * 0.0045);
+            }
+            if mouse.just_released(MouseButton::Right) {
+                st.orbit_dragging = false;
             }
         }
     }
@@ -1531,7 +1610,7 @@ pub(super) fn world_of_goo_ui(
                 let bh = glass_panel(root, 26.0, 646.0, 386.0, 46.0, ox, oy, k, HUD_NAVY, HUD_BORDER, 22.0);
                 root.commands().entity(bh).with_children(|c| {
                     c.spawn((
-                        Text::new("拖动空白处3D环视 · 滚轮/双指缩放"),
+                        Text::new("单指拖球搭桥 · 双指缩放/环视"),
                         TextFont { font: art.font.clone(), font_size: 15.5 * k, ..default() },
                         TextColor(TEXT_WHITE),
                     ));

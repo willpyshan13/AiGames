@@ -118,6 +118,12 @@ use crate::math_odyssey_game;
 #[path = "angry_birds_ui.rs"]
 mod angry_birds_ui;
 use crate::angry_birds_game;
+#[path = "carrot_defense_ui.rs"]
+mod carrot_defense_ui;
+use crate::carrot_defense_game;
+#[path = "contra_ui.rs"]
+mod contra_ui;
+use crate::contra_game;
 #[cfg(debug_assertions)]
 #[path = "qa.rs"]
 mod qa;
@@ -221,6 +227,8 @@ enum GameMode {
     MechaSurvivor,
     MathOdyssey,
     AngryBirds,
+    CarrotDefense,
+    Contra,
 }
 
 impl GameMode {
@@ -277,6 +285,8 @@ impl GameMode {
             Self::MechaSurvivor => "机甲无双",
             Self::MathOdyssey => "数形秘境",
             Self::AngryBirds => "怒鸟弹弓",
+            Self::CarrotDefense => "保卫萝卜",
+            Self::Contra => "魂斗罗",
         }
     }
 
@@ -333,6 +343,8 @@ impl GameMode {
             Self::MechaSurvivor => "3D 俯视角肉鸽清屏动作：单指走位自动开火、6把超武进化、首领五连抽与永久强化树",
             Self::MathOdyssey => "小学 3~6 年级 120 关数形结合与数学模型：三年级 40 关主力、口诀、举一反三与错题本",
             Self::AngryBirds => "5 大主题章节 60 关弹弓拆猪堡：滚石巨球、悬空石台、5 鸟技能与终极猪皇决战",
+            Self::CarrotDefense => "5 大主题 60 关 Pixar 3D 萌系塔防：8 种炮塔、拆宝箱送隐藏塔、暂停布阵与金萝卜全清双徽章",
+            Self::Contra => "经典 8 关高清现代街机版：1P 红衣硬核闯关、爆炸吊桥、五路散弹、6 种飞鹰胶囊武器与 30 命秘籍",
         }
     }
 
@@ -445,6 +457,12 @@ impl GameMode {
             }
             Self::AngryBirds => {
                 "按住弹弓向后拉瞄准，松手发射小鸟；飞行中点击屏幕触发专属技能，消灭全部小猪通关。"
+            }
+            Self::CarrotDefense => {
+                "点击空草格原地弹炮塔条建造，点击已有炮塔查看白射程圈并升级或卖出，点击宝箱与障碍物挂红准星集火拆出金币与隐藏炮塔！支持 2x 加速与暂停布阵。"
+            }
+            Self::Contra => {
+                "左下虚拟摇杆（或 WASD/方向键）八向移动与瞄准，右下「开火/跳跃/下跳」操作；经典 3 命与秘籍 30 命随时切换，打爆空中飞鹰胶囊捡取 S/M/L/F/R/B 强力武器！"
             }
         }
     }
@@ -3940,6 +3958,11 @@ struct Session {
     mecha_survivor: mecha_survivor_game::MechaSurvivorGame,
     math_odyssey: math_odyssey_game::MathOdysseyGame,
     angry_birds: angry_birds_game::AngryBirdsGame,
+    carrot_defense: carrot_defense_game::CarrotDefenseGame,
+    contra: contra_game::ContraGame,
+    contra_fire_timer: f32,
+    contra_touch_jump: bool,
+    contra_touch_drop: bool,
     mission_step: usize,
     mission_done: bool,
     mission_wrong: Option<usize>,
@@ -4124,6 +4147,11 @@ impl Session {
             mecha_survivor: mecha_survivor_game::MechaSurvivorGame::new(load_mecha_survivor()),
             math_odyssey: math_odyssey_game::MathOdysseyGame::new(load_math_odyssey()),
             angry_birds: angry_birds_game::AngryBirdsGame::new(load_angry_birds()),
+            carrot_defense: carrot_defense_game::CarrotDefenseGame::new(load_carrot_defense()),
+            contra: contra_game::ContraGame::new(load_contra()),
+            contra_fire_timer: 0.0,
+            contra_touch_jump: false,
+            contra_touch_drop: false,
             descent: DescentGame::new(),
             gold_runner: GoldRunner::new(),
             mission_step: 0,
@@ -4420,6 +4448,18 @@ impl Session {
             if let Ok(scene) = std::env::var("MAGNET_CAPTURE_AB_SCENE") {
                 session.angry_birds.prepare_preview_scene(&scene);
             }
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("carrot") | Ok("carrotdefense") | Ok("cd")
+        ) {
+            select_game(&mut session, GameMode::CarrotDefense);
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("contra") | Ok("ct")
+        ) {
+            select_game(&mut session, GameMode::Contra);
         }
         if std::env::var("MAGNET_START_GAME").as_deref() == Ok("fruit") {
             select_game(&mut session, GameMode::FruitNinja);
@@ -4760,6 +4800,32 @@ impl Session {
             eprintln!("Could not save AngryBirds: {error}");
         }
     }
+    fn persist_carrot_defense(&self) {
+        let path = save_directory().join("carrot-defense-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.carrot_defense.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save CarrotDefense: {error}");
+        }
+    }
+    fn persist_contra(&self) {
+        let path = save_directory().join("contra-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.contra.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save Contra: {error}");
+        }
+    }
     fn reset_run(&mut self) {
         if let Some(r) = self.runner.take() {
             self.work.world = r.before;
@@ -4986,7 +5052,9 @@ fn select_game(s: &mut Session, mode: GameMode) {
             | GameMode::WorldOfGoo
             | GameMode::MechaSurvivor
             | GameMode::MathOdyssey
-            | GameMode::AngryBirds => Work::default(),
+            | GameMode::AngryBirds
+            | GameMode::CarrotDefense
+            | GameMode::Contra => Work::default(),
             GameMode::Breakout => Work::default(),
             GameMode::ElementLab => Work::default(),
             GameMode::LightPath => Work::default(),
@@ -5159,6 +5227,20 @@ fn load_math_odyssey() -> math_odyssey_game::MoSave {
 }
 fn load_angry_birds() -> angry_birds_game::AbSave {
     let path = save_directory().join("angry-birds-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_carrot_defense() -> carrot_defense_game::CdSave {
+    let path = save_directory().join("carrot-defense-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_contra() -> contra_game::ContraSave {
+    let path = save_directory().join("contra-v1.json");
     fs::read(&path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -5473,6 +5555,8 @@ enum Action {
     MechaSurvivor(mecha_survivor_ui::MechaSurvivorAction),
     MathOdyssey(math_odyssey_ui::MathOdysseyAction),
     AngryBirds(angry_birds_ui::AngryBirdsAction),
+    CarrotDefense(carrot_defense_ui::CarrotDefenseAction),
+    Contra(contra_ui::ContraAction),
     Finish,
     ToggleEditor,
 }
@@ -5992,6 +6076,26 @@ fn game_sounds(
             matches!(s.angry_birds.outcome, angry_birds_game::AbOutcome::Victory { .. }),
             false,
         ),
+        GameMode::CarrotDefense => (
+            u64::from(s.carrot_defense.monsters_defeated),
+            s.carrot_defense.carrot_hp.max(0).min(255) as u8,
+            s.carrot_defense.outcome == carrot_defense_game::CdOutcome::Defeat,
+            0,
+            s.carrot_defense.outcome == carrot_defense_game::CdOutcome::Victory,
+            false,
+        ),
+        GameMode::Contra => (
+            s.contra.score,
+            s.contra.hero.lives.min(255) as u8,
+            s.contra.outcome == contra_game::ContraOutcome::GameOver,
+            0,
+            matches!(
+                s.contra.outcome,
+                contra_game::ContraOutcome::StageClear
+                    | contra_game::ContraOutcome::CampaignVictory
+            ),
+            false,
+        ),
         GameMode::FruitNinja => (
             u64::from(s.fruit.score),
             s.fruit.lives,
@@ -6175,8 +6279,9 @@ pub fn run() {
         .init_resource::<Layout>()
         .init_resource::<GameSoundState>()
         .init_resource::<BreakoutPointer>()
+        .init_resource::<contra_ui::ContraInputState>()
         .add_plugins(plugins.set(bevy::render::texture::ImagePlugin::default_nearest()))
-        .add_systems(Startup, (setup, setup_descent, setup_gold, setup_forest, magcube_ui::setup_magcube_assets, gatefront_ui::setup_gatefront_assets, poly_bridge_ui::setup_poly_bridge_assets, bad_piggies_ui::setup_bad_piggies_assets, townscaper_ui::setup_townscaper_assets, world_of_goo_ui::setup_world_of_goo_assets, mecha_survivor_ui::setup_mecha_survivor_assets, math_odyssey_ui::setup_math_odyssey_assets, angry_birds_ui::setup_angry_birds_assets))
+        .add_systems(Startup, (setup, setup_descent, setup_gold, setup_forest, magcube_ui::setup_magcube_assets, gatefront_ui::setup_gatefront_assets, poly_bridge_ui::setup_poly_bridge_assets, bad_piggies_ui::setup_bad_piggies_assets, townscaper_ui::setup_townscaper_assets, world_of_goo_ui::setup_world_of_goo_assets, mecha_survivor_ui::setup_mecha_survivor_assets, math_odyssey_ui::setup_math_odyssey_assets, angry_birds_ui::setup_angry_birds_assets, carrot_defense_ui::setup_carrot_defense_assets, contra_ui::setup_contra_assets))
         .add_systems(Update, forest_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, gold_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, descent_input.before(rebuild_ui).after(buttons))
@@ -6213,6 +6318,8 @@ pub fn run() {
                     mecha_survivor_ui::mecha_survivor_input,
                     math_odyssey_ui::math_odyssey_input,
                     angry_birds_ui::angry_birds_input,
+                    carrot_defense_ui::carrot_defense_input,
+                    contra_ui::contra_input,
                 )
                     .chain(),
                 (
@@ -6246,7 +6353,7 @@ pub fn run() {
                 world_input,
                 magcube_ui::magcube_world_input,
                 tangram_drag_input,
-                (sync_tangram_images, math_odyssey_ui::sync_math_odyssey_canvas, angry_birds_ui::sync_angry_birds_canvas).chain(),
+                (sync_tangram_images, math_odyssey_ui::sync_math_odyssey_canvas, angry_birds_ui::sync_angry_birds_canvas, carrot_defense_ui::sync_carrot_defense_canvas, contra_ui::sync_contra_canvas).chain(),
                 (tick, game_sounds).chain(),
                 (sync_game_orientation, layout_camera).chain(),
                 (
@@ -7336,7 +7443,7 @@ fn layout_camera(
     let Ok((cam_entity, mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
-    if s.mode == GameMode::RabbitHome || s.mode == GameMode::Gatefront || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds {
+    if s.mode == GameMode::RabbitHome || s.mode == GameMode::Gatefront || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra {
         for mut sun_vis in &mut main_sun {
             *sun_vis = Visibility::Hidden;
         }
@@ -7556,6 +7663,24 @@ fn layout_camera(
     }
     if s.mode == GameMode::AngryBirds && !s.library_open {
         angry_birds_ui::update_angry_birds_camera(
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+        );
+        return;
+    }
+    if s.mode == GameMode::CarrotDefense && !s.library_open {
+        carrot_defense_ui::update_carrot_defense_camera(
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+        );
+        return;
+    }
+    if s.mode == GameMode::Contra && !s.library_open {
+        contra_ui::update_contra_camera(
             &mut camera,
             &mut projection,
             &mut transform,
@@ -8101,6 +8226,8 @@ fn rebuild_world(
                     | GameMode::MechaSurvivor
                     | GameMode::MathOdyssey
                     | GameMode::AngryBirds
+                    | GameMode::CarrotDefense
+                    | GameMode::Contra
                     | GameMode::FreeBuild
                     | GameMode::CrystalGarden
             ) {
@@ -8121,7 +8248,7 @@ fn rebuild_world(
         spawn_rabbit_home_3d_scene(&mut commands, &s.rabbit_home, &art.rabbit_3d, &mut meshes, &mut materials);
         return;
     }
-    if s.mode == GameMode::Gatefront || s.mode == GameMode::GatefrontWeb || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds {
+    if s.mode == GameMode::Gatefront || s.mode == GameMode::GatefrontWeb || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra {
         return;
     }
     if s.mode == GameMode::Tetris {
@@ -9282,7 +9409,7 @@ fn tick(
         }
         return;
     }
-    if s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds {
+    if s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra {
         return;
     }
     if s.mode == GameMode::FruitNinja {
@@ -10556,6 +10683,8 @@ fn normalize_game_buttons(
             | GameMode::MechaSurvivor
             | GameMode::MathOdyssey
             | GameMode::AngryBirds
+            | GameMode::CarrotDefense
+            | GameMode::Contra
     ) && !session.library_open
     {
         return;
@@ -12429,6 +12558,12 @@ fn buttons(
             Action::AngryBirds(a) => {
                 angry_birds_ui::apply_angry_birds_action(&mut s, a);
             }
+            Action::CarrotDefense(a) => {
+                carrot_defense_ui::apply_carrot_defense_action(&mut s, a);
+            }
+            Action::Contra(a) => {
+                contra_ui::apply_contra_action(&mut s, a);
+            }
             Action::ToggleFreeBuildTop => {
                 if s.mode == GameMode::FreeBuild {
                     s.freebuild_v2.apply(freebuild_v2::FbAction::ToggleTopView);
@@ -13554,9 +13689,11 @@ fn rebuild_ui(
         Option<Res<mecha_survivor_ui::MechaSurvivorAssets>>,
         Option<Res<math_odyssey_ui::MathOdysseyAssets>>,
         Option<Res<angry_birds_ui::AngryBirdsAssets>>,
+        Option<Res<carrot_defense_ui::CarrotDefenseAssets>>,
+        Option<Res<contra_ui::ContraAssets>>,
     ),
 ) {
-    let (gf_assets, pb_assets, bp_assets, wog_assets, ms_assets, mo_assets, ab_assets) = extra_assets;
+    let (gf_assets, pb_assets, bp_assets, wog_assets, ms_assets, mo_assets, ab_assets, cd_assets, ct_assets) = extra_assets;
     if !s.ui_dirty && !layout.is_changed() {
         return;
     }
@@ -13915,6 +14052,21 @@ fn rebuild_ui(
             layout.width / ui_scale.0,
             layout.height / ui_scale.0,
         );
+        return;
+    }
+    if s.mode == GameMode::CarrotDefense {
+        carrot_defense_ui::carrot_defense_ui(
+            &mut commands,
+            &s,
+            &art,
+            cd_assets.as_deref(),
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
+        return;
+    }
+    if s.mode == GameMode::Contra {
+        contra_ui::contra_ui(&mut commands, &s, &art, ct_assets.as_deref());
         return;
     }
     if s.mode == GameMode::Snake {
@@ -25495,6 +25647,39 @@ fn library_icon(parent: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                     block(icon, 36., 22., 16., 5., 2., brow);
                     block(icon, 32., 36., 16., 9., 4., beak);
                 }
+                GameMode::Contra => {
+                    let red = Color::srgb(0.92, 0.20, 0.16);
+                    let skin = Color::srgb(0.94, 0.72, 0.54);
+                    let gun = Color::srgb(0.22, 0.26, 0.30);
+                    let gold = Color::srgb(1.0, 0.84, 0.30);
+                    // Head & iconic red headband
+                    block(icon, 20., 12., 28., 28., 12., skin);
+                    block(icon, 16., 14., 36., 9., 4., red);
+                    block(icon, 8., 18., 12., 6., 3., red);
+                    // Olive torso & rifle
+                    block(icon, 20., 38., 28., 22., 6., Color::srgb(0.32, 0.42, 0.24));
+                    block(icon, 18., 44., 40., 8., 3., gun);
+                    block(icon, 56., 42., 10., 12., 5., gold);
+                }
+                GameMode::CarrotDefense => {
+                    let orange = Color::srgb(0.98, 0.50, 0.14);
+                    let orange_hi = Color::srgb(1.0, 0.72, 0.34);
+                    let leaf = Color::srgb(0.24, 0.76, 0.30);
+                    let petal = Color::srgb(1.0, 0.84, 0.28);
+                    // Yellow flower cushion
+                    block(icon, 14., 42., 44., 18., 9., petal);
+                    // Green carrot leaves
+                    block(icon, 24., 6., 10., 18., 5., leaf);
+                    block(icon, 38., 6., 10., 18., 5., leaf);
+                    block(icon, 31., 4., 10., 16., 5., leaf);
+                    // Cute chubby carrot body
+                    block(icon, 19., 18., 34., 38., 16., orange);
+                    block(icon, 23., 22., 10., 16., 5., orange_hi);
+                    // Smiling eyes
+                    let dark = Color::srgb(0.26, 0.14, 0.08);
+                    block(icon, 27., 31., 6., 5., 2., dark);
+                    block(icon, 39., 31., 6., 5., 2., dark);
+                }
                 GameMode::PixelAssault => {
                     block(icon, 15., 25., 29., 15., 3., white);
                     block(icon, 42., 28., 20., 7., 2., white);
@@ -25865,6 +26050,8 @@ fn sync_game_orientation(
             | GameMode::MechaSurvivor
             | GameMode::MathOdyssey
             | GameMode::AngryBirds
+            | GameMode::CarrotDefense
+            | GameMode::Contra
     ) && !s.library_open;
     // Lock orientation by default: only the few portrait-native games use portrait;
     // everything else (including the game library) stays locked to landscape.

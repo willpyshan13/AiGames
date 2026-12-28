@@ -1,6 +1,8 @@
 use super::*;
 
 const CARDS: &[(GameMode, Color)] = &[
+    (GameMode::Contra, Color::srgb(0.86, 0.24, 0.14)),
+    (GameMode::CarrotDefense, Color::srgb(0.95, 0.52, 0.14)),
     (GameMode::AngryBirds, Color::srgb(0.88, 0.16, 0.28)),
     (GameMode::MathOdyssey, Color::srgb(0.06, 0.58, 0.42)),
     (GameMode::MechaSurvivor, Color::srgb(0.84, 0.30, 0.20)),
@@ -153,7 +155,7 @@ fn library_category(mode: GameMode) -> &'static str {
         GameMode::Island | GameMode::CloudBridge | GameMode::PolyBridge | GameMode::BadPiggies | GameMode::WorldOfGoo => "建造解谜",
         GameMode::MechaSurvivor => "机甲射击",
         GameMode::FreeBuild | GameMode::Townscaper => "自由创作",
-        GameMode::GardenDefense => "塔防策略",
+        GameMode::GardenDefense | GameMode::CarrotDefense => "塔防策略",
         GameMode::Math
         | GameMode::MathOdyssey
         | GameMode::Firefighters
@@ -179,7 +181,8 @@ fn library_category(mode: GameMode) -> &'static str {
         | GameMode::SkyRaid
         | GameMode::BubbleBomber
         | GameMode::RabbitHome
-        | GameMode::AngryBirds => "动作冒险",
+        | GameMode::AngryBirds
+        | GameMode::Contra => "动作冒险",
         GameMode::Gatefront | GameMode::GatefrontWeb => "机甲射击",
         _ => "街机挑战",
     }

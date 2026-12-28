@@ -346,7 +346,7 @@ pub fn build_levels() -> Vec<LevelDef> {
                 (PartKind::WoodCrate, 4),
                 (PartKind::Pilot, 1),
                 (PartKind::Wheel, 2),
-                (PartKind::Rocket, 1),
+                (PartKind::Rocket, 2),
             ],
             sunset: false,
         },
@@ -497,24 +497,25 @@ pub fn build_levels() -> Vec<LevelDef> {
                 [4.0, 5.4],
                 [10.0, 3.4],
                 [12.0, -5.6],
-                [24.5, -5.6],
-                [26.0, 0.8],
-                [38.0, 0.8],
+                [18.8, -5.6],
+                [20.4, 0.8],
+                [30.0, 0.1],
+                [36.0, 0.2],
             ],
-            ramps: vec![RampSeg { x0: 8.2, y0: 3.6, x1: 12.6, y1: 4.8 }],
+            ramps: vec![RampSeg { x0: 8.2, y0: 4.0, x1: 12.8, y1: 5.2 }],
             start_x: -0.5,
             start_y: 5.5,
             water_y: -4.4,
-            goal_x: 30.0,
+            goal_x: 28.5,
             goal_y: 0.8,
-            stars: vec![[14.5, 5.0], [19.8, 4.1], [26.8, 2.2]],
+            stars: vec![[14.5, 5.0], [18.4, 4.0], [25.0, 2.0]],
             time_limit: 11.0,
             require_intact: false,
             inventory: vec![
                 (PartKind::WoodCrate, 3),
                 (PartKind::Pilot, 1),
                 (PartKind::Wheel, 2),
-                (PartKind::Rocket, 1),
+                (PartKind::Rocket, 2),
                 (PartKind::Wing, 2),
             ],
             sunset: false,
@@ -531,9 +532,9 @@ pub fn build_levels() -> Vec<LevelDef> {
                 [7.0, 2.4],
                 [10.0, 3.0],
                 [13.0, 1.8],
-                [16.0, 2.5],
-                [19.5, 1.2],
-                [23.0, 1.8],
+                [16.0, 2.3],
+                [19.5, 1.6],
+                [23.0, 1.7],
                 [27.0, 0.8],
                 [36.0, 0.8],
             ],
@@ -941,9 +942,24 @@ impl BadPiggiesGame {
         max.saturating_sub(self.blueprint.used_count(kind))
     }
 
+    pub fn terrain_y_at(&self, x: f32) -> f32 {
+        let t = &self.level().terrain;
+        for w in t.windows(2) {
+            if x >= w[0][0] && x <= w[1][0] && (w[1][0] - w[0][0]).abs() > 1e-4 {
+                let f = ((x - w[0][0]) / (w[1][0] - w[0][0])).clamp(0.0, 1.0);
+                return w[0][1] + (w[1][1] - w[0][1]) * f;
+            }
+        }
+        self.level().start_y
+    }
+
     pub fn grid_origin(&self) -> [f32; 2] {
         let lvl = self.level();
-        [lvl.start_x - 2.0 * CELL_SIZE, lvl.start_y + 0.56]
+        // Lift row 0 wheels cleanly above the highest slope point under the start pad so nothing clips into dirt!
+        let left_y = self.terrain_y_at(lvl.start_x - 1.0);
+        let right_y = self.terrain_y_at(lvl.start_x + 1.0);
+        let base_y = lvl.start_y.max(left_y).max(right_y);
+        [lvl.start_x - 2.0 * CELL_SIZE, base_y + 0.62]
     }
 
     pub fn cell_world_pos(&self, col: usize, row: usize) -> [f32; 2] {
@@ -994,6 +1010,12 @@ impl BadPiggiesGame {
     fn pick_default_part(&self) -> PartKind {
         if self.remaining_count(PartKind::Pilot) > 0 {
             return PartKind::Pilot;
+        }
+        if self.remaining_count(PartKind::Wheel) > 0 {
+            return PartKind::Wheel;
+        }
+        if self.remaining_count(PartKind::PowerWheel) > 0 {
+            return PartKind::PowerWheel;
         }
         if self.remaining_count(PartKind::Rocket) > 0 {
             return PartKind::Rocket;
@@ -1142,9 +1164,29 @@ impl BadPiggiesGame {
             kind,
             dir: if kind.rotatable() { dir % 4 } else { 0 },
         });
+        if self.remaining_count(kind) == 0 {
+            self.selected_part = self.pick_default_part();
+        }
         self.sfx_queue.push_back(BpSfx::Place);
         self.ui_dirty = true;
         true
+    }
+
+    /// Used when dragging a finger across the blueprint grid: paints empty cells without deleting already-placed parts.
+    pub fn place_or_paint_cell(&mut self, col: usize, row: usize) -> bool {
+        if self.is_simulating() || self.level_drawer_open || col >= GRID_W || row >= GRID_H {
+            return false;
+        }
+        self.hover_cell = Some((col, row));
+        match self.tool {
+            BuildTool::Remove => self.remove_at(col, row),
+            BuildTool::Place => {
+                if self.blueprint.part_at(col, row).is_some() {
+                    return false;
+                }
+                self.place_part(col, row, self.selected_part, self.selected_dir)
+            }
+        }
     }
 
     pub fn remove_at(&mut self, col: usize, row: usize) -> bool {
@@ -1229,7 +1271,7 @@ impl BadPiggiesGame {
                     rot: 0.0,
                     wheel_spin: 0.0,
                     susp_compress: 0.0,
-                    rocket_fuel: 2.6,
+                    rocket_fuel: 3.6,
                     rocket_firing: false,
                     balloon_attached: p.kind == PartKind::Balloon,
                     fan_on: false,
@@ -1268,13 +1310,23 @@ impl BadPiggiesGame {
         self.cam_follow_x = center[0] + 1.5;
         self.cam_follow_y = center[1];
         self.accumulator = 0.0;
+        let auto_motor = cells.iter().any(|c| c.kind == PartKind::Motor || c.kind == PartKind::PowerWheel);
+        let auto_fan = cells.iter().any(|c| c.kind == PartKind::Fan);
+        let mut cells = cells;
+        if auto_fan {
+            for c in &mut cells {
+                if c.kind == PartKind::Fan {
+                    c.fan_on = true;
+                }
+            }
+        }
         self.sim = Some(BpSimState {
             cells,
             links,
             particles: Vec::new(),
             stars_collected,
-            motor_dir: 0,
-            fans_on: false,
+            motor_dir: if auto_motor { 1 } else { 0 },
+            fans_on: auto_fan,
             rockets_started: false,
             balloons_released: false,
             elapsed: 0.0,
@@ -1488,12 +1540,12 @@ impl BadPiggiesGame {
                 // Wing aerodynamic lift proportional to forward airspeed
                 if c.kind == PartKind::Wing && !c.broken {
                     let speed_x = (vx / dt_sub).max(0.0);
-                    let lift = (speed_x * 1.45).min(11.5);
+                    let lift = (speed_x * 1.95).min(16.0);
                     ay += lift;
                     // Damp downward fall
                     let speed_y = vy / dt_sub;
                     if speed_y < 0.0 {
-                        ay -= speed_y * 0.95;
+                        ay -= speed_y * 1.35;
                     }
                 }
 
@@ -1520,7 +1572,7 @@ impl BadPiggiesGame {
                     let ld = PlacedPart::dir_vec(c.dir);
                     let wx = ld[0] * ang_c - ld[1] * ang_s;
                     let wy = ld[0] * ang_s + ld[1] * ang_c;
-                    let thrust = 10.2;
+                    let thrust = 14.5;
                     ax += wx * thrust;
                     ay += wy * thrust;
                 }
@@ -1661,15 +1713,15 @@ impl BadPiggiesGame {
                             }
                         }
 
-                        // Wheel motor drive along grounded slope
+                        // Wheel motor drive along grounded slope (crisp hill-climbing torque!)
                         if _iter == 0 && c.grounded && sim.motor_dir != 0 {
                             let powered = c.kind == PartKind::PowerWheel || (c.kind == PartKind::Wheel && has_motor);
                             if powered {
-                                let target_spd = sim.motor_dir as f32 * if c.kind == PartKind::PowerWheel { 10.5 } else { 9.2 };
+                                let target_spd = sim.motor_dir as f32 * if c.kind == PartKind::PowerWheel { 13.5 } else { 11.5 };
                                 let cur_vx = (c.pos[0] - c.prev_pos[0]) / dt_sub;
                                 let cur_vy = (c.pos[1] - c.prev_pos[1]) / dt_sub;
                                 let proj = cur_vx * best_t[0] + cur_vy * best_t[1];
-                                let boost = (target_spd - proj) * 0.34;
+                                let boost = (target_spd - proj) * 0.72;
                                 c.pos[0] += best_t[0] * boost * dt_sub;
                                 c.pos[1] += best_t[1] * boost * dt_sub;
                             }
@@ -1852,6 +1904,135 @@ impl BadPiggiesGame {
         self.ui_dirty = true;
     }
 
+    pub fn apply_reference_blueprint(&mut self) {
+        if self.is_simulating() {
+            return;
+        }
+        self.push_undo();
+        let parts = match self.level_idx {
+            // 1. 下坡起步
+            0 => vec![
+                PlacedPart { col: 1, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 2, kind: PartKind::Pilot, dir: 0 },
+                PlacedPart { col: 1, row: 0, kind: PartKind::Wheel, dir: 0 },
+                PlacedPart { col: 2, row: 0, kind: PartKind::Wheel, dir: 0 },
+            ],
+            // 2. 木桥飞跃
+            1 => vec![
+                PlacedPart { col: 0, row: 1, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 0, row: 2, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 1, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 3, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 2, kind: PartKind::Pilot, dir: 0 },
+                PlacedPart { col: 1, row: 0, kind: PartKind::Wheel, dir: 0 },
+                PlacedPart { col: 3, row: 0, kind: PartKind::Wheel, dir: 0 },
+            ],
+            // 3. 双星峡谷
+            2 => vec![
+                PlacedPart { col: 1, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 3, row: 1, kind: PartKind::Motor, dir: 0 },
+                PlacedPart { col: 2, row: 2, kind: PartKind::Pilot, dir: 0 },
+                PlacedPart { col: 1, row: 0, kind: PartKind::PowerWheel, dir: 0 },
+                PlacedPart { col: 3, row: 0, kind: PartKind::PowerWheel, dir: 0 },
+            ],
+            // 4. 山谷冲刺
+            3 => vec![
+                PlacedPart { col: 0, row: 1, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 1, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 3, row: 1, kind: PartKind::Motor, dir: 0 },
+                PlacedPart { col: 1, row: 2, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 2, kind: PartKind::Pilot, dir: 0 },
+                PlacedPart { col: 1, row: 0, kind: PartKind::Wheel, dir: 0 },
+                PlacedPart { col: 3, row: 0, kind: PartKind::Wheel, dir: 0 },
+                PlacedPart { col: 0, row: 2, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 3, row: 2, kind: PartKind::Balloon, dir: 0 },
+            ],
+            // 5. 火箭爬坡
+            4 => vec![
+                PlacedPart { col: 0, row: 1, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 0, row: 2, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 1, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 1, kind: PartKind::IronCrate, dir: 0 },
+                PlacedPart { col: 3, row: 1, kind: PartKind::Motor, dir: 0 },
+                PlacedPart { col: 2, row: 2, kind: PartKind::Pilot, dir: 0 },
+                PlacedPart { col: 1, row: 0, kind: PartKind::PowerWheel, dir: 0 },
+                PlacedPart { col: 3, row: 0, kind: PartKind::PowerWheel, dir: 0 },
+            ],
+            // 6. 气球浮空
+            5 => vec![
+                PlacedPart { col: 0, row: 1, kind: PartKind::Fan, dir: 0 },
+                PlacedPart { col: 1, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 1, kind: PartKind::Pilot, dir: 0 },
+                PlacedPart { col: 3, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 4, row: 1, kind: PartKind::Fan, dir: 0 },
+                PlacedPart { col: 1, row: 2, kind: PartKind::Balloon, dir: 0 },
+                PlacedPart { col: 3, row: 2, kind: PartKind::Balloon, dir: 0 },
+                PlacedPart { col: 1, row: 0, kind: PartKind::Wheel, dir: 0 },
+                PlacedPart { col: 3, row: 0, kind: PartKind::Wheel, dir: 0 },
+            ],
+            // 7. 断崖滑翔
+            6 => vec![
+                PlacedPart { col: 0, row: 1, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 0, row: 2, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 1, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 3, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 1, row: 2, kind: PartKind::Wing, dir: 0 },
+                PlacedPart { col: 2, row: 2, kind: PartKind::Pilot, dir: 0 },
+                PlacedPart { col: 3, row: 2, kind: PartKind::Wing, dir: 0 },
+                PlacedPart { col: 1, row: 0, kind: PartKind::Wheel, dir: 0 },
+                PlacedPart { col: 3, row: 0, kind: PartKind::Wheel, dir: 0 },
+            ],
+            // 8. 乱石险坡
+            7 => vec![
+                PlacedPart { col: 0, row: 1, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 1, row: 1, kind: PartKind::IronCrate, dir: 0 },
+                PlacedPart { col: 2, row: 1, kind: PartKind::IronCrate, dir: 0 },
+                PlacedPart { col: 3, row: 1, kind: PartKind::Motor, dir: 0 },
+                PlacedPart { col: 2, row: 2, kind: PartKind::Pilot, dir: 0 },
+                PlacedPart { col: 1, row: 0, kind: PartKind::PowerWheel, dir: 0 },
+                PlacedPart { col: 3, row: 0, kind: PartKind::PowerWheel, dir: 0 },
+            ],
+            // 9. 极限过谷
+            8 => vec![
+                PlacedPart { col: 0, row: 1, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 0, row: 2, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 1, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 1, kind: PartKind::IronCrate, dir: 0 },
+                PlacedPart { col: 3, row: 1, kind: PartKind::Motor, dir: 0 },
+                PlacedPart { col: 2, row: 2, kind: PartKind::Pilot, dir: 0 },
+                PlacedPart { col: 1, row: 2, kind: PartKind::Wing, dir: 0 },
+                PlacedPart { col: 3, row: 2, kind: PartKind::Balloon, dir: 0 },
+                PlacedPart { col: 1, row: 0, kind: PartKind::PowerWheel, dir: 0 },
+                PlacedPart { col: 3, row: 0, kind: PartKind::PowerWheel, dir: 0 },
+            ],
+            // 10. 终极飞跃 & 沙盒
+            _ => vec![
+                PlacedPart { col: 0, row: 1, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 0, row: 2, kind: PartKind::Rocket, dir: 0 },
+                PlacedPart { col: 1, row: 1, kind: PartKind::WoodCrate, dir: 0 },
+                PlacedPart { col: 2, row: 1, kind: PartKind::IronCrate, dir: 0 },
+                PlacedPart { col: 3, row: 1, kind: PartKind::Motor, dir: 0 },
+                PlacedPart { col: 4, row: 1, kind: PartKind::Fan, dir: 0 },
+                PlacedPart { col: 1, row: 2, kind: PartKind::Wing, dir: 0 },
+                PlacedPart { col: 2, row: 2, kind: PartKind::Pilot, dir: 0 },
+                PlacedPart { col: 3, row: 2, kind: PartKind::Balloon, dir: 0 },
+                PlacedPart { col: 1, row: 0, kind: PartKind::PowerWheel, dir: 0 },
+                PlacedPart { col: 3, row: 0, kind: PartKind::PowerWheel, dir: 0 },
+            ],
+        };
+        self.blueprint.parts = parts;
+        self.tool = BuildTool::Place;
+        self.hover_cell = None;
+        self.set_toast("已载入本关参考车型，可直接发车或自由改装");
+        self.sfx_queue.push_back(BpSfx::Place);
+        self.ui_dirty = true;
+    }
+
     pub fn prepare_preview_scene(&mut self, scene: &str) {
         match scene {
             "build" => {
@@ -1944,11 +2125,13 @@ mod tests {
     #[test]
     fn blueprint_place_rotate_remove_undo_and_inventory() {
         let mut g = BadPiggiesGame::new(BpSave::default());
-        g.load_level(1); // WoodCrate×4, Pilot×1, Wheel×2, Rocket×1
-        assert_eq!(g.remaining_count(PartKind::Rocket), 1);
+        g.load_level(1); // WoodCrate×4, Pilot×1, Wheel×2, Rocket×2
+        assert_eq!(g.remaining_count(PartKind::Rocket), 2);
         assert!(g.place_part(0, 1, PartKind::Rocket, 0));
+        assert_eq!(g.remaining_count(PartKind::Rocket), 1);
+        assert!(g.place_part(0, 2, PartKind::Rocket, 0));
         assert_eq!(g.remaining_count(PartKind::Rocket), 0);
-        // Second rocket rejected due to inventory
+        // Third rocket rejected due to inventory
         assert!(!g.place_part(1, 1, PartKind::Rocket, 0));
         // Rotate existing rocket
         assert!(g.rotate_at(0, 1));
@@ -2013,7 +2196,7 @@ mod tests {
         let mut g = BadPiggiesGame::new(BpSave::default());
         g.build_reference_level6();
         assert!(g.start_sim());
-        g.toggle_fans();
+        assert!(g.sim.as_ref().unwrap().fans_on, "fans auto-start on launch");
         let outcome = run_sim(&mut g, 20.0);
         let sim = g.sim.as_ref().unwrap();
         assert!(
@@ -2022,6 +2205,37 @@ mod tests {
             sim.vehicle_center(),
             outcome
         );
+    }
+
+    #[test]
+    fn all_10_levels_pass_physics_simulation() {
+        let mut failures = Vec::new();
+        for idx in 0..10 {
+            let mut g = BadPiggiesGame::new(BpSave::default());
+            g.load_level(idx);
+            g.apply_reference_blueprint();
+            if !g.start_sim() {
+                failures.push(format!("L{} ({}) failed to start_sim", idx + 1, g.level().short_name));
+                continue;
+            }
+            if g.sim.as_ref().unwrap().has_rockets() {
+                g.trigger_rockets();
+            }
+            let outcome = run_sim(&mut g, 24.0);
+            if outcome != SimOutcome::Victory {
+                let sim = g.sim.as_ref().unwrap();
+                failures.push(format!(
+                    "L{} ({}) outcome={:?}, pos={:?}, stars={}/3, broken={}",
+                    idx + 1,
+                    g.level().short_name,
+                    outcome,
+                    sim.vehicle_center(),
+                    sim.stars_count(),
+                    sim.broken_count
+                ));
+            }
+        }
+        assert!(failures.is_empty(), "Failed levels:\n{}", failures.join("\n"));
     }
 
     #[test]

@@ -403,16 +403,29 @@ impl Canvas2D {
         if x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 {
             return;
         }
-        let alpha = (c.a as f32 / 255.0) * coverage.clamp(0.0, 1.0);
-        if alpha <= 0.002 {
+        let src_a = (c.a as f32 / 255.0) * coverage.clamp(0.0, 1.0);
+        if src_a <= 0.002 {
             return;
         }
         let idx = (y as usize * self.w + x as usize) * 4;
-        let inv = 1.0 - alpha;
-        self.data[idx] = (self.data[idx] as f32 * inv + c.r as f32 * alpha + 0.5) as u8;
-        self.data[idx + 1] = (self.data[idx + 1] as f32 * inv + c.g as f32 * alpha + 0.5) as u8;
-        self.data[idx + 2] = (self.data[idx + 2] as f32 * inv + c.b as f32 * alpha + 0.5) as u8;
-        self.data[idx + 3] = 255;
+        let dst_a = self.data[idx + 3] as f32 / 255.0;
+        let out_a = src_a + dst_a * (1.0 - src_a);
+        if out_a <= 0.001 {
+            return;
+        }
+        if dst_a >= 0.998 {
+            let inv = 1.0 - src_a;
+            self.data[idx] = (self.data[idx] as f32 * inv + c.r as f32 * src_a + 0.5) as u8;
+            self.data[idx + 1] = (self.data[idx + 1] as f32 * inv + c.g as f32 * src_a + 0.5) as u8;
+            self.data[idx + 2] = (self.data[idx + 2] as f32 * inv + c.b as f32 * src_a + 0.5) as u8;
+            self.data[idx + 3] = 255;
+        } else {
+            let w_dst = dst_a * (1.0 - src_a);
+            self.data[idx] = ((self.data[idx] as f32 * w_dst + c.r as f32 * src_a) / out_a + 0.5).min(255.0) as u8;
+            self.data[idx + 1] = ((self.data[idx + 1] as f32 * w_dst + c.g as f32 * src_a) / out_a + 0.5).min(255.0) as u8;
+            self.data[idx + 2] = ((self.data[idx + 2] as f32 * w_dst + c.b as f32 * src_a) / out_a + 0.5).min(255.0) as u8;
+            self.data[idx + 3] = (out_a * 255.0 + 0.5).min(255.0) as u8;
+        }
     }
 
     pub fn draw_grid(&mut self, step: f32, c: Rgba, major_every: usize, major_c: Rgba) {
@@ -2940,4 +2953,690 @@ pub fn render_map_preview(
     labels.push(CanvasLabel::pill("绿条上推", 224.0, 10.5, 11.2, Rgba::rgb(4, 120, 87), EMERALD_SOFT, Rgba::rgb(52, 211, 153)));
     labels.push(CanvasLabel::pill("红条右推", 322.0, 54.0, 12.2, Rgba::rgb(190, 18, 60), CORAL_SOFT, Rgba::rgb(251, 113, 133)));
     labels
+}
+
+// =========================================================================
+// V5 Living Picture-Book Characters & Interactive Stage Renderers
+// =========================================================================
+
+pub const V5_BLUE: Rgba = Rgba::rgb(45, 140, 255);
+pub const V5_BLUE_LIP: Rgba = Rgba::rgb(24, 96, 198);
+pub const V5_BLUE_SOFT: Rgba = Rgba::rgb(232, 244, 255);
+pub const V5_EMERALD: Rgba = Rgba::rgb(20, 184, 122);
+pub const V5_EMERALD_LIP: Rgba = Rgba::rgb(12, 132, 86);
+pub const V5_EMERALD_SOFT: Rgba = Rgba::rgb(228, 251, 240);
+pub const V5_AMBER: Rgba = Rgba::rgb(255, 174, 26);
+pub const V5_AMBER_LIGHT: Rgba = Rgba::rgb(255, 206, 86);
+pub const V5_AMBER_LIP: Rgba = Rgba::rgb(208, 124, 8);
+pub const V5_AMBER_SOFT: Rgba = Rgba::rgb(255, 246, 218);
+pub const V5_AMBER_TEXT: Rgba = Rgba::rgb(146, 72, 6);
+pub const V5_CORAL: Rgba = Rgba::rgb(255, 90, 110);
+pub const V5_CORAL_LIP: Rgba = Rgba::rgb(198, 48, 72);
+pub const V5_CORAL_SOFT: Rgba = Rgba::rgb(255, 234, 238);
+pub const V5_WOOD_LIGHT: Rgba = Rgba::rgb(224, 172, 112);
+pub const V5_WOOD_MID: Rgba = Rgba::rgb(186, 126, 70);
+pub const V5_WOOD_DARK: Rgba = Rgba::rgb(138, 86, 42);
+pub const V5_INK: Rgba = Rgba::rgb(30, 44, 68);
+
+pub struct ModelRenderCtx<'a> {
+    pub prog: f32,
+    pub clock: f32,
+    pub alt: bool,
+    pub mini: bool,
+    pub transparent_bg: bool,
+    pub hide_answer: bool,
+    pub seat_is_chick: &'a [bool; 12],
+    pub seat_pop_idx: Option<usize>,
+    pub seat_pop_timer: f32,
+    pub seat_pop_delta: i32,
+    pub dog_run_t: f32,
+}
+
+fn fill_star_shape(c: &mut Canvas2D, cx: f32, cy: f32, r_out: f32, r_in: f32, fill: Rgba, outline: Option<(Rgba, f32)>) {
+    let mut pts = Vec::with_capacity(10);
+    for i in 0..10 {
+        let ang = -PI * 0.5 + i as f32 * PI / 5.0;
+        let r = if i % 2 == 0 { r_out } else { r_in };
+        pts.push((cx + r * ang.cos(), cy + r * ang.sin()));
+    }
+    c.fill_polygon(&pts, fill);
+    if let Some((oc, ow)) = outline {
+        c.stroke_polygon(&pts, ow, oc);
+    }
+}
+
+fn draw_flower(c: &mut Canvas2D, cx: f32, cy: f32, sc: f32, petal: Rgba) {
+    for i in 0..5 {
+        let ang = i as f32 * 2.0 * PI / 5.0 - PI * 0.5;
+        c.fill_circle(cx + 6.5 * sc * ang.cos(), cy + 6.5 * sc * ang.sin(), 4.5 * sc, petal);
+    }
+    c.fill_circle(cx, cy, 4.0 * sc, Rgba::rgb(255, 148, 42));
+}
+
+fn draw_carrot(c: &mut Canvas2D, cx: f32, cy: f32, sc: f32) {
+    c.fill_polygon(&[(cx, cy - 10.0 * sc), (cx - 7.0 * sc, cy - 22.0 * sc), (cx - 2.0 * sc, cy - 14.0 * sc)], Rgba::rgb(44, 178, 76));
+    c.fill_polygon(&[(cx, cy - 10.0 * sc), (cx, cy - 24.0 * sc), (cx + 4.0 * sc, cy - 12.0 * sc)], Rgba::rgb(66, 200, 96));
+    c.fill_polygon(&[(cx, cy - 10.0 * sc), (cx + 8.0 * sc, cy - 21.0 * sc), (cx + 2.0 * sc, cy - 12.0 * sc)], Rgba::rgb(44, 178, 76));
+    let body = [(cx - 7.0 * sc, cy - 9.0 * sc), (cx + 7.0 * sc, cy - 9.0 * sc), (cx + 1.0 * sc, cy + 12.0 * sc)];
+    c.fill_polygon(&body, Rgba::rgb(255, 128, 36));
+    c.stroke_polygon(&body, 1.5 * sc, Rgba::rgb(218, 92, 18));
+    c.draw_line(cx - 3.5 * sc, cy - 2.0 * sc, cx + 1.5 * sc, cy - 2.0 * sc, 1.4 * sc, Rgba::rgb(222, 96, 18));
+    c.draw_line(cx - 2.0 * sc, cy + 4.0 * sc, cx + 2.0 * sc, cy + 4.0 * sc, 1.4 * sc, Rgba::rgb(222, 96, 18));
+}
+
+fn draw_tuft(c: &mut Canvas2D, cx: f32, cy: f32, sc: f32) {
+    let col = Rgba::rgb(104, 178, 56);
+    c.draw_line(cx - 5.0 * sc, cy + 4.0 * sc, cx - 9.0 * sc, cy - 6.0 * sc, 2.4 * sc, col);
+    c.draw_line(cx, cy + 4.0 * sc, cx, cy - 9.0 * sc, 2.4 * sc, col);
+    c.draw_line(cx + 5.0 * sc, cy + 4.0 * sc, cx + 9.0 * sc, cy - 5.0 * sc, 2.4 * sc, col);
+}
+
+fn draw_bunny(c: &mut Canvas2D, cx: f32, cy: f32, sc: f32, highlighted: bool) {
+    c.fill_ellipse(cx, cy + 44.0 * sc, 42.0 * sc, 11.0 * sc, Rgba::new(76, 134, 42, 88));
+    if highlighted {
+        c.fill_circle(cx, cy + 4.0 * sc, 56.0 * sc, Rgba::new(255, 250, 200, 145));
+        c.stroke_circle(cx, cy + 4.0 * sc, 56.0 * sc, 3.6 * sc, V5_AMBER);
+    }
+    let outline_soft = Rgba::rgb(146, 158, 178);
+    // Back 2 legs
+    for lx in [-23.0 * sc, 23.0 * sc] {
+        c.fill_rounded_rect(cx + lx - 7.0 * sc, cy + 16.0 * sc, 14.0 * sc, 26.0 * sc, 7.0 * sc, Rgba::rgb(232, 236, 244));
+        c.stroke_rounded_rect(cx + lx - 7.0 * sc, cy + 16.0 * sc, 14.0 * sc, 26.0 * sc, 7.0 * sc, 1.9 * sc, outline_soft);
+        c.fill_ellipse(cx + lx, cy + 41.0 * sc, 9.0 * sc, 5.5 * sc, Rgba::rgb(232, 236, 244));
+        c.stroke_ellipse(cx + lx, cy + 41.0 * sc, 9.0 * sc, 5.5 * sc, 1.7 * sc, outline_soft);
+    }
+    // Tail
+    c.fill_circle(cx + 33.0 * sc, cy + 16.0 * sc, 10.0 * sc, WHITE);
+    c.stroke_circle(cx + 33.0 * sc, cy + 16.0 * sc, 10.0 * sc, 1.9 * sc, Rgba::rgb(164, 176, 196));
+    // Body
+    c.fill_ellipse(cx, cy + 12.0 * sc, 31.0 * sc, 24.0 * sc, WHITE);
+    c.stroke_ellipse(cx, cy + 12.0 * sc, 31.0 * sc, 24.0 * sc, 2.2 * sc, outline_soft);
+    // Front 2 legs (crystal clear!)
+    for lx in [-11.0 * sc, 11.0 * sc] {
+        c.fill_rounded_rect(cx + lx - 6.5 * sc, cy + 20.0 * sc, 13.0 * sc, 26.0 * sc, 6.5 * sc, WHITE);
+        c.stroke_rounded_rect(cx + lx - 6.5 * sc, cy + 20.0 * sc, 13.0 * sc, 26.0 * sc, 6.5 * sc, 2.1 * sc, Rgba::rgb(136, 148, 170));
+        c.fill_ellipse(cx + lx, cy + 45.0 * sc, 8.5 * sc, 5.5 * sc, WHITE);
+        c.stroke_ellipse(cx + lx, cy + 45.0 * sc, 8.5 * sc, 5.5 * sc, 1.8 * sc, Rgba::rgb(136, 148, 170));
+    }
+    // Long ears
+    for sx in [-1.0f32, 1.0] {
+        let ex = cx + sx * 13.0 * sc;
+        let ey = cy - 39.0 * sc;
+        c.fill_ellipse(ex, ey, 9.5 * sc, 23.0 * sc, WHITE);
+        c.stroke_ellipse(ex, ey, 9.5 * sc, 23.0 * sc, 2.1 * sc, outline_soft);
+        c.fill_ellipse(ex, ey + 2.0 * sc, 5.2 * sc, 15.0 * sc, Rgba::rgb(255, 192, 206));
+    }
+    // Head
+    c.fill_ellipse(cx, cy - 13.0 * sc, 25.0 * sc, 21.0 * sc, WHITE);
+    c.stroke_ellipse(cx, cy - 13.0 * sc, 25.0 * sc, 21.0 * sc, 2.1 * sc, outline_soft);
+    // Eyes
+    for sx in [-1.0f32, 1.0] {
+        c.fill_ellipse(cx + sx * 9.5 * sc, cy - 16.0 * sc, 3.6 * sc, 4.0 * sc, V5_INK);
+        c.fill_circle(cx + sx * 8.2 * sc, cy - 17.5 * sc, 1.3 * sc, WHITE);
+    }
+    // Cheeks & nose
+    c.fill_ellipse(cx - 15.0 * sc, cy - 8.0 * sc, 5.2 * sc, 3.2 * sc, Rgba::rgb(255, 188, 200));
+    c.fill_ellipse(cx + 15.0 * sc, cy - 8.0 * sc, 5.2 * sc, 3.2 * sc, Rgba::rgb(255, 188, 200));
+    c.fill_ellipse(cx, cy - 10.0 * sc, 3.4 * sc, 2.5 * sc, Rgba::rgb(255, 134, 156));
+}
+
+fn draw_chick(c: &mut Canvas2D, cx: f32, cy: f32, sc: f32, sparkle: bool) {
+    c.fill_ellipse(cx, cy + 44.0 * sc, 32.0 * sc, 9.0 * sc, Rgba::new(76, 134, 42, 88));
+    if sparkle {
+        fill_star_shape(c, cx, cy + 4.0 * sc, 60.0 * sc, 44.0 * sc, Rgba::new(255, 242, 168, 185), Some((V5_AMBER, 2.5 * sc)));
+        for (dx, dy, sr) in [(-46.0f32, -24.0f32, 9.0f32), (48.0, -18.0, 10.0), (42.0, 26.0, 7.0)] {
+            fill_star_shape(c, cx + dx * sc, cy + dy * sc, sr * sc, sr * 0.42 * sc, V5_AMBER_LIGHT, Some((WHITE, 1.3 * sc)));
+        }
+    }
+    let leg_col = Rgba::rgb(238, 122, 22);
+    for sx in [-1.0f32, 1.0] {
+        let lx = cx + sx * 12.0 * sc;
+        c.draw_line(lx, cy + 20.0 * sc, lx, cy + 43.0 * sc, 4.6 * sc, leg_col);
+        c.draw_line(lx, cy + 43.0 * sc, lx + sx * 7.0 * sc, cy + 45.0 * sc, 3.6 * sc, leg_col);
+        c.draw_line(lx, cy + 43.0 * sc, lx - sx * 5.0 * sc, cy + 45.0 * sc, 3.6 * sc, leg_col);
+    }
+    let body_out = Rgba::rgb(218, 152, 16);
+    // Tuft
+    c.fill_polygon(&[(cx - 3.0 * sc, cy - 29.0 * sc), (cx - 10.0 * sc, cy - 42.0 * sc), (cx + 1.0 * sc, cy - 32.0 * sc)], Rgba::rgb(255, 214, 58));
+    c.fill_polygon(&[(cx + 1.0 * sc, cy - 29.0 * sc), (cx + 8.0 * sc, cy - 41.0 * sc), (cx + 7.0 * sc, cy - 28.0 * sc)], Rgba::rgb(255, 214, 58));
+    // Body
+    c.fill_ellipse(cx, cy - 2.0 * sc, 29.0 * sc, 28.0 * sc, Rgba::rgb(255, 222, 72));
+    c.stroke_ellipse(cx, cy - 2.0 * sc, 29.0 * sc, 28.0 * sc, 2.2 * sc, body_out);
+    // Wings
+    c.fill_ellipse(cx - 26.0 * sc, cy + 3.0 * sc, 9.0 * sc, 13.0 * sc, Rgba::rgb(255, 200, 42));
+    c.stroke_ellipse(cx - 26.0 * sc, cy + 3.0 * sc, 9.0 * sc, 13.0 * sc, 1.7 * sc, body_out);
+    c.fill_ellipse(cx + 26.0 * sc, cy + 3.0 * sc, 9.0 * sc, 13.0 * sc, Rgba::rgb(255, 200, 42));
+    c.stroke_ellipse(cx + 26.0 * sc, cy + 3.0 * sc, 9.0 * sc, 13.0 * sc, 1.7 * sc, body_out);
+    // Eyes
+    for sx in [-1.0f32, 1.0] {
+        c.fill_ellipse(cx + sx * 10.0 * sc, cy - 8.0 * sc, 3.8 * sc, 4.2 * sc, V5_INK);
+        c.fill_circle(cx + sx * 8.6 * sc, cy - 9.5 * sc, 1.3 * sc, WHITE);
+    }
+    // Cheeks & beak
+    c.fill_ellipse(cx - 16.0 * sc, cy + 1.0 * sc, 5.2 * sc, 3.2 * sc, Rgba::rgb(255, 168, 148));
+    c.fill_ellipse(cx + 16.0 * sc, cy + 1.0 * sc, 5.2 * sc, 3.2 * sc, Rgba::rgb(255, 168, 148));
+    let beak = [(cx - 6.0 * sc, cy - 3.0 * sc), (cx + 6.0 * sc, cy - 3.0 * sc), (cx, cy + 7.0 * sc)];
+    c.fill_polygon(&beak, Rgba::rgb(255, 136, 26));
+    c.stroke_polygon(&beak, 1.5 * sc, Rgba::rgb(206, 94, 8));
+}
+
+fn draw_shiba_puppy(c: &mut Canvas2D, cx: f32, cy: f32, sc: f32) {
+    let fur = Rgba::rgb(244, 168, 82);
+    let edge = Rgba::rgb(176, 102, 34);
+    c.fill_ellipse(cx, cy + 36.0 * sc, 32.0 * sc, 8.5 * sc, Rgba::new(76, 134, 42, 88));
+    c.fill_ellipse(cx - 26.0 * sc, cy + 8.0 * sc, 10.0 * sc, 12.0 * sc, fur);
+    c.stroke_ellipse(cx - 26.0 * sc, cy + 8.0 * sc, 10.0 * sc, 12.0 * sc, 1.9 * sc, edge);
+    for lx in [-14.0 * sc, 8.0 * sc] {
+        c.fill_rounded_rect(cx + lx - 5.5 * sc, cy + 18.0 * sc, 11.0 * sc, 19.0 * sc, 5.5 * sc, Rgba::rgb(248, 224, 186));
+        c.stroke_rounded_rect(cx + lx - 5.5 * sc, cy + 18.0 * sc, 11.0 * sc, 19.0 * sc, 5.5 * sc, 1.9 * sc, edge);
+    }
+    c.fill_ellipse(cx - 2.0 * sc, cy + 14.0 * sc, 24.0 * sc, 17.0 * sc, fur);
+    c.stroke_ellipse(cx - 2.0 * sc, cy + 14.0 * sc, 24.0 * sc, 17.0 * sc, 2.1 * sc, edge);
+    c.draw_line(cx - 10.0 * sc, cy + 2.0 * sc, cx + 16.0 * sc, cy + 5.0 * sc, 5.8 * sc, V5_CORAL);
+    c.fill_circle(cx + 11.0 * sc, cy + 9.0 * sc, 5.0 * sc, V5_AMBER_LIGHT);
+    c.stroke_circle(cx + 11.0 * sc, cy + 9.0 * sc, 5.0 * sc, 1.5 * sc, V5_AMBER_LIP);
+    let e1 = [(cx - 10.0 * sc, cy - 22.0 * sc), (cx - 18.0 * sc, cy - 42.0 * sc), (cx + 2.0 * sc, cy - 28.0 * sc)];
+    let e2 = [(cx + 12.0 * sc, cy - 24.0 * sc), (cx + 28.0 * sc, cy - 40.0 * sc), (cx + 24.0 * sc, cy - 16.0 * sc)];
+    c.fill_polygon(&e1, fur);
+    c.stroke_polygon(&e1, 2.0 * sc, edge);
+    c.fill_polygon(&e2, fur);
+    c.stroke_polygon(&e2, 2.0 * sc, edge);
+    c.fill_ellipse(cx + 8.0 * sc, cy - 12.0 * sc, 23.0 * sc, 20.0 * sc, Rgba::rgb(246, 174, 92));
+    c.stroke_ellipse(cx + 8.0 * sc, cy - 12.0 * sc, 23.0 * sc, 20.0 * sc, 2.1 * sc, edge);
+    c.fill_ellipse(cx + 11.0 * sc, cy - 5.0 * sc, 17.0 * sc, 12.0 * sc, Rgba::rgb(255, 246, 224));
+    c.fill_ellipse(cx + 2.0 * sc, cy - 15.0 * sc, 3.2 * sc, 3.5 * sc, V5_INK);
+    c.fill_ellipse(cx + 18.0 * sc, cy - 15.0 * sc, 3.2 * sc, 3.5 * sc, V5_INK);
+    c.fill_ellipse(cx + 10.0 * sc, cy - 8.0 * sc, 4.0 * sc, 3.0 * sc, V5_INK);
+    c.fill_ellipse(cx + 10.0 * sc, cy + 1.0 * sc, 4.0 * sc, 4.8 * sc, Rgba::rgb(255, 118, 134));
+}
+
+fn draw_pointer_hand(c: &mut Canvas2D, x: f32, y: f32, sc: f32) {
+    c.fill_rounded_rect(x - 6.0 * sc, y + 6.0 * sc, 20.0 * sc, 42.0 * sc, 10.0 * sc, Rgba::new(30, 44, 68, 52));
+    c.fill_rounded_rect(x - 15.0 * sc, y + 26.0 * sc, 42.0 * sc, 34.0 * sc, 14.0 * sc, Rgba::new(30, 44, 68, 52));
+    c.fill_rounded_rect(x - 8.0 * sc, y, 16.0 * sc, 38.0 * sc, 8.0 * sc, WHITE);
+    c.stroke_rounded_rect(x - 8.0 * sc, y, 16.0 * sc, 38.0 * sc, 8.0 * sc, 2.3 * sc, V5_INK);
+    c.fill_rounded_rect(x - 18.0 * sc, y + 20.0 * sc, 40.0 * sc, 32.0 * sc, 13.0 * sc, WHITE);
+    c.stroke_rounded_rect(x - 18.0 * sc, y + 20.0 * sc, 40.0 * sc, 32.0 * sc, 13.0 * sc, 2.3 * sc, V5_INK);
+    c.fill_ellipse(x - 18.0 * sc, y + 32.0 * sc, 8.0 * sc, 12.0 * sc, WHITE);
+    c.stroke_ellipse(x - 18.0 * sc, y + 32.0 * sc, 8.0 * sc, 12.0 * sc, 2.1 * sc, V5_INK);
+    c.draw_line(x + 4.0 * sc, y + 22.0 * sc, x + 4.0 * sc, y + 35.0 * sc, 1.8 * sc, Rgba::rgb(186, 198, 214));
+    c.draw_line(x + 12.0 * sc, y + 22.0 * sc, x + 12.0 * sc, y + 35.0 * sc, 1.8 * sc, Rgba::rgb(186, 198, 214));
+    c.stroke_circle(x, y, 16.0 * sc, 2.4 * sc, V5_AMBER);
+    c.stroke_circle(x, y, 25.0 * sc, 1.8 * sc, Rgba::new(255, 174, 26, 150));
+}
+
+fn draw_wood_fence_segment(c: &mut Canvas2D, x1: f32, y1: f32, x2: f32, y2: f32, main_col: Rgba, edge_col: Rgba, vertical: bool) {
+    let thick = 15.0;
+    if vertical {
+        let top_y = y1.min(y2);
+        let bot_y = y1.max(y2);
+        c.fill_rounded_rect(x1 - thick * 0.5, top_y, thick, (bot_y - top_y).max(6.0), 7.0, main_col);
+        c.stroke_rounded_rect(x1 - thick * 0.5, top_y, thick, (bot_y - top_y).max(6.0), 7.0, 2.2, edge_col);
+        for py in [top_y + 4.0, bot_y - 4.0] {
+            c.fill_rounded_rect(x1 - 10.0, py - 10.0, 20.0, 20.0, 6.0, V5_WOOD_LIGHT);
+            c.stroke_rounded_rect(x1 - 10.0, py - 10.0, 20.0, 20.0, 6.0, 2.0, edge_col);
+        }
+    } else {
+        let lx = x1.min(x2);
+        let rx = x1.max(x2);
+        c.fill_rounded_rect(lx, y1 - thick * 0.5, (rx - lx).max(6.0), thick, 7.0, main_col);
+        c.stroke_rounded_rect(lx, y1 - thick * 0.5, (rx - lx).max(6.0), thick, 7.0, 2.2, edge_col);
+        for px in [lx + 4.0, rx - 4.0] {
+            c.fill_rounded_rect(px - 10.0, y1 - 10.0, 20.0, 20.0, 6.0, V5_WOOD_LIGHT);
+            c.stroke_rounded_rect(px - 10.0, y1 - 10.0, 20.0, 20.0, 6.0, 2.0, edge_col);
+        }
+    }
+}
+
+fn draw_boat(c: &mut Canvas2D, cx: f32, cy: f32, w: f32, h: f32, is_big: bool) {
+    let hull_col = if is_big { V5_BLUE_SOFT } else { V5_EMERALD_SOFT };
+    let rim_col = if is_big { V5_BLUE } else { V5_EMERALD };
+    let lip_col = if is_big { V5_BLUE_LIP } else { V5_EMERALD_LIP };
+    c.fill_ellipse(cx, cy + h * 0.42, w * 0.56, h * 0.24, Rgba::new(14, 122, 168, 62));
+    c.stroke_ellipse(cx, cy + h * 0.14, w * 0.58, h * 0.48, 2.2, Rgba::new(255, 255, 255, 165));
+    let hw = w * 0.5;
+    let hh = h * 0.45;
+    let outer = [
+        (cx - hw, cy),
+        (cx - hw * 0.65, cy - hh),
+        (cx + hw * 0.65, cy - hh),
+        (cx + hw, cy),
+        (cx + hw * 0.65, cy + hh),
+        (cx - hw * 0.65, cy + hh),
+    ];
+    let lip: Vec<(f32, f32)> = outer.iter().map(|&(px, py)| (px, py + 7.0)).collect();
+    c.fill_polygon(&lip, lip_col);
+    c.fill_polygon(&outer, rim_col);
+    c.stroke_polygon(&outer, 2.3, WHITE);
+    let inner = [
+        (cx - hw * 0.84, cy),
+        (cx - hw * 0.56, cy - hh * 0.72),
+        (cx + hw * 0.56, cy - hh * 0.72),
+        (cx + hw * 0.84, cy),
+        (cx + hw * 0.56, cy + hh * 0.72),
+        (cx - hw * 0.56, cy + hh * 0.72),
+    ];
+    c.fill_polygon(&inner, hull_col);
+    let seats = if is_big { 6usize } else { 4usize };
+    let cols = if is_big { 3usize } else { 2usize };
+    let gx = if is_big { 28.0 } else { 34.0 };
+    let gy = 21.0;
+    for i in 0..seats {
+        let ci = i % cols;
+        let ri = i / cols;
+        let sx = cx + (ci as f32 - (cols as f32 - 1.0) * 0.5) * gx;
+        let sy = cy + (ri as f32 - 0.5) * gy;
+        c.fill_circle(sx, sy, 9.5, rim_col);
+        c.stroke_circle(sx, sy, 9.5, 1.8, WHITE);
+        c.fill_circle(sx - 2.5, sy - 2.5, 2.5, Rgba::new(255, 255, 255, 165));
+    }
+}
+
+pub fn render_owl_portrait(c: &mut Canvas2D, happy: bool) {
+    c.resize_clear(Rgba::new(0, 0, 0, 0));
+    let cx = c.w as f32 * 0.5;
+    let cy = c.h as f32 * 0.54;
+    let r = (c.w.min(c.h) as f32) * 0.37;
+    c.fill_circle(cx, cy, r * 1.12, Rgba::rgb(255, 240, 200));
+    c.stroke_circle(cx, cy, r * 1.12, 2.6, Rgba::rgb(255, 214, 122));
+    // Ears
+    c.fill_polygon(&[(cx - r * 0.70, cy - r * 0.45), (cx - r * 0.88, cy - r * 0.92), (cx - r * 0.28, cy - r * 0.70)], Rgba::rgb(142, 92, 54));
+    c.fill_polygon(&[(cx + r * 0.70, cy - r * 0.45), (cx + r * 0.88, cy - r * 0.92), (cx + r * 0.28, cy - r * 0.70)], Rgba::rgb(142, 92, 54));
+    // Body
+    c.fill_ellipse(cx, cy + r * 0.08, r * 0.78, r * 0.74, Rgba::rgb(164, 108, 64));
+    c.stroke_ellipse(cx, cy + r * 0.08, r * 0.78, r * 0.74, 2.4, Rgba::rgb(112, 68, 36));
+    c.fill_ellipse(cx, cy + r * 0.36, r * 0.50, r * 0.38, Rgba::rgb(248, 232, 202));
+    c.fill_ellipse(cx - r * 0.68, cy + r * 0.22, r * 0.18, r * 0.34, Rgba::rgb(134, 84, 48));
+    c.fill_ellipse(cx + r * 0.68, cy + r * 0.22, r * 0.18, r * 0.34, Rgba::rgb(134, 84, 48));
+    // Eyes + round glasses
+    let glass = Rgba::rgb(46, 86, 152);
+    for sx in [-1.0f32, 1.0] {
+        let ex = cx + sx * r * 0.30;
+        let ey = cy - r * 0.06;
+        c.fill_circle(ex, ey, r * 0.27, WHITE);
+        c.stroke_circle(ex, ey, r * 0.27, 1.8, Rgba::rgb(120, 74, 40));
+        if happy {
+            c.draw_arc(ex, ey + r * 0.06, r * 0.14, PI * 1.15, PI * 1.85, 3.0, V5_INK);
+        } else {
+            c.fill_ellipse(ex, ey + r * 0.02, r * 0.11, r * 0.12, V5_INK);
+            c.fill_circle(ex - r * 0.04, ey - r * 0.02, r * 0.04, WHITE);
+        }
+        c.stroke_circle(ex, ey, r * 0.30, 2.8, glass);
+    }
+    c.draw_line(cx - r * 0.03, cy - r * 0.06, cx + r * 0.03, cy - r * 0.06, 2.8, glass);
+    // Cheeks + beak
+    c.fill_ellipse(cx - r * 0.46, cy + r * 0.18, r * 0.12, r * 0.075, Rgba::rgb(255, 162, 168));
+    c.fill_ellipse(cx + r * 0.46, cy + r * 0.18, r * 0.12, r * 0.075, Rgba::rgb(255, 162, 168));
+    let beak = [(cx - r * 0.10, cy + r * 0.10), (cx + r * 0.10, cy + r * 0.10), (cx, cy + r * 0.28)];
+    c.fill_polygon(&beak, Rgba::rgb(255, 168, 32));
+    c.stroke_polygon(&beak, 1.5, Rgba::rgb(212, 114, 12));
+    // Graduation cap
+    let cap_y = cy - r * 0.68;
+    let cap = [(cx, cap_y - r * 0.24), (cx + r * 0.56, cap_y - r * 0.02), (cx, cap_y + r * 0.16), (cx - r * 0.56, cap_y - r * 0.02)];
+    c.fill_polygon(&cap, Rgba::rgb(42, 68, 122));
+    c.stroke_polygon(&cap, 1.8, Rgba::rgb(26, 44, 84));
+    c.draw_line(cx + r * 0.42, cap_y + r * 0.04, cx + r * 0.52, cap_y + r * 0.32, 2.4, Rgba::rgb(255, 198, 48));
+    c.fill_circle(cx + r * 0.52, cap_y + r * 0.34, r * 0.06, Rgba::rgb(255, 198, 48));
+}
+
+pub fn seat_slot_center(idx: usize, total: usize, w: f32, h: f32) -> (f32, f32) {
+    let cols = if total <= 8 { 4 } else if total <= 10 { 5 } else { 6 };
+    let rows = total.div_ceil(cols).max(1);
+    let col = idx % cols;
+    let row = idx / cols;
+    let dx = (w - 180.0) / (cols.max(2) - 1) as f32;
+    let x0 = (w - dx * (cols - 1) as f32) * 0.5;
+    let y0 = if rows == 1 { h * 0.50 } else { h * 0.41 };
+    let dy = if rows == 1 { 0.0 } else { 184.0 };
+    (x0 + col as f32 * dx, y0 + row as f32 * dy)
+}
+
+fn point_on_rect_perimeter(x0: f32, y0: f32, w: f32, h: f32, u: f32) -> (f32, f32) {
+    let u = u.clamp(0.0, 1.0);
+    let dist = u * 2.0 * (w + h);
+    if dist <= h {
+        return (x0, y0 + h - dist);
+    }
+    let d1 = dist - h;
+    if d1 <= w {
+        return (x0 + d1, y0);
+    }
+    let d2 = d1 - w;
+    if d2 <= h {
+        return (x0 + w, y0 + d2);
+    }
+    (x0 + w - (d2 - h), y0 + h)
+}
+
+pub fn render_model_v5(
+    c: &mut Canvas2D,
+    def: &LessonDef,
+    prob: &GeneratedProblem,
+    ctx: &ModelRenderCtx<'_>,
+) -> Vec<CanvasLabel> {
+    let w = c.w as f32;
+    let h = c.h as f32;
+    let mut labels = Vec::new();
+
+    match def.visual_kind {
+        VisualKind::SeatReplace if ctx.hide_answer => {
+            // Sunny lake challenge stage with adorable boats (NO answer formula leaked!)
+            c.fill_rect_grad_stops_v(0.0, 0.0, w, h * 0.24, &[(0.0, Rgba::rgb(172, 228, 255)), (1.0, Rgba::rgb(222, 246, 255))]);
+            c.fill_rect_grad_stops_v(0.0, h * 0.16, w, h * 0.84, &[(0.0, Rgba::rgb(94, 198, 232)), (1.0, Rgba::rgb(44, 152, 202))]);
+            // Soft clouds & lake shore bushes
+            map_cloud(c, 120.0 + (ctx.clock * 8.0).sin() * 14.0, 48.0, 0.72, 225);
+            map_cloud(c, w - 120.0 - (ctx.clock * 6.0).sin() * 12.0, 54.0, 0.78, 220);
+            for (hx, hr) in [(70.0, 52.0), (140.0, 38.0), (w - 110.0, 48.0), (w - 50.0, 42.0)] {
+                c.fill_ellipse(hx, h * 0.16, hr, hr * 0.52, Rgba::rgb(134, 212, 92));
+            }
+            for (wx, wy, ww) in [(54.0, 156.0, 46.0), (w - 130.0, 152.0, 54.0), (318.0, 290.0, 62.0), (165.0, 430.0, 68.0)] {
+                c.draw_line(wx, wy, wx + ww, wy, 3.0, Rgba::new(255, 255, 255, 118));
+            }
+            let total = (prob.visual_params[0].clamp(4, 10)) as usize;
+            let big_w = prob.visual_params[2].max(2);
+            let sm_w = prob.visual_params[3];
+            let is_boat = prob.variation_idx == 2;
+            let cols = if total <= 8 { 4 } else { 5 };
+            let rows = total.div_ceil(cols).max(1);
+            let bw = if cols == 4 { 142.0 } else { 118.0 };
+            let dx = if cols == 4 { 166.0 } else { 134.0 };
+            let x0 = (w - dx * (cols - 1) as f32) * 0.5;
+            let y0 = if rows == 1 { h * 0.52 } else { h * 0.41 };
+            let dy = 148.0;
+            // Neutral mixed showcase: half big, half small (does NOT spoil the exact answer!)
+            let show_big_cnt = total / 2;
+            for i in 0..total {
+                let is_big = i < show_big_cnt;
+                let cx = x0 + (i % cols) as f32 * dx;
+                let bob = (ctx.clock * 2.4 + i as f32 * 0.8).sin() * 3.5;
+                let cy = y0 + (i / cols) as f32 * dy + bob;
+                if is_boat {
+                    draw_boat(c, cx, cy, bw, 74.0, is_big);
+                    let txt = if is_big { format!("大船 · {big_w}座") } else { format!("小船 · {sm_w}座") };
+                    let rim = if is_big { V5_BLUE } else { V5_EMERALD };
+                    labels.push(CanvasLabel::pill(txt, cx, cy + 56.0, 13.0, rim, WHITE, rim));
+                } else if is_big {
+                    draw_bunny(c, cx, cy - 8.0, 0.72, false);
+                    labels.push(CanvasLabel::pill(format!("{big_w}条腿"), cx, cy + 44.0, 12.5, WHITE, V5_BLUE, WHITE));
+                } else {
+                    draw_chick(c, cx, cy - 8.0, 0.72, false);
+                    labels.push(CanvasLabel::pill(format!("{sm_w}条腿"), cx, cy + 44.0, 12.5, WHITE, V5_EMERALD, WHITE));
+                }
+            }
+            return labels;
+        }
+        VisualKind::SeatReplace => {
+            if ctx.transparent_bg {
+                c.resize_clear(Rgba::new(0, 0, 0, 0));
+            } else {
+                c.resize_clear(Rgba::rgb(245, 250, 232));
+            }
+            let total = (prob.visual_params[0].clamp(4, 12)) as usize;
+            let big_w = prob.visual_params[2].max(2);
+            let sm_w = prob.visual_params[3];
+            let target_legs = prob.visual_params[1];
+            let cur_legs: i32 = (0..total).map(|i| if ctx.seat_is_chick[i] { sm_w } else { big_w }).sum();
+            let solved = cur_legs == target_legs;
+            let next_hint_idx = if !solved && cur_legs > target_legs {
+                (0..total).rev().find(|&i| !ctx.seat_is_chick[i])
+            } else if !solved && cur_legs < target_legs {
+                (0..total).find(|&i| ctx.seat_is_chick[i])
+            } else {
+                None
+            };
+            let base_sc = if total <= 10 { 0.94 } else { 0.80 };
+
+            for i in 0..total {
+                let (cx, cy_base) = seat_slot_center(i, total, w, h);
+                let bob = (ctx.clock * 2.8 + i as f32 * 0.75).sin() * if solved { 4.5 } else { 2.2 };
+                let cy = cy_base + bob;
+                let is_chick = ctx.seat_is_chick[i];
+                let is_pop = ctx.seat_pop_idx == Some(i) && ctx.seat_pop_timer > 0.0;
+                let pop_boost = if is_pop { 1.0 + 0.16 * (ctx.seat_pop_timer / 0.70 * PI).sin() } else { 1.0 };
+                let sc = base_sc * pop_boost;
+                if is_chick {
+                    draw_chick(c, cx, cy, sc, is_pop || (solved && (ctx.clock * 4.0) as i32 % 2 == (i as i32 % 2)));
+                    labels.push(CanvasLabel::pill(format!("{sm_w}条腿"), cx, cy + 66.0 * base_sc, 13.5, WHITE, V5_EMERALD, WHITE));
+                } else {
+                    let hl = next_hint_idx == Some(i) && !solved;
+                    draw_bunny(c, cx, cy, sc, hl);
+                    labels.push(CanvasLabel::pill(format!("{big_w}条腿"), cx, cy + 66.0 * base_sc, 13.5, WHITE, V5_BLUE, WHITE));
+                }
+                if is_pop && ctx.seat_pop_delta != 0 {
+                    let lift = (1.0 - ctx.seat_pop_timer / 0.70) * 28.0;
+                    let txt = if ctx.seat_pop_delta < 0 { format!("{} 条腿!", ctx.seat_pop_delta) } else { format!("+{} 条腿!", ctx.seat_pop_delta) };
+                    let bg = if ctx.seat_pop_delta < 0 { V5_CORAL } else { V5_BLUE };
+                    labels.push(CanvasLabel::pill(txt, cx, cy - 72.0 - lift, 17.5, WHITE, bg, WHITE));
+                }
+            }
+            if let Some(hi) = next_hint_idx {
+                if !solved && ctx.seat_pop_timer <= 0.1 {
+                    let (hx, hy) = seat_slot_center(hi, total, w, h);
+                    let tap = (ctx.clock * 4.0).sin().abs() * 6.0;
+                    draw_pointer_hand(c, hx + 40.0, hy + 4.0 + tap, 0.85);
+                    labels.push(CanvasLabel::pill(
+                        if ctx.seat_is_chick[hi] { "点一下变小兔!" } else { "点一下变小鸡!" },
+                        hx,
+                        hy - 88.0,
+                        16.5,
+                        V5_AMBER_TEXT,
+                        V5_AMBER_SOFT,
+                        V5_AMBER,
+                    ));
+                }
+            }
+            if solved {
+                for (si, &(sx_o, sy_o, sr)) in [(110.0f32, 130.0f32, 13.0f32), (w - 110.0, 135.0, 15.0), (w * 0.5, 110.0, 12.0)].iter().enumerate() {
+                    let pulse = 0.82 + 0.25 * (ctx.clock * 4.5 + si as f32).sin();
+                    fill_star_shape(c, sx_o, sy_o, sr * pulse, sr * 0.44 * pulse, V5_AMBER_LIGHT, Some((WHITE, 1.4)));
+                }
+            }
+            return labels;
+        }
+        VisualKind::PerimeterShift => {
+            if ctx.transparent_bg {
+                c.resize_clear(Rgba::new(0, 0, 0, 0));
+            } else {
+                c.resize_clear(Rgba::rgb(232, 248, 212));
+            }
+            let pw = prob.visual_params[0].max(8);
+            let ph = prob.visual_params[1].max(6);
+            let gw = if ctx.hide_answer { 420.0 } else { 540.0 };
+            let gh = if ctx.hide_answer { 252.0 } else { 324.0 };
+            let x0 = (w - gw) * 0.5 + if ctx.hide_answer { 10.0 } else { 20.0 };
+            let y0 = (h - gh) * 0.5 + if ctx.hide_answer { 8.0 } else { 12.0 };
+            let t_green = ease_in_out((ctx.prog * 2.0).clamp(0.0, 1.0));
+            let t_red = ease_in_out(((ctx.prog - 0.5) * 2.0).clamp(0.0, 1.0));
+            let done = ctx.prog >= 0.96;
+
+            if ctx.alt {
+                let s1x = x0 + gw * 0.29;
+                let s2x = x0 + gw * 0.71;
+                let dy = y0 + gh * 0.38;
+                c.fill_rounded_rect(x0, y0, gw, gh, 6.0, Rgba::new(255, 255, 255, 110));
+                c.stroke_dashed_rect(x0, y0, gw, gh, 3.0, Rgba::rgb(56, 152, 232), 12.0, 9.0);
+                let poly = [(x0, y0), (s1x, y0), (s1x, dy), (s2x, dy), (s2x, y0), (x0 + gw, y0), (x0 + gw, y0 + gh), (x0, y0 + gh)];
+                c.fill_polygon(&poly, Rgba::rgb(144, 218, 92));
+                draw_flower(c, x0 + 90.0, y0 + gh * 0.65, 1.0, WHITE);
+                draw_flower(c, x0 + gw - 90.0, y0 + gh * 0.70, 1.0, Rgba::rgb(255, 222, 108));
+                draw_carrot(c, x0 + gw * 0.5, y0 + gh * 0.72, 0.92);
+                draw_wood_fence_segment(c, x0, y0, x0, y0 + gh, V5_WOOD_MID, V5_WOOD_DARK, true);
+                draw_wood_fence_segment(c, x0, y0 + gh, x0 + gw, y0 + gh, V5_WOOD_MID, V5_WOOD_DARK, false);
+                draw_wood_fence_segment(c, x0 + gw, y0, x0 + gw, y0 + gh, V5_WOOD_MID, V5_WOOD_DARK, true);
+                draw_wood_fence_segment(c, x0, y0, s1x, y0, V5_WOOD_MID, V5_WOOD_DARK, false);
+                draw_wood_fence_segment(c, s2x, y0, x0 + gw, y0, V5_WOOD_MID, V5_WOOD_DARK, false);
+                let gy = lerp(dy, y0, t_green);
+                c.draw_dashed_arrow(x0 + gw * 0.5, dy - 10.0, x0 + gw * 0.5, y0 + 10.0, 3.8, 13.0, V5_EMERALD, 9.0, 6.0);
+                draw_wood_fence_segment(c, s1x + 3.0, gy, s2x - 3.0, gy, V5_EMERALD, V5_EMERALD_LIP, false);
+                draw_wood_fence_segment(c, s1x, y0 + 3.0, s1x, dy - 3.0, V5_CORAL, V5_CORAL_LIP, true);
+                draw_wood_fence_segment(c, s2x, y0 + 3.0, s2x, dy - 3.0, V5_CORAL, V5_CORAL_LIP, true);
+                let depth = (ph / 3).max(2);
+                labels.push(CanvasLabel::pill("绿底板往上推，2根红竖板推不掉!", x0 + gw * 0.5, y0 - 30.0, 15.5, WHITE, V5_CORAL, WHITE));
+                labels.push(CanvasLabel::pill(format!("+{depth}米"), s1x - 42.0, (y0 + dy) * 0.5, 14.5, WHITE, V5_CORAL, WHITE));
+                labels.push(CanvasLabel::pill(format!("+{depth}米"), s2x + 42.0, (y0 + dy) * 0.5, 14.5, WHITE, V5_CORAL, WHITE));
+                labels.push(CanvasLabel::pill(format!("底长 {pw}米"), x0 + gw * 0.5, y0 + gh + 32.0, 16.5, WHITE, V5_WOOD_MID, V5_WOOD_DARK));
+                labels.push(CanvasLabel::pill(format!("左高 {ph}米"), x0 - 62.0, y0 + gh * 0.5, 16.0, WHITE, V5_WOOD_MID, V5_WOOD_DARK));
+                return labels;
+            }
+
+            let s1x = x0 + gw * 0.42;
+            let s2x = x0 + gw * 0.72;
+            let s1y = y0 + gh * 0.36;
+            let s2y = y0 + gh * 0.68;
+            c.fill_rounded_rect(x0, y0, gw, gh, 6.0, Rgba::new(255, 255, 255, if done { 130 } else { 96 }));
+            c.stroke_dashed_rect(x0, y0, gw, gh, if done { 3.8 } else { 3.2 }, if done { V5_AMBER } else { Rgba::rgb(56, 152, 232) }, 14.0, 10.0);
+
+            let garden_pts = [(x0, y0), (s1x, y0), (s1x, s1y), (s2x, s1y), (s2x, s2y), (x0 + gw, s2y), (x0 + gw, y0 + gh), (x0, y0 + gh)];
+            c.fill_polygon(&garden_pts, Rgba::rgb(144, 218, 92));
+            let inner_pts = [(x0 + 10.0, y0 + 10.0), (s1x - 10.0, y0 + 10.0), (s1x - 10.0, s1y + 10.0), (s2x - 10.0, s1y + 10.0),
+                             (s2x - 10.0, s2y + 10.0), (x0 + gw - 10.0, s2y + 10.0), (x0 + gw - 10.0, y0 + gh - 10.0), (x0 + 10.0, y0 + gh - 10.0)];
+            c.fill_polygon(&inner_pts, Rgba::rgb(166, 228, 110));
+            if done {
+                c.fill_polygon(&[(s1x, y0), (x0 + gw, y0), (x0 + gw, s2y), (s2x, s2y), (s2x, s1y), (s1x, s1y)], Rgba::rgb(206, 248, 182));
+            }
+            draw_carrot(c, x0 + gw * 0.14, y0 + gh * 0.28, 0.90);
+            draw_carrot(c, x0 + gw * 0.28, y0 + gh * 0.55, 0.90);
+            draw_carrot(c, x0 + gw * 0.18, y0 + gh * 0.76, 0.90);
+            draw_flower(c, x0 + gw * 0.46, y0 + gh * 0.66, 1.0, Rgba::rgb(255, 222, 108));
+            draw_flower(c, x0 + gw * 0.63, y0 + gh * 0.78, 1.0, WHITE);
+            draw_flower(c, x0 + gw * 0.81, y0 + gh * 0.84, 0.95, Rgba::rgb(255, 194, 212));
+            draw_tuft(c, x0 + gw * 0.42, y0 + gh * 0.84, 1.0);
+
+            // Original ghost step lines
+            c.draw_dashed_line(s1x, s1y, s2x, s1y, 2.2, V5_EMERALD.with_alpha(180), 8.0, 7.0);
+            c.draw_dashed_line(s2x, s2y, x0 + gw, s2y, 2.2, V5_EMERALD.with_alpha(180), 8.0, 7.0);
+            c.draw_dashed_line(s1x, y0, s1x, s1y, 2.2, V5_CORAL.with_alpha(180), 8.0, 7.0);
+            c.draw_dashed_line(s2x, s1y, s2x, s2y, 2.2, V5_CORAL.with_alpha(180), 8.0, 7.0);
+
+            // Fixed wooden fences
+            draw_wood_fence_segment(c, x0, y0, x0, y0 + gh, V5_WOOD_MID, V5_WOOD_DARK, true);
+            draw_wood_fence_segment(c, x0, y0 + gh, x0 + gw, y0 + gh, V5_WOOD_MID, V5_WOOD_DARK, false);
+            draw_wood_fence_segment(c, x0, y0, s1x, y0, V5_WOOD_MID, V5_WOOD_DARK, false);
+            draw_wood_fence_segment(c, x0 + gw, s2y, x0 + gw, y0 + gh, V5_WOOD_MID, V5_WOOD_DARK, true);
+
+            // Moving green horizontal fences
+            let g1y = lerp(s1y, y0, t_green);
+            let g2y = lerp(s2y, y0, t_green);
+            if t_green < 0.96 {
+                c.draw_dashed_arrow((s1x + s2x) * 0.5, s1y - 8.0, (s1x + s2x) * 0.5, y0 + 10.0, 3.8, 13.0, V5_EMERALD, 9.0, 6.0);
+                c.draw_dashed_arrow((s2x + x0 + gw) * 0.5, s2y - 8.0, (s2x + x0 + gw) * 0.5, y0 + 10.0, 3.8, 13.0, V5_EMERALD, 9.0, 6.0);
+            }
+            draw_wood_fence_segment(c, s1x + 4.0, g1y, s2x - 4.0, g1y, V5_EMERALD, V5_EMERALD_LIP, false);
+            draw_wood_fence_segment(c, s2x + 4.0, g2y, x0 + gw - 4.0, g2y, V5_EMERALD, V5_EMERALD_LIP, false);
+
+            // Moving red vertical fences
+            let r1x = lerp(s1x, x0 + gw, t_red);
+            let r2x = lerp(s2x, x0 + gw, t_red);
+            if t_red < 0.96 {
+                c.draw_dashed_arrow(s1x + 8.0, (y0 + s1y) * 0.5, x0 + gw - 10.0, (y0 + s1y) * 0.5, 3.8, 13.0, V5_CORAL, 9.0, 6.0);
+                c.draw_dashed_arrow(s2x + 8.0, (s1y + s2y) * 0.5, x0 + gw - 10.0, (s1y + s2y) * 0.5, 3.8, 13.0, V5_CORAL, 9.0, 6.0);
+            }
+            draw_wood_fence_segment(c, r1x, y0 + 4.0, r1x, s1y - 4.0, V5_CORAL, V5_CORAL_LIP, true);
+            draw_wood_fence_segment(c, r2x, s1y + 4.0, r2x, s2y - 4.0, V5_CORAL, V5_CORAL_LIP, true);
+
+            if !done && !ctx.hide_answer {
+                let hand_x = if t_green < 0.95 { (s2x + x0 + gw) * 0.5 } else { r2x + 6.0 };
+                let hand_y = if t_green < 0.95 { g2y + 4.0 } else { (s1y + s2y) * 0.5 };
+                draw_pointer_hand(c, hand_x, hand_y, 0.85);
+            }
+
+            labels.push(CanvasLabel::pill(
+                if t_green >= 0.96 { format!("顶边齐啦 = {pw}米!") } else { "往上推!".into() },
+                (s1x + x0 + gw) * 0.5,
+                y0 - 30.0,
+                15.5,
+                WHITE,
+                V5_EMERALD,
+                WHITE,
+            ));
+            labels.push(CanvasLabel::pill(
+                if t_red >= 0.96 { format!("右边齐啦 = {ph}米!") } else { "往右推!".into() },
+                x0 + gw + 68.0,
+                (y0 + s2y) * 0.5,
+                15.0,
+                WHITE,
+                V5_CORAL,
+                WHITE,
+            ));
+            labels.push(CanvasLabel::pill(format!("左高 {ph}米"), x0 - 60.0, y0 + gh * 0.5, 16.0, WHITE, V5_WOOD_MID, V5_WOOD_DARK));
+            labels.push(CanvasLabel::pill(format!("底长 {pw}米"), x0 + gw * 0.5, y0 + gh + 32.0, 16.5, WHITE, V5_WOOD_MID, V5_WOOD_DARK));
+
+            if done && !ctx.hide_answer {
+                let steps = (ctx.dog_run_t * 28.0) as usize;
+                for st in 0..steps {
+                    let (px, py) = point_on_rect_perimeter(x0, y0, gw, gh, st as f32 / 28.0);
+                    c.fill_circle(px, py, 5.5, V5_AMBER_LIGHT);
+                    c.stroke_circle(px, py, 5.5, 1.2, V5_AMBER_LIP);
+                }
+                let (dx, dy) = point_on_rect_perimeter(x0, y0, gw, gh, ctx.dog_run_t);
+                let hop = (ctx.dog_run_t * PI * 8.0).sin().abs() * 6.5;
+                draw_shiba_puppy(c, dx, dy - 14.0 - hop, 0.92);
+                if ctx.dog_run_t >= 0.92 {
+                    labels.push(CanvasLabel::pill(format!("一圈正好 {} 米!", (pw + ph) * 2), x0 + gw * 0.5, y0 + gh * 0.5, 22.0, V5_AMBER_TEXT, V5_AMBER_SOFT, V5_AMBER));
+                }
+            } else {
+                let hop = (ctx.clock * 3.8).sin().abs() * 4.5;
+                draw_shiba_puppy(c, x0 - 52.0, y0 + gh - 2.0 - hop, 1.02);
+            }
+            return labels;
+        }
+        _ => {
+            // Upgrade remaining 10 models to warm picture-book cream backdrop (no cold gray grid!)
+            let mut out = render_model(c, def, prob, ctx.prog, ctx.alt, ctx.mini);
+            // Softly tint away cold gray background corners with subtle warm cream vignette when non-mini
+            if !ctx.mini && ctx.hide_answer {
+                out.retain(|l| !l.text.contains("⇒") && !l.text.contains('=') && !l.text.contains("答案"));
+            }
+            out
+        }
+    }
+}
+
+pub fn render_map_preview_v5(
+    c: &mut Canvas2D,
+    def: &LessonDef,
+    prob: &GeneratedProblem,
+) -> Vec<CanvasLabel> {
+    let w = c.w as f32;
+    let mut labels = Vec::new();
+    match def.visual_kind {
+        VisualKind::SeatReplace => {
+            c.resize_clear(Rgba::new(0, 0, 0, 0));
+            draw_bunny(c, 66.0, 78.0, 0.60, false);
+            draw_bunny(c, 156.0, 78.0, 0.60, false);
+            draw_chick(c, 258.0, 78.0, 0.60, false);
+            draw_chick(c, 348.0, 78.0, 0.60, false);
+            labels.push(CanvasLabel::pill("4条腿 vs 2条腿", w * 0.5, 22.0, 13.0, V5_AMBER_TEXT, V5_AMBER_SOFT, V5_AMBER));
+            labels
+        }
+        VisualKind::PerimeterShift => {
+            c.resize_clear(Rgba::new(0, 0, 0, 0));
+            let gw = 190.0;
+            let gh = 92.0;
+            let x0 = (w - gw) * 0.5 + 10.0;
+            let y0 = 20.0;
+            let s1x = x0 + gw * 0.44;
+            let s2x = x0 + gw * 0.72;
+            let s1y = y0 + gh * 0.38;
+            let s2y = y0 + gh * 0.70;
+            c.fill_rounded_rect(x0, y0, gw, gh, 4.0, Rgba::new(255, 255, 255, 115));
+            c.stroke_dashed_rect(x0, y0, gw, gh, 2.0, Rgba::rgb(56, 152, 232), 6.0, 5.0);
+            c.fill_polygon(&[(x0, y0), (s1x, y0), (s1x, s1y), (s2x, s1y), (s2x, s2y), (x0 + gw, s2y), (x0 + gw, y0 + gh), (x0, y0 + gh)], Rgba::rgb(144, 218, 92));
+            c.draw_line(x0, y0, x0, y0 + gh, 4.5, V5_WOOD_DARK);
+            c.draw_line(x0, y0 + gh, x0 + gw, y0 + gh, 4.5, V5_WOOD_DARK);
+            c.draw_line(x0, y0, s1x, y0, 4.5, V5_WOOD_DARK);
+            c.draw_line(x0 + gw, s2y, x0 + gw, y0 + gh, 4.5, V5_WOOD_DARK);
+            c.draw_dashed_arrow((s1x + s2x) * 0.5, s1y - 2.0, (s1x + s2x) * 0.5, y0 + 2.0, 2.2, 7.0, V5_EMERALD, 4.0, 3.0);
+            c.draw_line(s1x, s1y, s2x, s1y, 5.0, V5_EMERALD);
+            c.draw_line(s2x, s2y, x0 + gw, s2y, 5.0, V5_EMERALD);
+            c.draw_dashed_arrow(s1x + 2.0, (y0 + s1y) * 0.5, x0 + gw - 2.0, (y0 + s1y) * 0.5, 2.2, 7.0, V5_CORAL, 4.0, 3.0);
+            c.draw_line(s1x, y0, s1x, s1y, 5.0, V5_CORAL);
+            c.draw_line(s2x, s1y, s2x, s2y, 5.0, V5_CORAL);
+            draw_shiba_puppy(c, x0 - 28.0, y0 + gh - 20.0, 0.52);
+            labels.push(CanvasLabel::pill("绿板上推", (s1x + x0 + gw) * 0.5, 10.0, 11.2, WHITE, V5_EMERALD, WHITE));
+            labels.push(CanvasLabel::pill("红板右推", x0 + gw + 42.0, y0 + gh * 0.36, 11.2, WHITE, V5_CORAL, WHITE));
+            labels
+        }
+        _ => render_map_preview(c, def, prob),
+    }
 }

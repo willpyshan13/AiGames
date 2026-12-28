@@ -45,6 +45,7 @@ pub(super) enum BadPiggiesAction {
     SelectLevel(usize),
     Undo,
     Clear,
+    LoadReference,
     StartSim,
     StopSim,
     RetrySim,
@@ -81,6 +82,7 @@ pub(super) fn apply_bad_piggies_action(s: &mut Session, action: BadPiggiesAction
             let _ = s.bad_piggies.undo();
         }
         BadPiggiesAction::Clear => s.bad_piggies.clear_blueprint(),
+        BadPiggiesAction::LoadReference => s.bad_piggies.apply_reference_blueprint(),
         BadPiggiesAction::StartSim => {
             let _ = s.bad_piggies.start_sim();
         }
@@ -157,6 +159,9 @@ pub(super) struct BadPiggiesAssets {
     mat_flag_dark: Handle<StandardMaterial>,
     mat_grid_line: Handle<StandardMaterial>,
     mat_grid_node: Handle<StandardMaterial>,
+    mat_grid_cell_bg: Handle<StandardMaterial>,
+    mat_grid_cell_hi: Handle<StandardMaterial>,
+    mat_grid_cell_del: Handle<StandardMaterial>,
     mat_ghost: Handle<StandardMaterial>,
     mat_ghost_arrow: Handle<StandardMaterial>,
     mat_flame: Handle<StandardMaterial>,
@@ -191,8 +196,9 @@ pub(super) struct BadPiggiesSceneState {
     right_dragged: bool,
     last_cursor: Vec2,
     active_touch: Option<u64>,
-    touch_moved: bool,
+    last_paint_cell: Option<(usize, usize)>,
     pinch_dist: Option<f32>,
+    pinch_mid: Option<Vec2>,
 }
 
 #[derive(Component)]
@@ -753,8 +759,11 @@ pub(super) fn setup_bad_piggies_assets(
         mat_gold: materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.80, 0.16), emissive: Color::srgb(0.28, 0.18, 0.02).into(), perceptual_roughness: 0.22, metallic: 0.74, ..default() }),
         mat_flag_white: materials.add(pbr(Color::srgb(0.96, 0.97, 0.98), 0.62, 0.0)),
         mat_flag_dark: materials.add(pbr(Color::srgb(0.12, 0.14, 0.18), 0.68, 0.0)),
-        mat_grid_line: materials.add(unlit_a(Color::srgba(0.28, 0.88, 1.0, 0.80))),
-        mat_grid_node: materials.add(unlit_a(Color::srgba(0.72, 0.98, 1.0, 0.95))),
+        mat_grid_line: materials.add(unlit_a(Color::srgba(0.32, 0.90, 1.0, 0.92))),
+        mat_grid_node: materials.add(unlit_a(Color::srgba(0.76, 0.98, 1.0, 0.96))),
+        mat_grid_cell_bg: materials.add(unlit_a(Color::srgba(0.06, 0.16, 0.28, 0.44))),
+        mat_grid_cell_hi: materials.add(unlit_a(Color::srgba(0.18, 0.78, 0.96, 0.36))),
+        mat_grid_cell_del: materials.add(unlit_a(Color::srgba(0.92, 0.26, 0.22, 0.38))),
         mat_ghost: materials.add(unlit_a(Color::srgba(0.22, 0.86, 1.0, 0.52))),
         mat_ghost_arrow: materials.add(unlit_a(Color::srgba(0.50, 0.96, 1.0, 0.95))),
         mat_flame: materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.52, 0.10), emissive: Color::srgb(2.0, 0.75, 0.10).into(), unlit: true, ..default() }),
@@ -1348,26 +1357,42 @@ pub(super) fn sync_bad_piggies_3d(
             let x1 = o[0] + (GRID_W as f32 - 0.5);
             let y0 = o[1] - 0.5;
             let y1 = o[1] + (GRID_H as f32 - 0.5);
-            for gz in [-0.52_f32, 0.52] {
-                for c in 0..=GRID_W {
-                    let x = x0 + c as f32 * CELL_SIZE;
-                    spawn_beam(p, &a.cube, &a.mat_grid_line, Vec3::new(x, y0, gz), Vec3::new(x, y1, gz), 0.032);
-                }
-                for r in 0..=GRID_H {
-                    let y = y0 + r as f32 * CELL_SIZE;
-                    spawn_beam(p, &a.cube, &a.mat_grid_line, Vec3::new(x0, y, gz), Vec3::new(x1, y, gz), 0.032);
-                }
-                for c in 0..=GRID_W {
-                    for r in 0..=GRID_H {
-                        p.spawn((Mesh3d(a.sphere.clone()), MeshMaterial3d(a.mat_grid_node.clone()), Transform::from_xyz(x0 + c as f32 * CELL_SIZE, y0 + r as f32 * CELL_SIZE, gz).with_scale(Vec3::splat(0.10))));
-                    }
+            // Crisp single-layer translucent blueprint tiles (no confusing double-layer wireframe!)
+            for r in 0..GRID_H {
+                for c in 0..GRID_W {
+                    let wp = g.cell_world_pos(c, r);
+                    let hovered = g.hover_cell == Some((c, r));
+                    let mat = if hovered && g.tool == BuildTool::Remove {
+                        a.mat_grid_cell_del.clone()
+                    } else if hovered {
+                        a.mat_grid_cell_hi.clone()
+                    } else {
+                        a.mat_grid_cell_bg.clone()
+                    };
+                    p.spawn((
+                        Mesh3d(a.quad.clone()),
+                        MeshMaterial3d(mat),
+                        Transform::from_xyz(wp[0], wp[1], -0.46)
+                            .with_scale(Vec3::splat(CELL_SIZE - 0.06)),
+                    ));
                 }
             }
             for c in 0..=GRID_W {
+                let x = x0 + c as f32 * CELL_SIZE;
+                spawn_beam(p, &a.cube, &a.mat_grid_line, Vec3::new(x, y0, -0.42), Vec3::new(x, y1, -0.42), 0.036);
+            }
+            for r in 0..=GRID_H {
+                let y = y0 + r as f32 * CELL_SIZE;
+                spawn_beam(p, &a.cube, &a.mat_grid_line, Vec3::new(x0, y, -0.42), Vec3::new(x1, y, -0.42), 0.036);
+            }
+            for c in 0..=GRID_W {
                 for r in 0..=GRID_H {
-                    if c == 0 || c == GRID_W || r == 0 || r == GRID_H {
-                        spawn_beam(p, &a.cube, &a.mat_grid_line, Vec3::new(x0 + c as f32 * CELL_SIZE, y0 + r as f32 * CELL_SIZE, -0.52), Vec3::new(x0 + c as f32 * CELL_SIZE, y0 + r as f32 * CELL_SIZE, 0.52), 0.025);
-                    }
+                    p.spawn((
+                        Mesh3d(a.sphere.clone()),
+                        MeshMaterial3d(a.mat_grid_node.clone()),
+                        Transform::from_xyz(x0 + c as f32 * CELL_SIZE, y0 + r as f32 * CELL_SIZE, -0.40)
+                            .with_scale(Vec3::splat(0.085)),
+                    ));
                 }
             }
             for part in &g.blueprint.parts {
@@ -1386,26 +1411,64 @@ pub(super) fn sync_bad_piggies_3d(
     });
 }
 
-fn pick_grid_cell_screen(
+fn pointer_blocked_by_hud(pos: Vec2, w: f32, h: f32, g: &BadPiggiesGame) -> bool {
+    let k = (w / DESIGN_W).min(h / DESIGN_H).max(0.45);
+    let ox = (w - DESIGN_W * k) * 0.5;
+    let oy = (h - DESIGN_H * k) * 0.5;
+    let dx = (pos.x - ox) / k;
+    let dy = (pos.y - oy) / k;
+    if g.level_drawer_open {
+        return true;
+    }
+    if g.sim.as_ref().is_some_and(|sim| sim.outcome != SimOutcome::Running) {
+        return true;
+    }
+    if dy <= 82.0 {
+        return true;
+    }
+    if !g.is_simulating() && dx <= 116.0 && dy >= 134.0 && dy <= 364.0 {
+        return true;
+    }
+    if dx >= 1478.0 && dy >= 246.0 && dy <= 434.0 {
+        return true;
+    }
+    if !g.is_simulating() && dy >= 584.0 && dx >= 240.0 && dx <= 1180.0 {
+        return true;
+    }
+    if dy >= 638.0 && (dx <= 360.0 || dx >= 1142.0) {
+        return true;
+    }
+    if g.is_simulating() && dy >= 514.0 && dx >= 1060.0 {
+        return true;
+    }
+    false
+}
+
+fn ray_to_grid_cell(
     game: &BadPiggiesGame,
     camera: &Camera,
     cam_xf: &GlobalTransform,
     cursor_px: Vec2,
-    max_px: f32,
 ) -> Option<(usize, usize)> {
-    let mut best: Option<(f32, usize, usize)> = None;
-    for r in 0..GRID_H {
-        for c in 0..GRID_W {
-            let wp = game.cell_world_pos(c, r);
-            if let Ok(sp) = camera.world_to_viewport(cam_xf, Vec3::new(wp[0], wp[1], 0.0)) {
-                let d = sp.distance(cursor_px);
-                if d <= max_px && best.is_none_or(|(bd, _, _)| d < bd) {
-                    best = Some((d, c, r));
-                }
-            }
-        }
+    let ray = camera.viewport_to_world(cam_xf, cursor_px).ok()?;
+    let d = *ray.direction;
+    if d.z.abs() < 1e-4 {
+        return None;
     }
-    best.map(|(_, c, r)| (c, r))
+    let t = -ray.origin.z / d.z;
+    if t <= 0.0 {
+        return None;
+    }
+    let hit = ray.origin + d * t;
+    let o = game.grid_origin();
+    let gx = (hit.x - o[0]) / CELL_SIZE;
+    let gy = (hit.y - o[1]) / CELL_SIZE;
+    if gx < -0.68 || gx > GRID_W as f32 - 0.32 || gy < -0.68 || gy > GRID_H as f32 - 0.32 {
+        return None;
+    }
+    let col = gx.round().clamp(0.0, (GRID_W - 1) as f32) as usize;
+    let row = gy.round().clamp(0.0, (GRID_H - 1) as f32) as usize;
+    Some((col, row))
 }
 
 pub(super) fn bad_piggies_input(
@@ -1415,14 +1478,15 @@ pub(super) fn bad_piggies_input(
     touches: Res<Touches>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
-    btn_q: Query<&Interaction, With<Button>>,
     mut state: ResMut<BadPiggiesSceneState>,
     mut s: ResMut<Session>,
 ) {
     if s.mode != GameMode::BadPiggies || s.library_open || s.help_open {
         state.orbit_dragging = false;
         state.active_touch = None;
+        state.last_paint_cell = None;
         state.pinch_dist = None;
+        state.pinch_mid = None;
         wheels.clear();
         return;
     }
@@ -1456,57 +1520,88 @@ pub(super) fn bad_piggies_input(
     }
 
     let (Ok(window), Ok((camera, cam_xf))) = (windows.single(), cameras.single()) else { return };
-    let over_ui = btn_q.iter().any(|i| *i != Interaction::None);
-    let k = (window.width() / DESIGN_W).min(window.height() / DESIGN_H);
-    let cell_px = (42.0 * k).max(26.0);
+    let w = window.width();
+    let h = window.height();
 
+    if touches.iter_just_canceled().next().is_some() {
+        state.active_touch = None;
+        state.last_paint_cell = None;
+        state.pinch_dist = None;
+        state.pinch_mid = None;
+    }
+
+    // Touch controls (mutually exclusive with mouse):
+    // - 1 finger in build mode: 100% dedicated to blueprint grid (tap to place/rotate/remove, slide to paint!)
+    // - 2 fingers: pinch zoom + drag midpoint to orbit 3D camera
     let pts: Vec<_> = touches.iter().collect();
+    let touch_active = !pts.is_empty()
+        || state.active_touch.is_some()
+        || touches.iter_just_released().next().is_some()
+        || touches.iter_just_canceled().next().is_some();
+
     if pts.len() >= 2 {
-        let d = pts[0].position().distance(pts[1].position());
+        state.active_touch = None;
+        state.last_paint_cell = None;
+        let p0 = pts[0].position();
+        let p1 = pts[1].position();
+        let d = p0.distance(p1);
+        let mid = (p0 + p1) * 0.5;
         if let Some(prev) = state.pinch_dist {
             if d > 10.0 && prev > 10.0 { s.bad_piggies.zoom_by((prev / d).clamp(0.85, 1.18)); }
         }
+        if let Some(prev_mid) = state.pinch_mid {
+            let delta = mid - prev_mid;
+            s.bad_piggies.orbit_by(-delta.x * 0.006, delta.y * 0.0045);
+        }
         state.pinch_dist = Some(d);
-        state.active_touch = None;
-        return;
+        state.pinch_mid = Some(mid);
     } else {
         state.pinch_dist = None;
-    }
-
-    if let Some(tid) = state.active_touch {
-        if let Some(t) = touches.get_pressed(tid) {
-            let delta = t.position() - state.last_cursor;
-            if delta.length() > 3.0 {
-                state.touch_moved = true;
-                s.bad_piggies.orbit_by(-delta.x * 0.0075, delta.y * 0.0055);
-            }
-            state.last_cursor = t.position();
-        } else {
-            if !state.touch_moved && !s.bad_piggies.is_simulating() && !s.bad_piggies.level_drawer_open {
-                if let Some((c, r)) = pick_grid_cell_screen(&s.bad_piggies, camera, cam_xf, state.last_cursor, cell_px) {
-                    s.bad_piggies.click_grid_cell(c, r);
-                    if s.bad_piggies.ui_dirty { s.bad_piggies.ui_dirty = false; s.ui_dirty = true; }
+        state.pinch_mid = None;
+        if state.active_touch.is_none() {
+            if let Some(t) = touches.iter_just_pressed().next() {
+                let p = t.position();
+                if !pointer_blocked_by_hud(p, w, h, &s.bad_piggies) && !s.bad_piggies.is_simulating() {
+                    if let Some((c, r)) = ray_to_grid_cell(&s.bad_piggies, camera, cam_xf, p) {
+                        state.active_touch = Some(t.id());
+                        state.last_paint_cell = Some((c, r));
+                        s.bad_piggies.click_grid_cell(c, r);
+                        if s.bad_piggies.ui_dirty { s.bad_piggies.ui_dirty = false; s.ui_dirty = true; }
+                    }
                 }
             }
-            state.active_touch = None;
         }
-        return;
+        if let Some(tid) = state.active_touch {
+            if let Some(t) = touches.get_pressed(tid) {
+                if !s.bad_piggies.is_simulating() {
+                    if let Some((c, r)) = ray_to_grid_cell(&s.bad_piggies, camera, cam_xf, t.position()) {
+                        if state.last_paint_cell != Some((c, r)) {
+                            state.last_paint_cell = Some((c, r));
+                            s.bad_piggies.place_or_paint_cell(c, r);
+                            if s.bad_piggies.ui_dirty { s.bad_piggies.ui_dirty = false; s.ui_dirty = true; }
+                        }
+                    }
+                }
+            } else {
+                state.active_touch = None;
+                state.last_paint_cell = None;
+            }
+        }
     }
-    if !over_ui {
-        if let Some(t) = touches.iter_just_pressed().next() {
-            state.active_touch = Some(t.id());
-            state.last_cursor = t.position();
-            state.touch_moved = false;
-            return;
-        }
+
+    if touch_active {
+        return;
     }
 
     let Some(cursor) = window.cursor_position() else { return };
-    if !s.bad_piggies.is_simulating() && !s.bad_piggies.level_drawer_open && !over_ui {
-        s.bad_piggies.hover_cell = pick_grid_cell_screen(&s.bad_piggies, camera, cam_xf, cursor, cell_px);
+    let blocked = pointer_blocked_by_hud(cursor, w, h, &s.bad_piggies);
+    if !s.bad_piggies.is_simulating() && !blocked {
+        s.bad_piggies.hover_cell = ray_to_grid_cell(&s.bad_piggies, camera, cam_xf, cursor);
+    } else {
+        s.bad_piggies.hover_cell = None;
     }
 
-    if mouse.just_pressed(MouseButton::Right) && !over_ui {
+    if mouse.just_pressed(MouseButton::Right) && !blocked {
         state.last_cursor = cursor;
         state.right_dragged = false;
         state.orbit_dragging = true;
@@ -1522,8 +1617,8 @@ pub(super) fn bad_piggies_input(
         return;
     }
     if mouse.just_released(MouseButton::Right) {
-        if !state.right_dragged && !over_ui && !s.bad_piggies.is_simulating() {
-            if let Some((c, r)) = pick_grid_cell_screen(&s.bad_piggies, camera, cam_xf, cursor, cell_px) {
+        if !state.right_dragged && !blocked && !s.bad_piggies.is_simulating() {
+            if let Some((c, r)) = ray_to_grid_cell(&s.bad_piggies, camera, cam_xf, cursor) {
                 s.bad_piggies.remove_at(c, r);
                 if s.bad_piggies.ui_dirty { s.bad_piggies.ui_dirty = false; s.ui_dirty = true; }
             }
@@ -1532,22 +1627,24 @@ pub(super) fn bad_piggies_input(
         return;
     }
 
-    if mouse.just_pressed(MouseButton::Left) && !over_ui {
+    // Left mouse in build mode: 100% dedicated to grid (never spins camera on miss!)
+    if mouse.just_pressed(MouseButton::Left) && !blocked && !s.bad_piggies.is_simulating() {
         state.last_cursor = cursor;
-        if !s.bad_piggies.is_simulating() && !s.bad_piggies.level_drawer_open {
-            if let Some((c, r)) = pick_grid_cell_screen(&s.bad_piggies, camera, cam_xf, cursor, cell_px) {
-                s.bad_piggies.click_grid_cell(c, r);
+        if let Some((c, r)) = ray_to_grid_cell(&s.bad_piggies, camera, cam_xf, cursor) {
+            state.last_paint_cell = Some((c, r));
+            s.bad_piggies.click_grid_cell(c, r);
+            if s.bad_piggies.ui_dirty { s.bad_piggies.ui_dirty = false; s.ui_dirty = true; }
+        }
+    } else if mouse.pressed(MouseButton::Left) && state.last_paint_cell.is_some() && !s.bad_piggies.is_simulating() {
+        if let Some((c, r)) = ray_to_grid_cell(&s.bad_piggies, camera, cam_xf, cursor) {
+            if state.last_paint_cell != Some((c, r)) {
+                state.last_paint_cell = Some((c, r));
+                s.bad_piggies.place_or_paint_cell(c, r);
                 if s.bad_piggies.ui_dirty { s.bad_piggies.ui_dirty = false; s.ui_dirty = true; }
-                return;
             }
         }
-        state.orbit_dragging = true;
-    } else if state.orbit_dragging && mouse.pressed(MouseButton::Left) {
-        let delta = cursor - state.last_cursor;
-        state.last_cursor = cursor;
-        s.bad_piggies.orbit_by(-delta.x * 0.0075, delta.y * 0.0055);
     } else if mouse.just_released(MouseButton::Left) {
-        state.orbit_dragging = false;
+        state.last_paint_cell = None;
     }
 }
 
@@ -1702,6 +1799,7 @@ pub(super) fn bad_piggies_ui(
 
             // Top-Right Action Controls
             if !is_sim {
+                hud_btn(root, art, "示范", BadPiggiesAction::LoadReference, 1028.0, 18.0, 74.0, 50.0, ox, oy, k, BLUE_ACTIVE, CYAN_GLOW, TEXT_WHITE, 15.0, 13.0);
                 hud_btn(root, art, "撤销", BadPiggiesAction::Undo, 1110.0, 18.0, 82.0, 50.0, ox, oy, k, HUD_NAVY, HUD_BORDER, TEXT_WHITE, 15.0, 13.0);
                 hud_btn(root, art, "清空", BadPiggiesAction::Clear, 1202.0, 18.0, 82.0, 50.0, ox, oy, k, HUD_NAVY, HUD_BORDER, TEXT_WHITE, 15.0, 13.0);
                 hud_btn(root, art, "▶ 发车测试", BadPiggiesAction::StartSim, 1296.0, 18.0, 248.0, 52.0, ox, oy, k, GREEN_BTN, GREEN_EDGE, TEXT_WHITE, 20.0, 14.0);
@@ -1720,10 +1818,10 @@ pub(super) fn bad_piggies_ui(
                 });
             }
 
-            // Bottom-Left 3D Orbit Hint Pill
+            // Bottom-Left Touch Hint Pill
             let hint_l = panel(root, 24.0, 650.0, 316.0, 50.0, ox, oy, k, HUD_NAVY, CYAN_GLOW, 13.0);
             root.commands().entity(hint_l).with_children(|lg| {
-                lg.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(18.0 * k), top: Val::Px(16.0 * k), ..default() }, Text::new("拖动3D旋转 · 滚轮/双指缩放"), TextFont { font: art.font.clone(), font_size: 13.5 * k, ..default() }, TextColor(TEXT_WHITE)));
+                lg.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(18.0 * k), top: Val::Px(16.0 * k), ..default() }, Text::new("点/滑网格拼车 · 双指缩放/环视"), TextFont { font: art.font.clone(), font_size: 13.5 * k, ..default() }, TextColor(TEXT_WHITE)));
             });
 
             // Bottom-Right 3-Mode Camera Preset Switcher
@@ -1890,9 +1988,19 @@ pub(super) fn bad_piggies_ui(
             }
 
             if let Some((msg, _)) = &g.toast {
-                let te = panel(root, (DESIGN_W - 380.0) * 0.5, 86.0, 380.0, 42.0, ox, oy, k, HUD_DEEP, GOLD_STAR, 14.0);
+                let te = panel(root, (DESIGN_W - 420.0) * 0.5, 86.0, 420.0, 44.0, ox, oy, k, HUD_DEEP, GOLD_STAR, 14.0);
                 root.commands().entity(te).with_children(|t| {
-                    t.spawn((Node { width: Val::Percent(100.0), height: Val::Percent(100.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() }, Text::new(msg.as_str()), TextFont { font: art.font.clone(), font_size: 15.0 * k, ..default() }, TextColor(TEXT_WHITE)));
+                    t.spawn(Node {
+                        width: Val::Percent(100.0),
+                        height: Val::Percent(100.0),
+                        display: Display::Flex,
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    })
+                    .with_children(|c| {
+                        c.spawn((Text::new(msg.as_str()), TextFont { font: art.font.clone(), font_size: 15.0 * k, ..default() }, TextColor(TEXT_WHITE)));
+                    });
                 });
             }
 
