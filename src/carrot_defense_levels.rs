@@ -7,34 +7,75 @@ pub const LEVELS_PER_CHAPTER: usize = 12;
 pub const TOTAL_LEVELS: usize = TOTAL_CHAPTERS * LEVELS_PER_CHAPTER;
 pub const CARROT_MAX_HP: i32 = 10;
 
-// Design-space battlefield grid coordinates (1568×720 mobile landscape, NO bottom bar!)
+// Design-space 2.5D isometric battlefield grid coordinates (1568×720 mobile landscape, NO bottom bar!)
+// Board corners for (col, row) in [0..12] × [0..7]:
+//   (0, 0) = (78, 298)   (0, 7) = (596, 77.5)
+//   (12,0) = (966, 676)  (12,7) = (1484, 455.5)
 pub const DESIGN_W: f32 = 1568.0;
 pub const DESIGN_H: f32 = 720.0;
-pub const GRID_X0: f32 = 124.0;
-pub const GRID_Y0: f32 = 82.0;
-pub const CELL_W: f32 = 110.0;
-pub const CELL_H: f32 = 86.0;
+pub const ISO_OX: f32 = 78.0;
+pub const ISO_OY: f32 = 298.0;
+pub const ISO_UX: f32 = 74.0;
+pub const ISO_UY: f32 = 31.5;
+pub const ISO_VX: f32 = 74.0;
+pub const ISO_VY: f32 = -31.5;
+/// Legacy logical cell reference used for HUD/popup height offsets.
+pub const CELL_H: f32 = 63.0;
+/// Ground-plane scale: 1 grid cell = 100.0 symmetric distance units.
+pub const ISO_CELL_UNITS: f32 = 100.0;
 
 #[inline]
-pub fn cell_center(col: u8, row: u8) -> (f32, f32) {
+pub fn grid_to_screen(cf: f32, rf: f32) -> (f32, f32) {
     (
-        GRID_X0 + (col as f32 + 0.5) * CELL_W,
-        GRID_Y0 + (row as f32 + 0.5) * CELL_H,
+        ISO_OX + cf * ISO_UX + rf * ISO_VX,
+        ISO_OY + cf * ISO_UY + rf * ISO_VY,
     )
 }
 
 #[inline]
+pub fn screen_to_grid(dx: f32, dy: f32) -> (f32, f32) {
+    let rx = dx - ISO_OX;
+    let ry = dy - ISO_OY;
+    let det = ISO_UX * ISO_VY - ISO_VX * ISO_UY;
+    let cf = (rx * ISO_VY - ry * ISO_VX) / det;
+    let rf = (ISO_UX * ry - ISO_UY * rx) / det;
+    (cf, rf)
+}
+
+#[inline]
+pub fn cell_center(col: u8, row: u8) -> (f32, f32) {
+    grid_to_screen(col as f32 + 0.5, row as f32 + 0.5)
+}
+
+#[inline]
 pub fn point_to_cell(dx: f32, dy: f32) -> Option<(u8, u8)> {
-    if dx < GRID_X0 || dy < GRID_Y0 {
+    let (cf, rf) = screen_to_grid(dx, dy);
+    if cf < 0.0 || rf < 0.0 {
         return None;
     }
-    let c = ((dx - GRID_X0) / CELL_W).floor() as isize;
-    let r = ((dy - GRID_Y0) / CELL_H).floor() as isize;
+    let c = cf.floor() as isize;
+    let r = rf.floor() as isize;
     if (0..GRID_COLS as isize).contains(&c) && (0..GRID_ROWS as isize).contains(&r) {
         Some((c as u8, r as u8))
     } else {
         None
     }
+}
+
+/// Convert two screen-space points to symmetric ground-plane distance units (1 cell = 100.0).
+#[inline]
+pub fn iso_ground_dist(x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
+    let (c0, r0) = screen_to_grid(x0, y0);
+    let (c1, r1) = screen_to_grid(x1, y1);
+    (c1 - c0).hypot(r1 - r0) * ISO_CELL_UNITS
+}
+
+/// Return exact screen-space ellipse radii (rx, ry) matching `iso_ground_dist <= range`.
+#[inline]
+pub fn iso_range_radii(range: f32) -> (f32, f32) {
+    let cells = range / ISO_CELL_UNITS;
+    let s2 = std::f32::consts::SQRT_2;
+    (cells * ISO_UX * s2, cells * ISO_UY * s2)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -214,22 +255,22 @@ impl TurretKind {
         (self.total_invested(level) * 8 + 5) / 10
     }
 
-    /// Attack range in design pixels (1568×720 space)
+    /// Attack range in symmetric isometric ground-plane units (1 cell = 100.0).
     pub fn range(self, level: u8) -> f32 {
         let base = match self {
-            TurretKind::Bottle => 185.0,
-            TurretKind::IceStar => 165.0,
-            TurretKind::Sunflower => 155.0,
-            TurretKind::Rocket => 260.0,
-            TurretKind::Fan => 210.0,
-            TurretKind::Poison => 190.0,
-            TurretKind::MagicBall => 205.0,
-            TurretKind::Octopus => 175.0,
+            TurretKind::Bottle => 210.0,
+            TurretKind::IceStar => 185.0,
+            TurretKind::Sunflower => 170.0,
+            TurretKind::Rocket => 295.0,
+            TurretKind::Fan => 235.0,
+            TurretKind::Poison => 215.0,
+            TurretKind::MagicBall => 230.0,
+            TurretKind::Octopus => 195.0,
         };
         let bonus = match level {
             1 => 0.0,
-            2 => 26.0,
-            _ => 54.0,
+            2 => 28.0,
+            _ => 58.0,
         };
         base + bonus
     }
@@ -333,6 +374,7 @@ pub enum MonsterKind {
     Pink,
     Purple,
     BlueFast,
+    Green,
     Boss,
 }
 
@@ -342,7 +384,8 @@ impl MonsterKind {
             MonsterKind::Pink => 0,
             MonsterKind::Purple => 1,
             MonsterKind::BlueFast => 2,
-            MonsterKind::Boss => 3,
+            MonsterKind::Green => 3,
+            MonsterKind::Boss => 4,
         }
     }
 
@@ -351,6 +394,7 @@ impl MonsterKind {
             MonsterKind::Pink => 1.32,
             MonsterKind::Purple => 1.02,
             MonsterKind::BlueFast => 1.88,
+            MonsterKind::Green => 1.46,
             MonsterKind::Boss => 0.62,
         }
     }
@@ -360,6 +404,7 @@ impl MonsterKind {
             MonsterKind::Pink => 1.0,
             MonsterKind::Purple => 1.65,
             MonsterKind::BlueFast => 0.78,
+            MonsterKind::Green => 1.25,
             MonsterKind::Boss => 9.5,
         }
     }
@@ -369,6 +414,7 @@ impl MonsterKind {
             MonsterKind::Pink => 14,
             MonsterKind::Purple => 20,
             MonsterKind::BlueFast => 18,
+            MonsterKind::Green => 16,
             MonsterKind::Boss => 220,
         }
     }
@@ -378,6 +424,7 @@ impl MonsterKind {
             MonsterKind::Pink => "carrot_defense/monster_pink.webp",
             MonsterKind::Purple => "carrot_defense/monster_purple.webp",
             MonsterKind::BlueFast => "carrot_defense/monster_blue.webp",
+            MonsterKind::Green => "carrot_defense/monster_green.webp",
             MonsterKind::Boss => "carrot_defense/monster_boss.webp",
         }
     }
@@ -711,13 +758,15 @@ pub fn wave_composition(def: &LevelDef, wave_num: u32) -> Vec<(MonsterKind, f32)
         return out;
     }
 
-    let count = (5 + (w as usize / 2) + def.chapter).min(12);
+    let count = (6 + (w as usize / 2) + def.chapter).min(12);
     for i in 0..count {
-        let kind = match (w % 4, i % 3) {
+        let kind = match (w % 4, i % 4) {
+            (_, 3) => MonsterKind::Green,
             (0, 0) => MonsterKind::Purple,
             (2, _) if i % 2 == 0 => MonsterKind::BlueFast,
             (3, 1) => MonsterKind::Purple,
-            _ if w >= 5 && i % 4 == 2 => MonsterKind::BlueFast,
+            _ if i % 4 == 2 => MonsterKind::BlueFast,
+            _ if i % 4 == 1 && w >= 2 => MonsterKind::Purple,
             _ => MonsterKind::Pink,
         };
         out.push((kind, base_hp * kind.hp_mult()));

@@ -1,7 +1,9 @@
 //! 《魂斗罗 · 铁血重制》实时 2.5D 地形、爆炸吊桥、五路散弹等离子球与爆炸特效画布。
 
-use crate::contra_game::{BridgeState, BulletOwner, ContraGame, ExplosionKind};
-use crate::contra_levels::{ContraWeapon, PlatformKind, DESIGN_H, DESIGN_W};
+use crate::contra_game::{
+    leg_fk_world, BridgeState, BulletOwner, ContraGame, ExplosionKind, RIG_SCALE,
+};
+use crate::contra_levels::{ContraWeapon, EnemyKind, PlatformKind, DESIGN_H, DESIGN_W};
 
 pub const CT_CW: u32 = 1176;
 pub const CT_CH: u32 = 540;
@@ -153,6 +155,125 @@ fn draw_ring(
                 add_px(buf, icx + ox, icy + oy, r, g, b, k);
             }
         }
+    }
+}
+
+fn fill_ellipse(buf: &mut [u8], cx: f32, cy: f32, rx: f32, ry: f32, r: u8, g: u8, b: u8, a: f32) {
+    let ix0 = (cx - rx).floor().max(0.0) as i32;
+    let ix1 = (cx + rx).ceil().min(CT_CW as f32) as i32;
+    let iy0 = (cy - ry).floor().max(0.0) as i32;
+    let iy1 = (cy + ry).ceil().min(CT_CH as f32) as i32;
+    for y in iy0..iy1 {
+        let ny = (y as f32 - cy) / ry.max(0.5);
+        for x in ix0..ix1 {
+            let nx = (x as f32 - cx) / rx.max(0.5);
+            if nx * nx + ny * ny <= 1.0 {
+                blend_px(buf, x, y, r, g, b, a);
+            }
+        }
+    }
+}
+
+fn draw_shaded_limb(
+    buf: &mut [u8],
+    p0: (f32, f32),
+    p1: (f32, f32),
+    w0: f32,
+    w1: f32,
+    base: [u8; 3],
+    hi: [u8; 3],
+    outline: [u8; 3],
+    camo: bool,
+) {
+    let dx = p1.0 - p0.0;
+    let dy = p1.1 - p0.1;
+    let len = (dx * dx + dy * dy).sqrt().max(1.0);
+    let nx = -dy / len;
+    let ny = dx / len;
+    let steps = (len * 1.15).ceil() as i32;
+    let dark = [
+        base[0].saturating_sub(28),
+        base[1].saturating_sub(26),
+        base[2].saturating_sub(20),
+    ];
+    // Contour pass
+    for i in 0..=steps {
+        let t = i as f32 / steps.max(1) as f32;
+        let cx = p0.0 + dx * t;
+        let cy = p0.1 + dy * t;
+        let hw = w0 + (w1 - w0) * t + 1.4;
+        fill_ellipse(buf, cx, cy, hw, hw, outline[0], outline[1], outline[2], 0.92);
+    }
+    // Shaded cylinder body pass
+    for i in 0..=steps {
+        let t = i as f32 / steps.max(1) as f32;
+        let cx = p0.0 + dx * t;
+        let cy = p0.1 + dy * t;
+        let hw = w0 + (w1 - w0) * t;
+        fill_ellipse(buf, cx, cy, hw, hw, dark[0], dark[1], dark[2], 1.0);
+        fill_ellipse(buf, cx - nx * hw * 0.14, cy - ny * hw * 0.14, hw * 0.84, hw * 0.84, base[0], base[1], base[2], 1.0);
+        if camo && (i == steps / 3 || i == steps * 2 / 3) {
+            let side = if i == steps / 3 { -0.22 } else { 0.22 };
+            fill_ellipse(buf, cx + nx * hw * side, cy + ny * hw * side, hw * 0.56, hw * 0.42, base[0].saturating_sub(18), base[1].saturating_sub(15), base[2].saturating_sub(16), 0.78);
+        } else if !camo && (i == steps / 3 || i == steps * 2 / 3) {
+            draw_line_thick(buf, cx - nx * hw * 0.72, cy - ny * hw * 0.72, cx + nx * hw * 0.72, cy + ny * hw * 0.72, 1.0, 48, 12, 12, 0.75, false);
+        }
+        fill_ellipse(buf, cx - nx * hw * 0.34, cy - ny * hw * 0.34, hw * 0.34, hw * 0.34, hi[0], hi[1], hi[2], 0.78);
+    }
+}
+
+fn draw_combat_boot(buf: &mut [u8], ankle: (f32, f32), angle_deg: f32, s: f32, facing: f32, dark: bool) {
+    let rad = angle_deg.to_radians();
+    let ca = rad.cos();
+    let sa = rad.sin();
+    let tf = |lx: f32, ly: f32| -> (f32, f32) {
+        (ankle.0 + (lx * ca - ly * sa) * s * facing, ankle.1 + (lx * sa + ly * ca) * s)
+    };
+    let body = if dark { [50, 38, 28] } else { [92, 70, 50] };
+    let hi = if dark { [96, 76, 58] } else { [158, 128, 96] };
+    let p_heel = tf(-6.0, 3.0);
+    let p_toe = tf(16.0, 4.0);
+    draw_line_thick(buf, p_heel.0, p_heel.1, p_toe.0, p_toe.1, 6.2 * s, 22, 18, 14, 0.94, false);
+    draw_line_thick(buf, p_heel.0, p_heel.1, p_toe.0, p_toe.1, 4.8 * s, body[0], body[1], body[2], 1.0, false);
+    let p_top = tf(1.0, -5.0);
+    draw_line_thick(buf, p_heel.0, p_heel.1, p_top.0, p_top.1, 5.2 * s, body[0], body[1], body[2], 1.0, false);
+    // Sole ridge & sunlit leather toe
+    draw_line_thick(buf, tf(-7.0, 7.5).0, tf(-7.0, 7.5).1, tf(17.0, 8.0).0, tf(17.0, 8.0).1, 1.8 * s, 22, 18, 14, 1.0, false);
+    draw_line_thick(buf, tf(4.0, 0.0).0, tf(4.0, 0.0).1, tf(14.0, 3.0).0, tf(14.0, 3.0).1, 1.5 * s, hi[0], hi[1], hi[2], 0.88, false);
+}
+
+fn draw_arc_segment(buf: &mut [u8], cx: f32, cy: f32, r: f32, start_deg: f32, end_deg: f32, thick: f32, col: [u8; 3], alpha: f32) {
+    let steps = 28;
+    for i in 0..steps {
+        let t0 = i as f32 / steps as f32;
+        let t1 = (i + 1) as f32 / steps as f32;
+        let a0 = (start_deg + (end_deg - start_deg) * t0).to_radians();
+        let a1 = (start_deg + (end_deg - start_deg) * t1).to_radians();
+        let fade = (t0 * std::f32::consts::PI).sin().max(0.0) * alpha;
+        draw_line_thick(
+            buf,
+            cx + a0.cos() * r,
+            cy + a0.sin() * r,
+            cx + a1.cos() * r,
+            cy + a1.sin() * r,
+            thick,
+            col[0],
+            col[1],
+            col[2],
+            fade,
+            false,
+        );
+    }
+}
+
+fn draw_headband_ribbon(buf: &mut [u8], nodes: &[[f32; 2]; 4], cam_x: f32, cam_y: f32) {
+    for i in 0..3 {
+        let p0 = to_px(nodes[i][0], nodes[i][1], cam_x, cam_y);
+        let p1 = to_px(nodes[i + 1][0], nodes[i + 1][1], cam_x, cam_y);
+        let hw = (3.4 - i as f32 * 0.72).max(1.2);
+        let r = 212u8.saturating_sub(i as u8 * 14);
+        draw_line_thick(buf, p0.0, p0.1, p1.0, p1.1, hw, r, 28, 24, 0.98, false);
+        draw_line_thick(buf, p0.0, p0.1 - hw * 0.45, p1.0, p1.1 - hw * 0.45, hw * 0.34, 255, 96, 70, 0.88, false);
     }
 }
 
@@ -450,14 +571,140 @@ pub fn render_contra_canvas(game: &ContraGame, buf: &mut [u8]) {
         }
     }
 
-    // 4. Hero golden Barrier shield & rifle muzzle flash
+    // 4. Articulated V3 Character Limbs, Headband Ribbon, Contact Shadows, Somersault Arcs & Particles!
+    // 4a. Red Falcon Trooper Articulated Segmented Crimson Armor Legs (rope-free!)
+    for e in &game.enemies {
+        if !e.alive || e.kind == EnemyKind::Turret || e.kind == EnemyKind::Flier {
+            continue;
+        }
+        let ex = e.x;
+        let ey = e.y;
+        let ef = e.facing;
+        let s = RIG_SCALE * 0.86;
+        let sc = (SX + SY) * 0.5;
+        let hip_y = if e.kneeling { ey - 38.0 * s } else { ey - 60.0 * s };
+        let sh_p = to_px(ex, ey, cam_x, cam_y);
+        fill_ellipse(buf, sh_p.0, sh_p.1 + 1.0, 22.0, 4.0, 0, 0, 0, 0.38);
+        let hip = (ex, hip_y);
+        let hp_px = to_px(hip.0, hip.1, cam_x, cam_y);
+        if e.kneeling {
+            // Single-knee kneeling sniper stance!
+            let b_kn = to_px(ex - 20.0 * ef, ey - 8.0, cam_x, cam_y);
+            draw_shaded_limb(buf, hp_px, b_kn, 7.6 * sc, 5.8 * sc, [124, 24, 22], [182, 52, 44], [36, 12, 12], false);
+            draw_combat_boot(buf, b_kn, 78.0, 0.72 * sc, ef, true);
+            let f_kn = to_px(ex + 22.0 * ef, ey - 34.0, cam_x, cam_y);
+            let f_ak = to_px(ex + 20.0 * ef, ey - 6.0, cam_x, cam_y);
+            draw_shaded_limb(buf, hp_px, f_kn, 8.0 * sc, 6.2 * sc, [172, 34, 28], [228, 74, 58], [36, 12, 12], false);
+            draw_shaded_limb(buf, f_kn, f_ak, 6.2 * sc, 5.0 * sc, [148, 28, 24], [206, 62, 48], [36, 12, 12], false);
+            draw_combat_boot(buf, f_ak, 0.0, 0.76 * sc, ef, false);
+        } else {
+            let sp = e.phase.sin();
+            let (bk, ba) = leg_fk_world(hip, -42.0 * sp, -32.0, s, ef);
+            let (fk, fa) = leg_fk_world(hip, 42.0 * sp, -32.0, s, ef);
+            let bk_p = to_px(bk.0, bk.1, cam_x, cam_y);
+            let ba_p = to_px(ba.0, ba.1, cam_x, cam_y);
+            draw_shaded_limb(buf, hp_px, bk_p, 7.6 * sc, 6.0 * sc, [124, 24, 22], [182, 52, 44], [36, 12, 12], false);
+            draw_shaded_limb(buf, bk_p, ba_p, 6.0 * sc, 4.8 * sc, [108, 22, 20], [158, 42, 36], [36, 12, 12], false);
+            draw_combat_boot(buf, ba_p, -18.0 * sp, 0.74 * sc, ef, true);
+            let fk_p = to_px(fk.0, fk.1, cam_x, cam_y);
+            let fa_p = to_px(fa.0, fa.1, cam_x, cam_y);
+            draw_shaded_limb(buf, hp_px, fk_p, 8.0 * sc, 6.2 * sc, [172, 34, 28], [228, 74, 58], [36, 12, 12], false);
+            fill_ellipse(buf, fk_p.0, fk_p.1, 4.2 * sc, 4.2 * sc, 62, 66, 74, 1.0);
+            draw_shaded_limb(buf, fk_p, fa_p, 6.2 * sc, 5.0 * sc, [148, 28, 24], [206, 62, 48], [36, 12, 12], false);
+            draw_combat_boot(buf, fa_p, 18.0 * sp, 0.76 * sc, ef, false);
+        }
+    }
+
+    // 4b. Hero Contact Shadow, Articulated Camo Legs, Headband Ribbon & Somersault Smear Arcs!
+    let blink_hide = game.hero.invuln_t > 0.0 && ((game.time * 18.0) as i32) % 2 == 0;
+    if !blink_hide {
+        let hs = RIG_SCALE;
+        let hf = game.hero.facing;
+        let sc = (SX + SY) * 0.5;
+        if game.hero.diving {
+            // Only floating crimson headband + crown skimming the water surface!
+            draw_headband_ribbon(buf, &game.hero.ribbon, cam_x, cam_y);
+            let crown = to_px(game.hero.x, game.hero.y - 31.0, cam_x, cam_y);
+            fill_ellipse(buf, crown.0, crown.1, 9.0, 5.5, 182, 48, 38, 0.90);
+        } else if game.hero.jumping && !game.hero.grounded {
+            // Crescent speed-smear arcs tracing classic clockwise forward tucked somersault!
+            let hc = to_px(game.hero.x, game.hero.y - 46.0, cam_x, cam_y);
+            let cw_deg = -game.hero.somersault_angle.to_degrees();
+            draw_arc_segment(buf, hc.0, hc.1, 36.0, cw_deg - 150.0, cw_deg - 58.0, 3.0, [255, 198, 86], 0.72);
+            draw_arc_segment(buf, hc.0, hc.1, 44.0, cw_deg - 135.0, cw_deg - 72.0, 1.8, [255, 96, 52], 0.58);
+        } else if game.hero.prone_blend > 0.55 {
+            let base_y = game.hero.y - 12.0 * hs;
+            let sh_p = to_px(game.hero.x, game.hero.y, cam_x, cam_y);
+            fill_ellipse(buf, sh_p.0, sh_p.1 + 1.0, 48.0, 5.0, 0, 0, 0, 0.40);
+            let b0 = to_px(game.hero.x - 8.0 * hf, base_y - 3.0, cam_x, cam_y);
+            let b1 = to_px(game.hero.x - 42.0 * hf, base_y - 2.0, cam_x, cam_y);
+            let b2 = to_px(game.hero.x - 70.0 * hf, base_y + 2.0, cam_x, cam_y);
+            draw_shaded_limb(buf, b0, b1, 7.8 * sc, 6.2 * sc, [64, 72, 38], [98, 108, 56], [28, 24, 18], true);
+            draw_shaded_limb(buf, b1, b2, 6.2 * sc, 5.0 * sc, [52, 60, 32], [84, 92, 46], [28, 24, 18], true);
+            draw_combat_boot(buf, b2, 86.0, 0.78 * sc, hf, true);
+            let f0 = to_px(game.hero.x - 6.0 * hf, base_y, cam_x, cam_y);
+            let f1 = to_px(game.hero.x - 36.0 * hf, base_y - 9.0, cam_x, cam_y);
+            let f2 = to_px(game.hero.x - 58.0 * hf, base_y + 2.0, cam_x, cam_y);
+            draw_shaded_limb(buf, f0, f1, 8.2 * sc, 6.5 * sc, [86, 98, 48], [126, 138, 72], [28, 24, 18], true);
+            draw_shaded_limb(buf, f1, f2, 6.5 * sc, 5.2 * sc, [74, 84, 42], [112, 124, 64], [28, 24, 18], true);
+            draw_combat_boot(buf, f2, 82.0, 0.80 * sc, hf, false);
+            draw_headband_ribbon(buf, &game.hero.ribbon, cam_x, cam_y);
+        } else {
+            let anc = game.hero.anchors();
+            if !game.hero.in_water {
+                let sh_p = to_px(game.hero.x, game.hero.y, cam_x, cam_y);
+                fill_ellipse(buf, sh_p.0, sh_p.1 + 1.0, 26.0, 4.5, 0, 0, 0, 0.40);
+            }
+            let hp_p = to_px(anc.hip.0, anc.hip.1, cam_x, cam_y);
+            let (bk, ba) = leg_fk_world(anc.hip, game.hero.b_leg[0], game.hero.b_leg[1], hs, hf);
+            let (fk, fa) = leg_fk_world(anc.hip, game.hero.f_leg[0], game.hero.f_leg[1], hs, hf);
+            let bk_p = to_px(bk.0, bk.1, cam_x, cam_y);
+            let ba_p = to_px(ba.0, ba.1, cam_x, cam_y);
+            draw_shaded_limb(buf, hp_p, bk_p, 8.4 * sc, 6.6 * sc, [58, 66, 34], [92, 102, 52], [28, 24, 18], true);
+            draw_shaded_limb(buf, bk_p, ba_p, 6.6 * sc, 5.2 * sc, [48, 56, 30], [78, 86, 44], [28, 24, 18], true);
+            draw_combat_boot(buf, ba_p, game.hero.b_leg[2], 0.82 * sc, hf, true);
+
+            let fk_p = to_px(fk.0, fk.1, cam_x, cam_y);
+            let fa_p = to_px(fa.0, fa.1, cam_x, cam_y);
+            draw_shaded_limb(buf, hp_p, fk_p, 8.8 * sc, 7.0 * sc, [88, 98, 48], [132, 144, 76], [28, 24, 18], true);
+            // Tactical blue knee pad!
+            fill_ellipse(buf, fk_p.0, fk_p.1, 4.8 * sc, 4.8 * sc, 46, 62, 92, 1.0);
+            draw_shaded_limb(buf, fk_p, fa_p, 7.0 * sc, 5.6 * sc, [74, 86, 42], [118, 130, 68], [28, 24, 18], true);
+            draw_combat_boot(buf, fa_p, game.hero.f_leg[2], 0.86 * sc, hf, false);
+
+            // Live 4-node Verlet crimson headband ribbon behind head!
+            draw_headband_ribbon(buf, &game.hero.ribbon, cam_x, cam_y);
+        }
+    }
+
+    // 4c. Secondary FX: Dust Puffs, Brass Shell Casings, Rising Bubbles
+    for dp in &game.dusts {
+        let p = to_px(dp.x, dp.y, cam_x, cam_y);
+        let t = (dp.age / dp.max_age).clamp(0.0, 1.0);
+        let r = dp.radius * SX * (0.7 + t * 0.5);
+        let a = (1.0 - t) * 0.65;
+        fill_ellipse(buf, p.0, p.1, r * 1.15, r * 0.68, 224, 216, 196, a);
+        fill_ellipse(buf, p.0 - r * 0.55, p.1 + 1.5, r * 0.72, r * 0.48, 206, 198, 178, a * 0.82);
+    }
+    for sh in &game.shells {
+        let p = to_px(sh.x, sh.y, cam_x, cam_y);
+        let ca = sh.angle.cos() * 4.2;
+        let sa = sh.angle.sin() * 4.2;
+        draw_line_thick(buf, p.0 - ca, p.1 - sa, p.0 + ca, p.1 + sa, 1.6, 255, 214, 72, 0.96, false);
+    }
+    for bb in &game.bubbles {
+        let p = to_px(bb.x, bb.y, cam_x, cam_y);
+        draw_ring(buf, p.0, p.1, bb.r, 1.2, 216, 246, 255, 0.85);
+    }
+
+    // 4d. Hero golden Barrier shield & rifle muzzle flash
     let (hx, hy) = to_px(game.hero.x, game.hero.center_y(), cam_x, cam_y);
     if game.hero.barrier_t > 0.0 {
         let pulse = 0.88 + (time * 10.0).sin() * 0.12;
         draw_ring(buf, hx, hy, 42.0 * pulse, 5.0, 255, 216, 68, 0.85);
         draw_glow_disc(buf, hx, hy, 46.0 * pulse, 255, 196, 52, 0.24, 1.6, false);
     }
-    if game.hero.muzzle_t > 0.0 {
+    if game.hero.muzzle_t > 0.0 && !game.hero.diving {
         let (mwx, mwy) = game.hero.muzzle_pos();
         let (mx, my) = to_px(mwx, mwy, cam_x, cam_y);
         draw_glow_disc(buf, mx, my, 24.0, 248, 86, 20, 0.90, 1.4, false);

@@ -2,9 +2,9 @@
 //! 支持 60 关、8 种炮塔（1~3级）、障碍物集火爆金币 + 隐藏炮塔、暂停布阵、2倍速、金萝卜 + 道具全清双徽章。
 
 use crate::carrot_defense_levels::{
-    cell_center, level_def, point_to_cell, wave_composition, LevelDef, MonsterKind, PropKind,
-    TurretKind, CARROT_MAX_HP, GRID_COLS, GRID_ROWS, LEVELS_PER_CHAPTER, TOTAL_CHAPTERS,
-    TOTAL_LEVELS,
+    cell_center, iso_ground_dist, level_def, point_to_cell, wave_composition, LevelDef,
+    MonsterKind, PropKind, TurretKind, CARROT_MAX_HP, GRID_COLS, GRID_ROWS, LEVELS_PER_CHAPTER,
+    TOTAL_CHAPTERS, TOTAL_LEVELS,
 };
 use serde::{Deserialize, Serialize};
 
@@ -774,13 +774,13 @@ impl CarrotDefenseGame {
             if let Some(FocusTarget::Prop(pid)) = self.focus {
                 if let Some(p) = self.props.iter().find(|p| p.id == pid) {
                     let (px, py) = cell_center(p.col, p.row);
-                    if (px - tx).hypot(py - ty) <= range + 26.0 {
+                    if iso_ground_dist(tx, ty, px, py) <= range + 35.0 {
                         target_prop = Some((pid, px, py));
                     }
                 }
             } else if let Some(FocusTarget::Monster(mid)) = self.focus {
                 if let Some(m) = self.monsters.iter().find(|m| m.id == mid) {
-                    if (m.x - tx).hypot(m.y - ty) <= range {
+                    if iso_ground_dist(tx, ty, m.x, m.y) <= range {
                         target_mon = Some((mid, m.x, m.y));
                     }
                 }
@@ -790,7 +790,7 @@ impl CarrotDefenseGame {
             if target_prop.is_none() && target_mon.is_none() {
                 let mut best_dist = -1.0f32;
                 for m in &self.monsters {
-                    if (m.x - tx).hypot(m.y - ty) <= range && m.path_dist > best_dist {
+                    if iso_ground_dist(tx, ty, m.x, m.y) <= range && m.path_dist > best_dist {
                         best_dist = m.path_dist;
                         target_mon = Some((m.id, m.x, m.y));
                     }
@@ -849,7 +849,7 @@ impl CarrotDefenseGame {
                         duration: 0.34,
                     });
                     for m in &mut self.monsters {
-                        if (m.x - tx).hypot(m.y - ty) <= range {
+                        if iso_ground_dist(tx, ty, m.x, m.y) <= range {
                             m.hp -= dmg;
                             m.hit_flash = 0.7;
                             m.slow_factor = m.slow_factor.min(slow);
@@ -872,7 +872,7 @@ impl CarrotDefenseGame {
                         duration: 0.32,
                     });
                     for m in &mut self.monsters {
-                        if (m.x - tx).hypot(m.y - ty) <= range {
+                        if iso_ground_dist(tx, ty, m.x, m.y) <= range {
                             m.hp -= dmg;
                             m.hit_flash = 0.8;
                         }
@@ -883,7 +883,7 @@ impl CarrotDefenseGame {
                         .iter()
                         .filter(|p| {
                             let (px, py) = cell_center(p.col, p.row);
-                            (px - tx).hypot(py - ty) <= range + 22.0
+                            iso_ground_dist(tx, ty, px, py) <= range + 28.0
                         })
                         .map(|p| p.id)
                         .collect();
@@ -965,7 +965,7 @@ impl CarrotDefenseGame {
                             if hits >= max_targets {
                                 break;
                             }
-                            if (m.x - tx).hypot(m.y - ty) <= range {
+                            if iso_ground_dist(tx, ty, m.x, m.y) <= range {
                                 m.hp -= dmg;
                                 m.hit_flash = 0.85;
                                 self.fx.push(FxEnt {
@@ -1126,7 +1126,7 @@ impl CarrotDefenseGame {
                 duration: 0.28,
             });
             for m in &mut self.monsters {
-                if (m.x - ex).hypot(m.y - ey) <= rad {
+                if iso_ground_dist(ex, ey, m.x, m.y) <= rad * 1.15 {
                     m.hp -= dmg;
                     m.hit_flash = 0.7;
                 }
@@ -1241,6 +1241,8 @@ impl CarrotDefenseGame {
 
     fn finish_victory(&mut self) {
         self.outcome = CdOutcome::Victory;
+        self.selection = SelectionState::None;
+        self.focus = None;
         self.earned_medal = if self.carrot_hp >= CARROT_MAX_HP {
             CarrotMedal::Gold
         } else if self.carrot_hp >= 6 {
@@ -1267,6 +1269,8 @@ impl CarrotDefenseGame {
 
     /// QA helper to verify Victory modal rendering with real stats cleanly.
     pub fn trigger_victory_for_qa(&mut self) {
+        self.selection = SelectionState::None;
+        self.focus = None;
         self.wave = self.def.total_waves;
         self.spawn_queue.clear();
         self.monsters.clear();
@@ -1355,6 +1359,18 @@ mod tests {
         assert_eq!(g.props_cleared, 1);
         assert!(g.gold >= gold_before + PropKind::Chest.gold_reward());
         assert!(g.turret_at(chest.col, chest.row).is_some(), "hidden turret should spawn!");
+    }
+
+    #[test]
+    fn isometric_round_trip_matches_every_grid_cell() {
+        for r in 0..GRID_ROWS as u8 {
+            for c in 0..GRID_COLS as u8 {
+                let (cx, cy) = cell_center(c, r);
+                assert_eq!(point_to_cell(cx, cy), Some((c, r)), "round-trip failed at ({c},{r})");
+                assert!(cx > 60.0 && cx < 1510.0, "cell ({c},{r}) x out of bounds: {cx}");
+                assert!(cy > 70.0 && cy < 690.0, "cell ({c},{r}) y out of bounds: {cy}");
+            }
+        }
     }
 
     #[test]

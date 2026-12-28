@@ -61,6 +61,79 @@ pub struct ContraInput {
     pub drop_pressed: bool,
 }
 
+pub const RIG_SCALE: f32 = 1.04;
+const RIBBON_SEG_LEN: f32 = 15.0;
+
+#[inline]
+pub fn exp_smooth(cur: f32, target: f32, speed: f32, dt: f32) -> f32 {
+    cur + (target - cur) * (1.0 - (-speed * dt).exp())
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HeroAnchors {
+    pub hip: (f32, f32),
+    pub neck: (f32, f32),
+    pub shoulder: (f32, f32),
+    pub ribbon_anchor: (f32, f32),
+}
+
+#[derive(Clone, Debug)]
+pub struct DustFx {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    pub age: f32,
+    pub max_age: f32,
+    pub dir_x: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct ShellFx {
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub angle: f32,
+    pub age: f32,
+    pub max_age: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct BubbleFx {
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+    pub age: f32,
+    pub max_age: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct AfterimageFx {
+    pub x: f32,
+    pub y: f32,
+    pub angle_rad: f32,
+    pub facing: f32,
+    pub alpha: f32,
+}
+
+pub fn leg_fk_world(hip: (f32, f32), thigh_deg: f32, knee_deg: f32, s: f32, facing: f32) -> ((f32, f32), (f32, f32)) {
+    let a1 = thigh_deg.to_radians();
+    let knee = (hip.0 + a1.sin() * 34.0 * s * facing, hip.1 + a1.cos() * 34.0 * s);
+    let a2 = (thigh_deg + knee_deg).to_radians();
+    let ankle = (knee.0 + a2.sin() * 35.0 * s * facing, knee.1 + a2.cos() * 35.0 * s);
+    (knee, ankle)
+}
+
+fn boot_lowest_dy(hip_dy: f32, thigh_deg: f32, knee_deg: f32, boot_deg: f32, s: f32) -> f32 {
+    let (_, ankle) = leg_fk_world((0.0, hip_dy * s), thigh_deg, knee_deg, s, 1.0);
+    let rad = boot_deg.to_radians();
+    let sa = rad.sin();
+    let ca = rad.cos();
+    let y0 = ankle.1 + (-9.0 * sa + 12.0 * ca) * s;
+    let y1 = ankle.1 + (22.0 * sa + 12.0 * ca) * s;
+    y0.max(y1)
+}
+
 #[derive(Clone, Debug)]
 pub struct HeroState {
     pub x: f32,
@@ -76,6 +149,7 @@ pub struct HeroState {
     pub drop_through_t: f32,
     pub prone: bool,
     pub in_water: bool,
+    pub diving: bool,
     pub jumping: bool,
     pub somersault_angle: f32,
     pub invuln_t: f32,
@@ -87,11 +161,34 @@ pub struct HeroState {
     pub run_phase: f32,
     pub muzzle_t: f32,
     pub hit_flash: f32,
+    // V3 Articulated 60fps Rig State
+    pub hip_dy: f32,
+    pub torso_deg: f32,     // + = lean back (CCW facing right), - = lean forward (CW)
+    pub rifle_deg: f32,     // + = aim UP (CCW facing right), - = aim DOWN (CW)
+    pub head_deg: f32,
+    pub torso_sx: f32,
+    pub torso_sy: f32,
+    pub b_leg: [f32; 3],    // [thigh_deg, knee_deg, boot_deg]
+    pub f_leg: [f32; 3],
+    pub prone_blend: f32,
+    pub skid_t: f32,
+    pub antic_t: f32,
+    pub squash_t: f32,
+    pub recoil: f32,
+    pub hit_knock_t: f32,
+    pub prev_vx: f32,
+    pub was_grounded: bool,
+    pub last_step_idx: i32,
+    pub ribbon: [[f32; 2]; 4],
+    pub ribbon_prev: [[f32; 2]; 4],
+    pub ribbon_max_drift: f32,
 }
 
 impl HeroState {
     pub fn hitbox_height(&self) -> f32 {
-        if self.prone {
+        if self.diving {
+            20.0
+        } else if self.prone {
             HERO_PRONE_H
         } else {
             HERO_STAND_H
@@ -99,19 +196,122 @@ impl HeroState {
     }
 
     pub fn center_y(&self) -> f32 {
-        self.y - self.hitbox_height() * 0.5
+        if self.diving {
+            self.y + 8.0 // safely below horizontal surface tracers!
+        } else {
+            self.y - self.hitbox_height() * 0.5
+        }
+    }
+
+    pub fn anchors(&self) -> HeroAnchors {
+        let s = RIG_SCALE;
+        let f = self.facing;
+        if self.prone_blend > 0.55 {
+            let by = self.y - 12.0 * s;
+            return HeroAnchors {
+                hip: (self.x - 6.0 * s * f, by - 4.0 * s),
+                neck: (self.x + 34.0 * s * f, by - 16.0 * s),
+                shoulder: (self.x + 28.0 * s * f, by - 12.0 * s),
+                ribbon_anchor: (self.x + 26.0 * s * f, by - 30.0 * s),
+            };
+        }
+        let hip = (self.x, self.y + self.hip_dy * s);
+        let tr = -self.torso_deg.to_radians();
+        let tf_t = |lx: f32, ly: f32| -> (f32, f32) {
+            (
+                hip.0 + (lx * tr.cos() - ly * tr.sin()) * s * f,
+                hip.1 + (lx * tr.sin() + ly * tr.cos()) * s,
+            )
+        };
+        let neck = tf_t(4.0, -60.0 * self.torso_sy);
+        let shoulder = tf_t(-4.0, -44.0 * self.torso_sy);
+        let ribbon_anchor = if self.diving {
+            (self.x - 4.0 * f, self.y - 30.0)
+        } else {
+            (neck.0 - 11.0 * s * f, neck.1 - 16.0 * s)
+        };
+        HeroAnchors {
+            hip,
+            neck,
+            shoulder,
+            ribbon_anchor,
+        }
     }
 
     pub fn muzzle_pos(&self) -> (f32, f32) {
-        let base_y = if self.prone {
-            self.y - 24.0
-        } else if self.jumping {
-            self.y - 28.0
-        } else {
-            self.y - 84.0
-        };
-        let off_x = if self.jumping { 68.0 } else { 58.0 };
-        (self.x + self.aim_x * off_x, base_y + self.aim_y * 18.0)
+        if self.jumping && !self.grounded {
+            return (self.x + self.aim_x * 46.0, self.y - 46.0 + self.aim_y * 36.0);
+        }
+        let anc = self.anchors();
+        let aim_rad = self.aim_y.atan2(self.aim_x);
+        (
+            anc.shoulder.0 + aim_rad.cos() * 78.0,
+            anc.shoulder.1 + aim_rad.sin() * 78.0,
+        )
+    }
+
+    pub fn reset_ribbon(&mut self) {
+        let anc = self.anchors().ribbon_anchor;
+        for i in 0..4 {
+            let nx = anc.0 - i as f32 * RIBBON_SEG_LEN * self.facing;
+            let ny = anc.1 + i as f32 * 0.8;
+            self.ribbon[i] = [nx, ny];
+            self.ribbon_prev[i] = [nx, ny];
+        }
+    }
+
+    pub fn step_ribbon(&mut self, wind_x: f32, wind_y: f32, dt: f32, time_s: f32) {
+        let anc = self.anchors().ribbon_anchor;
+        let dx_j = anc.0 - self.ribbon[0][0];
+        let dy_j = anc.1 - self.ribbon[0][1];
+        if dx_j * dx_j + dy_j * dy_j > 38.0 * 38.0 {
+            for i in 0..4 {
+                self.ribbon[i][0] += dx_j;
+                self.ribbon[i][1] += dy_j;
+                self.ribbon_prev[i][0] += dx_j;
+                self.ribbon_prev[i][1] += dy_j;
+            }
+        }
+        self.ribbon[0] = [anc.0, anc.1];
+        self.ribbon_prev[0] = [anc.0, anc.1];
+        let drag = if self.diving { 0.78 } else { 0.82 };
+        for i in 1..4 {
+            let vx = ((self.ribbon[i][0] - self.ribbon_prev[i][0]) * drag).clamp(-10.0, 10.0);
+            let vy = ((self.ribbon[i][1] - self.ribbon_prev[i][1]) * drag).clamp(-10.0, 10.0);
+            self.ribbon_prev[i] = self.ribbon[i];
+            let freq = if self.diving { 6.0 } else { 14.0 };
+            let amp = if self.diving { 0.45 } else { 1.35 };
+            let flutter = (time_s * freq - i as f32 * 1.15).sin() * amp;
+            self.ribbon[i][0] += vx + wind_x * dt * dt * 210.0;
+            self.ribbon[i][1] += vy + (wind_y + flutter * 3.0) * dt * dt * 210.0;
+            if self.diving {
+                self.ribbon[i][1] = self.ribbon[i][1].clamp(anc.1 - 3.5, anc.1 + 3.5);
+            }
+        }
+        // Strict root-to-tip projection -> 0.000 px segment length drift!
+        self.ribbon[0] = [anc.0, anc.1];
+        for i in 0..3 {
+            let p0 = self.ribbon[i];
+            let mut dx = self.ribbon[i + 1][0] - p0[0];
+            let mut dy = self.ribbon[i + 1][1] - p0[1];
+            let mut dist = (dx * dx + dy * dy).sqrt();
+            if dist < 0.001 {
+                dx = -self.facing;
+                dy = 0.0;
+                dist = 1.0;
+            }
+            let sc = RIBBON_SEG_LEN / dist;
+            self.ribbon[i + 1][0] = p0[0] + dx * sc;
+            self.ribbon[i + 1][1] = p0[1] + dy * sc;
+        }
+        for i in 0..3 {
+            let dx = self.ribbon[i + 1][0] - self.ribbon[i][0];
+            let dy = self.ribbon[i + 1][1] - self.ribbon[i][1];
+            let err = ((dx * dx + dy * dy).sqrt() - RIBBON_SEG_LEN).abs();
+            if err > self.ribbon_max_drift {
+                self.ribbon_max_drift = err;
+            }
+        }
     }
 }
 
@@ -155,6 +355,8 @@ pub struct EnemyEnt {
     pub alive: bool,
     pub phase: f32,
     pub muzzle_t: f32,
+    pub kneeling: bool,
+    pub recoil: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -275,6 +477,10 @@ pub struct ContraGame {
     pub boss: BossState,
     pub explosions: Vec<ExplosionFx>,
     pub popups: Vec<PopupFx>,
+    pub dusts: Vec<DustFx>,
+    pub shells: Vec<ShellFx>,
+    pub bubbles: Vec<BubbleFx>,
+    pub afterimages: Vec<AfterimageFx>,
     pub qa_showcase_freeze: bool,
     rng_state: u64,
     next_id: u32,
@@ -314,6 +520,10 @@ impl ContraGame {
             boss,
             explosions: Vec::new(),
             popups: Vec::new(),
+            dusts: Vec::new(),
+            shells: Vec::new(),
+            bubbles: Vec::new(),
+            afterimages: Vec::new(),
             qa_showcase_freeze: false,
             rng_state: 0xC047_8A11_55AA_1234,
             next_id: 1,
@@ -332,7 +542,7 @@ impl ContraGame {
     }
 
     fn make_hero(def: &StageDef, lives: u32, weapon: ContraWeapon) -> HeroState {
-        HeroState {
+        let mut h = HeroState {
             x: def.spawn_x,
             y: def.spawn_y,
             vx: 0.0,
@@ -346,6 +556,7 @@ impl ContraGame {
             drop_through_t: 0.0,
             prone: false,
             in_water: false,
+            diving: false,
             jumping: false,
             somersault_angle: 0.0,
             invuln_t: 1.2,
@@ -357,7 +568,29 @@ impl ContraGame {
             run_phase: 0.0,
             muzzle_t: 0.0,
             hit_flash: 0.0,
-        }
+            hip_dy: -68.0,
+            torso_deg: 0.0,
+            rifle_deg: 0.0,
+            head_deg: 0.0,
+            torso_sx: 1.0,
+            torso_sy: 1.0,
+            b_leg: [-16.0, -8.0, 0.0],
+            f_leg: [20.0, -12.0, 0.0],
+            prone_blend: 0.0,
+            skid_t: 0.0,
+            antic_t: 0.0,
+            squash_t: 0.0,
+            recoil: 0.0,
+            hit_knock_t: 0.0,
+            prev_vx: 0.0,
+            was_grounded: false,
+            last_step_idx: 0,
+            ribbon: [[0.0; 2]; 4],
+            ribbon_prev: [[0.0; 2]; 4],
+            ribbon_max_drift: 0.0,
+        };
+        h.reset_ribbon();
+        h
     }
 
     fn make_boss(def: &StageDef) -> BossState {
@@ -394,6 +627,10 @@ impl ContraGame {
         self.bridge_group_timers.clear();
         self.explosions.clear();
         self.popups.clear();
+        self.dusts.clear();
+        self.shells.clear();
+        self.bubbles.clear();
+        self.afterimages.clear();
 
         let enemy_spawns = self.def.enemies.clone();
         for sp in enemy_spawns {
@@ -416,6 +653,8 @@ impl ContraGame {
                 alive: true,
                 phase,
                 muzzle_t: 0.0,
+                kneeling: sp.kind == EnemyKind::Sniper,
+                recoil: 0.0,
             });
         }
 
@@ -627,8 +866,9 @@ impl ContraGame {
             h.facing = if mx > 0.0 { 1.0 } else { -1.0 };
         }
 
-        // Prone only on ground when holding down & not moving briskly
-        h.prone = h.grounded && my > 0.55 && mx.abs() < 0.35;
+        // Prone only on ground when holding down & not moving briskly; Diving in water!
+        h.diving = h.in_water && my > 0.55;
+        h.prone = h.grounded && !h.in_water && my > 0.55 && mx.abs() < 0.35;
 
         // 8-direction aiming vector
         let mut ax = if input.aim_dx.abs() > 0.1 || input.aim_dy.abs() > 0.1 {
@@ -658,20 +898,39 @@ impl ContraGame {
         h.aim_y = snapped.sin();
 
         // Horizontal movement
-        let speed_mul = if h.in_water {
+        let speed_mul = if h.diving {
+            0.0
+        } else if h.in_water {
             0.72
         } else if h.prone {
             0.0
         } else {
             1.0
         };
+        h.prev_vx = h.vx;
         h.vx = if mx.abs() > 0.12 {
             mx * HERO_SPEED * speed_mul
         } else {
             0.0
         };
+        // Detect sudden brake skid when releasing brisk sprint
+        if h.grounded && !h.in_water && !h.prone && h.prev_vx.abs() > 180.0 && h.vx.abs() < 20.0 {
+            h.skid_t = 0.14;
+        }
+        if h.skid_t > 0.0 {
+            h.skid_t = (h.skid_t - dt).max(0.0);
+        }
+        if h.antic_t > 0.0 {
+            h.antic_t = (h.antic_t - dt).max(0.0);
+        }
+        if h.squash_t > 0.0 {
+            h.squash_t = (h.squash_t - dt).max(0.0);
+        }
+        if h.hit_knock_t > 0.0 {
+            h.hit_knock_t = (h.hit_knock_t - dt).max(0.0);
+        }
         if h.vx.abs() > 20.0 && h.grounded {
-            h.run_phase += dt * 11.5;
+            h.run_phase += dt * 14.8; // ~0.42s full 8-phase stride cycle!
         }
 
         // Drop through one-way platform
@@ -688,6 +947,9 @@ impl ContraGame {
             h.coyote_t = 0.0;
             h.jumping = true;
             h.prone = false;
+            h.diving = false;
+            h.antic_t = 0.06;
+            h.somersault_angle = -0.25 * h.facing; // Start tilting forward clockwise (facing right)!
         }
 
         if h.grounded {
@@ -697,7 +959,8 @@ impl ContraGame {
         } else {
             h.coyote_t = (h.coyote_t - dt).max(0.0);
             if h.jumping {
-                h.somersault_angle += dt * 11.5 * h.facing;
+                // Classic Contra CLOCKWISE forward somersault when facing right (-rad = CW!)
+                h.somersault_angle -= dt * 10.6 * h.facing;
             }
         }
 
@@ -764,6 +1027,99 @@ impl ContraGame {
         h.grounded = landed;
         h.on_one_way = landed_one_way;
         h.in_water = in_water;
+        if landed && !h.was_grounded && !in_water {
+            h.squash_t = 0.12;
+            let lx = h.x;
+            let ly = h.y;
+            self.dusts.push(DustFx { x: lx - 28.0, y: ly - 4.0, radius: 14.0, age: 0.0, max_age: 0.34, dir_x: -1.0 });
+            self.dusts.push(DustFx { x: lx + 28.0, y: ly - 4.0, radius: 14.0, age: 0.0, max_age: 0.34, dir_x: 1.0 });
+        }
+        self.hero.was_grounded = landed;
+
+        // V3 Continuous 60fps Kinematics Rig Update (smooth spring/exp interpolation!)
+        let t_now = self.time;
+        let h = &mut self.hero;
+        let aim_local_deg = (h.aim_y.atan2(h.aim_x * h.facing)).to_degrees();
+        // Flip vertical sign so + = UP (CCW facing right)
+        let tgt_rifle_deg = -aim_local_deg;
+        let (tgt_hip, tgt_torso, tgt_head, tgt_b, tgt_f, tgt_sx, tgt_sy, tgt_prone) = if h.hit_knock_t > 0.0 {
+            (-64.0, 22.0, 14.0, [-36.0, -26.0, 10.0], [44.0, -18.0, 22.0], 1.0, 1.0, 0.0)
+        } else if h.prone {
+            (-16.0, -78.0, -6.0, [-80.0, 0.0, 86.0], [-70.0, 20.0, 80.0], 1.0, 1.0, 1.0)
+        } else if h.squash_t > 0.0 {
+            let k = (h.squash_t / 0.12).clamp(0.0, 1.0);
+            (-54.0, -14.0, 4.0, [-40.0, -68.0, 16.0], [44.0, -70.0, 12.0], 1.0 + 0.14 * k, 1.0 - 0.16 * k, 0.0)
+        } else if h.skid_t > 0.0 {
+            (-62.0, 12.0, -6.0, [-24.0, -22.0, -18.0], [42.0, -8.0, -28.0], 1.0, 1.0, 0.0)
+        } else if h.vx.abs() > 20.0 && h.grounded {
+            let s_p = h.run_phase.sin();
+            let c_p = h.run_phase.cos();
+            let bl = [-48.0 * s_p + 2.0, -34.0 - 26.0 * c_p.max(0.0), -24.0 * s_p + 8.0];
+            let fl = [48.0 * s_p + 2.0, -34.0 - 26.0 * (-c_p).max(0.0), 24.0 * s_p + 8.0];
+            (-69.0 - s_p.abs() * 7.0, -12.0 - s_p.abs() * 2.0, 2.0, bl, fl, 1.0, 1.0, 0.0)
+        } else {
+            let breath = (t_now * std::f32::consts::PI * 1.1).sin();
+            let t_lean = if tgt_rifle_deg > 35.0 { 9.0 } else if tgt_rifle_deg < -25.0 { -11.0 } else { 0.0 };
+            let h_tilt = if tgt_rifle_deg > 35.0 { 16.0 } else if tgt_rifle_deg < -25.0 { -12.0 } else { 0.0 };
+            (-68.0 + breath * 2.0, t_lean, h_tilt, [-18.0, -8.0, 0.0], [22.0, -12.0, 0.0], 1.0, 1.0 + breath * 0.025, 0.0)
+        };
+        h.hip_dy = exp_smooth(h.hip_dy, tgt_hip, 18.0, dt);
+        h.torso_deg = exp_smooth(h.torso_deg, tgt_torso, 18.0, dt);
+        h.rifle_deg = exp_smooth(h.rifle_deg, tgt_rifle_deg, 24.0, dt);
+        h.head_deg = exp_smooth(h.head_deg, tgt_head, 18.0, dt);
+        h.torso_sx = exp_smooth(h.torso_sx, tgt_sx, 18.0, dt);
+        h.torso_sy = exp_smooth(h.torso_sy, tgt_sy, 18.0, dt);
+        h.prone_blend = exp_smooth(h.prone_blend, tgt_prone, 24.0, dt);
+        h.recoil = exp_smooth(h.recoil, 0.0, 28.0, dt);
+        for i in 0..3 {
+            h.b_leg[i] = exp_smooth(h.b_leg[i], tgt_b[i], 22.0, dt);
+            h.f_leg[i] = exp_smooth(h.f_leg[i], tgt_f[i], 22.0, dt);
+        }
+        // Exact stance-foot ground lock during stable grounded locomotion -> 0.00 px float/sink!
+        if h.grounded && !h.in_water && !h.diving && h.prone_blend < 0.15 {
+            let low_b = boot_lowest_dy(h.hip_dy, h.b_leg[0], h.b_leg[1], h.b_leg[2], RIG_SCALE);
+            let low_f = boot_lowest_dy(h.hip_dy, h.f_leg[0], h.f_leg[1], h.f_leg[2], RIG_SCALE);
+            h.hip_dy -= low_b.max(low_f) / RIG_SCALE;
+        }
+
+        // Step 4-node Verlet headband ribbon
+        let wind_x = if h.skid_t > 0.0 {
+            34.0 * h.facing
+        } else {
+            (-28.0 - h.vx.abs() * 0.22) * h.facing
+        };
+        let wind_y = if h.diving { 0.0 } else { 2.8 };
+        h.step_ribbon(wind_x, wind_y, dt, t_now);
+
+        // Emit step dust / skid smoke / water bubbles / somersault afterimages
+        let step_idx = (self.hero.run_phase / std::f32::consts::PI) as i32;
+        if self.hero.grounded && !self.hero.in_water && self.hero.vx.abs() > 80.0 && step_idx != self.hero.last_step_idx {
+            self.hero.last_step_idx = step_idx;
+            let fx = self.hero.x - 16.0 * self.hero.facing;
+            let fy = self.hero.y - 4.0;
+            let df = -self.hero.facing;
+            self.dusts.push(DustFx { x: fx, y: fy, radius: 10.0, age: 0.0, max_age: 0.34, dir_x: df });
+        }
+        if self.hero.skid_t > 0.0 && ((t_now * 30.0) as i32) % 2 == 0 {
+            let fx = self.hero.x + 24.0 * self.hero.facing;
+            let fy = self.hero.y - 4.0;
+            let df = self.hero.facing;
+            self.dusts.push(DustFx { x: fx, y: fy, radius: 11.0, age: 0.0, max_age: 0.30, dir_x: df });
+        }
+        if self.hero.diving && ((t_now * 16.0) as i32) % 3 == 0 {
+            let bx = self.hero.x + 12.0 * self.hero.facing;
+            let by = self.hero.y - 32.0;
+            self.bubbles.push(BubbleFx { x: bx, y: by, r: 4.0, age: 0.0, max_age: 0.72 });
+        }
+        if self.hero.jumping && !self.hero.grounded && ((t_now * 36.0) as i32) % 2 == 0 {
+            let ax = self.hero.x;
+            let ay = self.hero.y - 48.0;
+            let aa = self.hero.somersault_angle;
+            let af = self.hero.facing;
+            if self.afterimages.len() < 4 {
+                self.afterimages.push(AfterimageFx { x: ax, y: ay, angle_rad: aa, facing: af, alpha: 0.52 });
+            }
+        }
 
         if let Some(group) = touch_bridge {
             self.trigger_bridge_group(group);
@@ -791,6 +1147,27 @@ impl ContraGame {
         };
         self.hero.fire_cd = w.base_interval() * rapid_mul;
         self.hero.muzzle_t = 0.09;
+        self.hero.recoil = match w {
+            ContraWeapon::Spread => 9.5,
+            ContraWeapon::Laser => 7.0,
+            ContraWeapon::Fireball => 6.0,
+            ContraWeapon::Rifle => 4.2,
+            ContraWeapon::Machine => 3.0,
+        };
+        let sh = self.hero.anchors().shoulder;
+        let shell_n = if w == ContraWeapon::Spread { 2 } else { 1 };
+        for k in 0..shell_n {
+            let spread_x = (k as f32) * 18.0;
+            self.shells.push(ShellFx {
+                x: sh.0 - 6.0 * self.hero.facing,
+                y: sh.1 - 10.0,
+                vx: -(58.0 + spread_x) * self.hero.facing,
+                vy: -155.0 - (k as f32) * 28.0,
+                angle: 0.0,
+                age: 0.0,
+                max_age: 0.58,
+            });
+        }
 
         let (mx, my) = self.hero.muzzle_pos();
         let base_angle = self.hero.aim_y.atan2(self.hero.aim_x);
@@ -1028,6 +1405,9 @@ impl ContraGame {
             if e.muzzle_t > 0.0 {
                 e.muzzle_t = (e.muzzle_t - dt).max(0.0);
             }
+            if e.recoil > 0.0 {
+                e.recoil = (e.recoil - dt * 36.0).max(0.0);
+            }
             let in_view = e.x > self.cam_x - 160.0
                 && e.x < self.cam_x + DESIGN_W + 220.0
                 && e.y > self.cam_y - 160.0
@@ -1062,6 +1442,7 @@ impl ContraGame {
                     _ => 2.45,
                 };
                 e.muzzle_t = 0.14;
+                e.recoil = if e.kind == EnemyKind::Turret { 8.0 } else { 4.0 };
                 let ey = e.y - if e.kind == EnemyKind::Turret { 48.0 } else { 52.0 };
                 let dx = hx - e.x;
                 let dy = hy - ey;
@@ -1432,6 +1813,28 @@ impl ContraGame {
             p.y += p.vy * dt;
         }
         self.popups.retain(|p| p.age < p.max_age);
+        for d in &mut self.dusts {
+            d.age += dt;
+            d.x += d.dir_x * 26.0 * dt;
+        }
+        self.dusts.retain(|d| d.age < d.max_age);
+        for sh in &mut self.shells {
+            sh.age += dt;
+            sh.x += sh.vx * dt;
+            sh.y += sh.vy * dt;
+            sh.vy += 480.0 * dt;
+            sh.angle += 19.0 * dt;
+        }
+        self.shells.retain(|sh| sh.age < sh.max_age);
+        for bb in &mut self.bubbles {
+            bb.age += dt;
+            bb.y -= 48.0 * dt;
+        }
+        self.bubbles.retain(|bb| bb.age < bb.max_age);
+        for ai in &mut self.afterimages {
+            ai.alpha -= dt * 2.8;
+        }
+        self.afterimages.retain(|ai| ai.alpha > 0.0);
     }
 
     fn add_score(&mut self, pts: u64) {
@@ -1454,10 +1857,31 @@ impl ContraGame {
         self.hero.grounded = true;
         self.hero.invuln_t = 0.0;
         self.hero.facing = 1.0;
-        self.hero.aim_x = 0.90;
-        self.hero.aim_y = -0.44;
+        self.hero.aim_x = 0.87;
+        self.hero.aim_y = -0.50;
         self.hero.weapon = ContraWeapon::Spread;
         self.hero.muzzle_t = 0.1;
+        // V3 live dynamic sprint pose: lifted front knee, rear push-off, forward lean, +30° up-right rifle, streaming ribbon!
+        self.hero.hip_dy = -68.0;
+        self.hero.torso_deg = -12.0;
+        self.hero.rifle_deg = 28.0;
+        self.hero.head_deg = -6.0;
+        self.hero.b_leg = [-48.0, -38.0, -28.0];
+        self.hero.f_leg = [52.0, -52.0, 12.0];
+        let low = boot_lowest_dy(self.hero.hip_dy, self.hero.b_leg[0], self.hero.b_leg[1], self.hero.b_leg[2], RIG_SCALE)
+            .max(boot_lowest_dy(self.hero.hip_dy, self.hero.f_leg[0], self.hero.f_leg[1], self.hero.f_leg[2], RIG_SCALE));
+        self.hero.hip_dy -= low / RIG_SCALE;
+        self.hero.recoil = 4.0;
+        self.hero.reset_ribbon();
+        self.hero.ribbon[1][1] -= 3.0;
+        self.hero.ribbon[2][1] += 2.0;
+        self.hero.ribbon[3][1] -= 4.0;
+        self.dusts.clear();
+        self.dusts.push(DustFx { x: 544.0, y: 465.0, radius: 16.0, age: 0.06, max_age: 0.34, dir_x: -1.0 });
+        self.dusts.push(DustFx { x: 572.0, y: 466.0, radius: 11.0, age: 0.08, max_age: 0.34, dir_x: -1.0 });
+        self.shells.clear();
+        self.shells.push(ShellFx { x: 582.0, y: 342.0, vx: -50.0, vy: -120.0, angle: 0.6, age: 0.05, max_age: 0.58 });
+        self.shells.push(ShellFx { x: 564.0, y: 332.0, vx: -68.0, vy: -140.0, angle: -0.5, age: 0.09, max_age: 0.58 });
 
         // 5-way blazing orange-white plasma Spread fan across the waterfall!
         self.bullets.clear();
@@ -1536,8 +1960,10 @@ impl ContraGame {
                 hit_flash: 0.0,
                 facing: -1.0,
                 alive: true,
-                phase: 0.0,
+                phase: (id as f32) * 1.4,
                 muzzle_t: if kind == EnemyKind::Turret || id == 1 { 0.14 } else { 0.0 },
+                kneeling: kind == EnemyKind::Sniper,
+                recoil: if kind == EnemyKind::Turret { 5.0 } else { 0.0 },
             });
         }
         // Remove overlapping upper catwalk behind the turret perch so only one clean steel ledge shows!
@@ -1573,19 +1999,34 @@ impl ContraGame {
         self.boss.y = 365.0;
         self.boss.muzzle_t = 0.22;
 
-        // Airborne somersaulting hero firing S-Spread into glowing crimson core!
+        // Airborne hero curled into classic clockwise tucked-knee forward somersault with 2 fading afterimages!
         self.hero.lives = 28;
         self.hero.invuln_t = 0.0;
         self.hero.x = self.cam_x + 480.0;
-        self.hero.y = 292.0;
+        self.hero.y = 300.0;
         self.hero.grounded = false;
         self.hero.jumping = true;
-        self.hero.somersault_angle = -0.18;
+        self.hero.somersault_angle = -1.05; // ~60° clockwise forward flip!
         self.hero.facing = 1.0;
         self.hero.aim_x = 0.88;
         self.hero.aim_y = 0.47;
         self.hero.weapon = ContraWeapon::Spread;
         self.hero.muzzle_t = 0.1;
+        self.afterimages.clear();
+        self.afterimages.push(AfterimageFx {
+            x: self.hero.x - 68.0,
+            y: self.hero.y - 16.0,
+            angle_rad: -0.25,
+            facing: 1.0,
+            alpha: 0.45,
+        });
+        self.afterimages.push(AfterimageFx {
+            x: self.hero.x - 34.0,
+            y: self.hero.y - 32.0,
+            angle_rad: -0.62,
+            facing: 1.0,
+            alpha: 0.65,
+        });
 
         self.enemies.clear();
         self.bullets.clear();
@@ -1740,5 +2181,43 @@ mod tests {
         assert_eq!(g.outcome, ContraOutcome::StageClear);
         assert!(g.save.cleared[0]);
         assert!(g.score >= 5000);
+    }
+
+    #[test]
+    fn v3_ribbon_and_stance_foot_stability() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(0);
+        for _ in 0..45 {
+            g.step(
+                1.0 / 60.0,
+                ContraInput {
+                    move_x: 1.0,
+                    ..Default::default()
+                },
+            );
+        }
+        assert!(g.hero.ribbon_max_drift < 0.05, "ribbon drift {}", g.hero.ribbon_max_drift);
+        let low = boot_lowest_dy(g.hero.hip_dy, g.hero.b_leg[0], g.hero.b_leg[1], g.hero.b_leg[2], RIG_SCALE)
+            .max(boot_lowest_dy(g.hero.hip_dy, g.hero.f_leg[0], g.hero.f_leg[1], g.hero.f_leg[2], RIG_SCALE));
+        assert!(low.abs() < 1.5, "foot ground offset {}", low);
+    }
+
+    #[test]
+    fn v3_water_dive_dodges_horizontal_bullets() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(0);
+        g.hero.x = 1850.0;
+        g.hero.y = 619.0;
+        g.hero.in_water = true;
+        g.hero.grounded = true;
+        g.step(
+            1.0 / 60.0,
+            ContraInput {
+                move_y: 1.0,
+                ..Default::default()
+            },
+        );
+        assert!(g.hero.diving);
+        assert!(g.hero.center_y() > 585.0 + 30.0);
     }
 }

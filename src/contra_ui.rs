@@ -131,9 +131,11 @@ pub(super) struct ContraAssets {
     bg_title: Handle<Image>,
     bg_stages: [Handle<Image>; TOTAL_STAGES],
     bg_stage_1_boss: Handle<Image>,
-    hero_run: Handle<Image>,
-    hero_jump: Handle<Image>,
-    enemy_trooper: Handle<Image>,
+    hero_torso: Handle<Image>,
+    hero_head: Handle<Image>,
+    hero_rifle: Handle<Image>,
+    hero_tuck: Handle<Image>,
+    trooper_upper: Handle<Image>,
     enemy_turret: Handle<Image>,
     pod_wing: Handle<Image>,
     boss_fortress: Handle<Image>,
@@ -143,8 +145,9 @@ pub(super) struct ContraAssets {
     canvas_buf: Vec<u8>,
 }
 
+/// 0 = Torso, 1 = Head, 2 = Rifle, 3 = Tucked Somersault Ball, 4..7 = Ghost Afterimage 0..3
 #[derive(Component)]
-pub(super) struct CtHeroSprite;
+pub(super) struct CtHeroPart(u8);
 #[derive(Component)]
 pub(super) struct CtEnemySprite(usize);
 #[derive(Component)]
@@ -196,9 +199,11 @@ pub(super) fn setup_contra_assets(
     let bg_title = asset_server.load("contra/bg_title.webp");
     let bg_stages = std::array::from_fn(|i| asset_server.load(stage_def(i).bg_asset));
     let bg_stage_1_boss = asset_server.load("contra/bg_stage_1_boss.webp");
-    let hero_run = asset_server.load("contra/hero_run.webp");
-    let hero_jump = asset_server.load("contra/hero_jump.webp");
-    let enemy_trooper = asset_server.load("contra/enemy_trooper.webp");
+    let hero_torso = asset_server.load("contra/hero_torso.webp");
+    let hero_head = asset_server.load("contra/hero_head.webp");
+    let hero_rifle = asset_server.load("contra/hero_rifle.webp");
+    let hero_tuck = asset_server.load("contra/hero_tuck.webp");
+    let trooper_upper = asset_server.load("contra/trooper_upper.webp");
     let enemy_turret = asset_server.load("contra/enemy_turret.webp");
     let pod_wing = asset_server.load("contra/pod_wing.webp");
     let boss_fortress = asset_server.load("contra/boss_fortress.webp");
@@ -212,9 +217,11 @@ pub(super) fn setup_contra_assets(
         bg_title,
         bg_stages,
         bg_stage_1_boss,
-        hero_run,
-        hero_jump,
-        enemy_trooper,
+        hero_torso,
+        hero_head,
+        hero_rifle,
+        hero_tuck,
+        trooper_upper,
         enemy_turret,
         pod_wing,
         boss_fortress,
@@ -387,18 +394,18 @@ pub(super) fn sync_contra_canvas(
     st: Res<ContraInputState>,
     assets: Option<ResMut<ContraAssets>>,
     mut images: ResMut<Assets<Image>>,
-    mut hero_q: Query<(&mut Node, &mut ImageNode, &mut Transform, &mut Visibility), (With<CtHeroSprite>, Without<CtPopupText>, Without<CtProgressFill>, Without<CtStickKnob>)>,
+    mut hero_q: Query<(&CtHeroPart, &mut Node, &mut ImageNode, &mut Transform, &mut Visibility), (Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>, Without<CtProgressFill>, Without<CtStickKnob>)>,
     mut enemy_q: Query<
         (&CtEnemySprite, &mut Node, &mut ImageNode, &mut Visibility),
-        (Without<CtHeroSprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>, Without<CtProgressFill>, Without<CtStickKnob>),
+        (Without<CtHeroPart>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>, Without<CtProgressFill>, Without<CtStickKnob>),
     >,
     mut pod_q: Query<
         (&CtPodSprite, &mut Node, &mut Visibility),
-        (Without<CtHeroSprite>, Without<CtEnemySprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>, Without<CtProgressFill>, Without<CtStickKnob>),
+        (Without<CtHeroPart>, Without<CtEnemySprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>, Without<CtProgressFill>, Without<CtStickKnob>),
     >,
     mut pk_q: Query<
         (&CtPickupBadge, &mut Node, &mut Visibility),
-        (Without<CtHeroSprite>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPopupText>, Without<CtProgressFill>, Without<CtStickKnob>),
+        (Without<CtHeroPart>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPopupText>, Without<CtProgressFill>, Without<CtStickKnob>),
     >,
     mut hud_texts: ParamSet<(
         Query<&mut Text, With<CtScoreText>>,
@@ -407,17 +414,17 @@ pub(super) fn sync_contra_canvas(
         Query<&mut Text, With<CtBossPctText>>,
         Query<
             (&CtPopupText, &mut Node, &mut Text, &mut TextColor, &mut Visibility),
-            (Without<CtHeroSprite>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtProgressFill>, Without<CtStickKnob>),
+            (Without<CtHeroPart>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtProgressFill>, Without<CtStickKnob>),
         >,
         Query<(&CtPickupLabel, &mut Text)>,
     )>,
     mut boss_q: Query<
         (&mut Node, &mut ImageNode, &mut Visibility),
-        (With<CtBossSprite>, Without<CtHeroSprite>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtPickupBadge>, Without<CtPopupText>, Without<CtProgressFill>, Without<CtStickKnob>),
+        (With<CtBossSprite>, Without<CtHeroPart>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtPickupBadge>, Without<CtPopupText>, Without<CtProgressFill>, Without<CtStickKnob>),
     >,
     mut nodes_aux: ParamSet<(
-        Query<&mut Node, (With<CtProgressFill>, Without<CtHeroSprite>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>)>,
-        Query<&mut Node, (With<CtStickKnob>, Without<CtHeroSprite>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>)>,
+        Query<&mut Node, (With<CtProgressFill>, Without<CtHeroPart>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>)>,
+        Query<&mut Node, (With<CtStickKnob>, Without<CtHeroPart>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>)>,
     )>,
 ) {
     if session.mode != GameMode::Contra || session.library_open {
@@ -431,7 +438,7 @@ pub(super) fn sync_contra_canvas(
         return;
     }
 
-    // 1. Render real-time VFX & Terrain canvas
+    // 1. Render real-time VFX, Articulated Limbs, Ribbon, Dust, Shells & Terrain canvas
     contra_canvas::render_contra_canvas(g, &mut assets.canvas_buf);
     if let Some(img) = images.get_mut(&assets.battle_canvas) {
         if let Some(ref mut data) = img.data {
@@ -443,45 +450,115 @@ pub(super) fn sync_contra_canvas(
 
     let cam_x = g.cam_x;
     let cam_y = g.cam_y;
+    let hs = crate::contra_game::RIG_SCALE;
+    let hf = g.hero.facing;
+    let anc = g.hero.anchors();
+    let is_jump = g.hero.jumping && !g.hero.grounded;
+    let blink_hide = g.hero.invuln_t > 0.0 && ((g.time * 18.0) as i32) % 2 == 0;
+    let flash_tint = if g.hero.hit_flash > 0.05 {
+        Color::srgb(2.0, 1.85, 1.75)
+    } else {
+        Color::WHITE
+    };
 
-    // 2. Sync Hero GPU Sprite
-    for (mut node, mut img, mut tf, mut vis) in &mut hero_q {
-        let sx = (g.hero.x - cam_x) / DESIGN_W * 100.0;
-        let sy_feet = (g.hero.y - cam_y) / DESIGN_H * 100.0;
-        let is_jump = g.hero.jumping && !g.hero.grounded;
-        let w_pct = if is_jump { 11.2 } else { 8.6 };
-        let h_pct = if g.hero.prone {
-            10.5
-        } else if is_jump {
-            19.2
-        } else {
-            19.4
+    // 2. Sync V3 Centered-Pivot Articulated Hero GPU Parts
+    for (part, mut node, mut img, mut tf, mut vis) in &mut hero_q {
+        if blink_hide {
+            *vis = Visibility::Hidden;
+            continue;
+        }
+        let place = |node: &mut Node, wx: f32, wy: f32, w_px: f32, h_px: f32| {
+            let wp = w_px / DESIGN_W * 100.0;
+            let hp = h_px / DESIGN_H * 100.0;
+            node.left = Val::Percent((wx - cam_x) / DESIGN_W * 100.0 - wp * 0.5);
+            node.top = Val::Percent((wy - cam_y) / DESIGN_H * 100.0 - hp * 0.5);
+            node.width = Val::Percent(wp);
+            node.height = Val::Percent(hp);
         };
-        node.left = Val::Percent(sx - w_pct * 0.5);
-        node.top = Val::Percent(sy_feet - h_pct + 0.6);
-        node.width = Val::Percent(w_pct);
-        node.height = Val::Percent(h_pct);
-        img.image = if is_jump {
-            assets.hero_jump.clone()
-        } else {
-            assets.hero_run.clone()
-        };
-        img.flip_x = g.hero.facing < 0.0;
-        let rot = if is_jump {
-            g.hero.somersault_angle
-        } else {
-            0.0
-        };
-        tf.rotation = Quat::from_rotation_z(rot);
-        let blink_hide = g.hero.invuln_t > 0.0 && ((g.time * 18.0) as i32) % 2 == 0;
-        *vis = if blink_hide {
-            Visibility::Hidden
-        } else {
-            Visibility::Visible
-        };
+        match part.0 {
+            0 => {
+                // Torso (hip pivot centered!)
+                if is_jump || g.hero.diving {
+                    *vis = Visibility::Hidden;
+                } else {
+                    place(&mut node, anc.hip.0, anc.hip.1, 180.0 * 0.86 * hs, 180.0 * 0.86 * hs);
+                    img.image = assets.hero_torso.clone();
+                    img.flip_x = hf < 0.0;
+                    img.color = flash_tint;
+                    tf.rotation = Quat::from_rotation_z((-g.hero.torso_deg * hf).to_radians());
+                    tf.scale = Vec3::new(g.hero.torso_sx, g.hero.torso_sy, 1.0);
+                    *vis = Visibility::Visible;
+                }
+            }
+            1 => {
+                // Head (neck pivot centered!)
+                if is_jump || g.hero.diving {
+                    *vis = Visibility::Hidden;
+                } else {
+                    place(&mut node, anc.neck.0, anc.neck.1, 120.0 * 0.90 * hs, 120.0 * 0.90 * hs);
+                    img.image = assets.hero_head.clone();
+                    img.flip_x = hf < 0.0;
+                    img.color = flash_tint;
+                    tf.rotation = Quat::from_rotation_z((-(g.hero.torso_deg * 0.4 + g.hero.head_deg) * hf).to_radians());
+                    tf.scale = Vec3::ONE;
+                    *vis = Visibility::Visible;
+                }
+            }
+            2 => {
+                // Rifle + Arms (shoulder pivot centered, barrel pre-leveled horizontal 0 deg!)
+                if is_jump || g.hero.diving {
+                    *vis = Visibility::Hidden;
+                } else {
+                    let rr = g.hero.rifle_deg.to_radians();
+                    let rec_x = -rr.cos() * g.hero.recoil * hf;
+                    let rec_y = rr.sin() * g.hero.recoil;
+                    place(&mut node, anc.shoulder.0 + rec_x, anc.shoulder.1 + rec_y, 260.0 * 0.82 * hs, 260.0 * 0.82 * hs);
+                    img.image = assets.hero_rifle.clone();
+                    img.flip_x = hf < 0.0;
+                    img.color = flash_tint;
+                    tf.rotation = Quat::from_rotation_z((-g.hero.rifle_deg * hf).to_radians());
+                    tf.scale = Vec3::ONE;
+                    *vis = Visibility::Visible;
+                }
+            }
+            3 => {
+                // Classic Contra Tucked-Knee Forward Somersault Cannonball!
+                // Note: in Bevy UI (Y-down), +rad rotates CLOCKWISE (forward when facing right)!
+                if is_jump && !g.hero.diving {
+                    place(&mut node, g.hero.x, g.hero.y - 46.0, 220.0 * 0.82 * hs, 220.0 * 0.82 * hs);
+                    img.image = assets.hero_tuck.clone();
+                    img.flip_x = hf < 0.0;
+                    img.color = flash_tint;
+                    tf.rotation = Quat::from_rotation_z(-g.hero.somersault_angle);
+                    tf.scale = Vec3::ONE;
+                    *vis = Visibility::Visible;
+                } else {
+                    *vis = Visibility::Hidden;
+                }
+            }
+            g_i => {
+                // Fading Tucked Somersault Ghost Afterimages (4..7)
+                let idx = (g_i - 4) as usize;
+                if is_jump && !g.hero.diving {
+                    if let Some(ai) = g.afterimages.get(idx) {
+                        place(&mut node, ai.x, ai.y, 220.0 * 0.80 * hs, 220.0 * 0.80 * hs);
+                        img.image = assets.hero_tuck.clone();
+                        img.flip_x = ai.facing < 0.0;
+                        img.color = Color::srgba(1.0, 0.56, 0.34, ai.alpha * 0.72);
+                        tf.rotation = Quat::from_rotation_z(-ai.angle_rad);
+                        tf.scale = Vec3::ONE;
+                        *vis = Visibility::Visible;
+                    } else {
+                        *vis = Visibility::Hidden;
+                    }
+                } else {
+                    *vis = Visibility::Hidden;
+                }
+            }
+        }
     }
 
-    // 3. Sync Enemies Sprite Pool
+    // 3. Sync Enemies Sprite Pool (Articulated Trooper Upper Bodies + Recoiling Cliff Turrets)
     for (tag, mut node, mut img, mut vis) in &mut enemy_q {
         if let Some(e) = g.enemies.get(tag.0).filter(|e| e.alive) {
             let sx = (e.x - cam_x) / DESIGN_W * 100.0;
@@ -490,19 +567,35 @@ pub(super) fn sync_contra_canvas(
                 *vis = Visibility::Hidden;
                 continue;
             }
-            let (wp, hp) = match e.kind {
-                EnemyKind::Turret => (14.2, 23.0),
-                _ => (7.8, 17.5),
+            if e.kind == EnemyKind::Turret {
+                let wp = 14.2;
+                let hp = 23.0;
+                let kick = e.recoil * 0.06;
+                node.left = Val::Percent(sx - wp * 0.5 + kick);
+                node.top = Val::Percent(sy_feet - hp + 1.0);
+                node.width = Val::Percent(wp);
+                node.height = Val::Percent(hp);
+                img.image = assets.enemy_turret.clone();
+                img.flip_x = false;
+            } else {
+                let s = hs * 0.86;
+                let hip_y = if e.kneeling { e.y - 38.0 * s } else { e.y - 60.0 * s };
+                let w_px = 200.0 * s * 0.96;
+                let h_px = 200.0 * s * 0.96;
+                let wp = w_px / DESIGN_W * 100.0;
+                let hp = h_px / DESIGN_H * 100.0;
+                node.left = Val::Percent((e.x - cam_x) / DESIGN_W * 100.0 - wp * 0.5);
+                node.top = Val::Percent((hip_y - cam_y) / DESIGN_H * 100.0 - hp * 0.5);
+                node.width = Val::Percent(wp);
+                node.height = Val::Percent(hp);
+                img.image = assets.trooper_upper.clone();
+                img.flip_x = e.facing > 0.0;
+            }
+            img.color = if e.hit_flash > 0.05 {
+                Color::srgb(2.0, 1.85, 1.75)
+            } else {
+                Color::WHITE
             };
-            node.left = Val::Percent(sx - wp * 0.5);
-            node.top = Val::Percent(sy_feet - hp + 1.0);
-            node.width = Val::Percent(wp);
-            node.height = Val::Percent(hp);
-            img.image = match e.kind {
-                EnemyKind::Turret => assets.enemy_turret.clone(),
-                _ => assets.enemy_trooper.clone(),
-            };
-            img.flip_x = e.kind != EnemyKind::Turret && e.facing > 0.0;
             *vis = Visibility::Visible;
         } else {
             *vis = Visibility::Hidden;
@@ -1120,32 +1213,68 @@ fn build_battle_screen(
                     });
             }
 
-            // 6. Enemies Sprite Pool (Troopers & Cliff Turrets)
+            // 6. Enemies Sprite Pool (Trooper Upper Bodies & Recoiling Cliff Turrets)
             for i in 0..MAX_ENEMIES {
                 arena.spawn((
                     CtEnemySprite(i),
                     Node {
                         position_type: PositionType::Absolute,
-                        width: Val::Percent(7.8),
-                        height: Val::Percent(17.5),
+                        width: Val::Percent(10.0),
+                        height: Val::Percent(20.0),
                         ..default()
                     },
-                    ImageNode::new(a.enemy_trooper.clone()),
+                    ImageNode::new(a.trooper_upper.clone()),
                     Visibility::Hidden,
                 ));
             }
 
-            // 7. Hero Red-Bandana Commando Sprite
+            // 7. V3 Articulated Hero GPU Upper-Body Parts + Somersault Ghost Afterimages
+            for gi in 0..4u8 {
+                arena.spawn((
+                    CtHeroPart(4 + gi),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                    ImageNode::new(a.hero_tuck.clone()),
+                    Visibility::Hidden,
+                ));
+            }
             arena.spawn((
-                CtHeroSprite,
+                CtHeroPart(0), // Torso
                 Node {
                     position_type: PositionType::Absolute,
-                    width: Val::Percent(8.6),
-                    height: Val::Percent(19.4),
                     ..default()
                 },
-                ImageNode::new(a.hero_run.clone()),
+                ImageNode::new(a.hero_torso.clone()),
                 Visibility::Visible,
+            ));
+            arena.spawn((
+                CtHeroPart(1), // Head
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+                ImageNode::new(a.hero_head.clone()),
+                Visibility::Visible,
+            ));
+            arena.spawn((
+                CtHeroPart(2), // Arms + Rifle (independent 8-dir rotation!)
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+                ImageNode::new(a.hero_rifle.clone()),
+                Visibility::Visible,
+            ));
+            arena.spawn((
+                CtHeroPart(3), // Tucked Clockwise Forward Somersault Cannonball
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+                ImageNode::new(a.hero_tuck.clone()),
+                Visibility::Hidden,
             ));
 
             // 8. Floating Crit & Pickup Popups Pool (crisp dark pill backing for readability!)
