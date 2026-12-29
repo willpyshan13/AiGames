@@ -129,6 +129,10 @@ enum QaStep {
     CdAction(carrot_defense_ui::CarrotDefenseAction),
     ContraAction(contra_ui::ContraAction),
     BcAction(battle_city_ui::BattleCityAction),
+    MsAction(metal_slug_ui::MetalSlugAction),
+    CdinoAction(cadillacs_dinosaurs_ui::CdinoAction),
+    KovAction(kov_ui::KovAction),
+    MarioAction(mario_ui::MarioAction),
     UiRefresh,
     Wait(u32),
     Check(&'static str, fn(&Session) -> bool),
@@ -1174,15 +1178,32 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             });
         }
         GameMode::MushroomRun => {
-            click(&mut p, PlatformRight);
-            check(&mut p, "按住前进", |s| s.platform.distance > 0.);
-            click(&mut p, PlatformJump);
-            check(&mut p, "跳跃离地", |s| s.platform.player_y > 0.);
-            p.push_back(QaStep::Shot("jumping"));
-            click(&mut p, PlatformReset);
-            check(&mut p, "重新开始", |s| {
-                s.platform.distance == 0. && s.platform.lives == 3
+            p.push_back(QaStep::Wait(18));
+            p.push_back(QaStep::Shot("mario_title"));
+            p.push_back(QaStep::MarioAction(mario_ui::MarioAction::QaShowcaseOverworld));
+            check(&mut p, "进入超级玛丽 1-1 晴空草原", |s| {
+                s.mario.screen == mario_game::MarioScreen::Playing
+                    && s.mario.hero.form == mario_game::MarioForm::Fire
+                    && s.mario.coins == 18
             });
+            p.push_back(QaStep::Wait(8));
+            p.push_back(QaStep::Shot("mario_1_1"));
+            p.push_back(QaStep::MarioAction(mario_ui::MarioAction::QaShowcaseCastle));
+            check(&mut p, "进入 1-4 库巴熔岩城堡", |s| {
+                s.mario.stage_idx == 3
+                    && s.mario.enemies.iter().any(|e| e.kind == crate::mario_levels::MarioEnemyKind::Bowser)
+            });
+            p.push_back(QaStep::Wait(8));
+            p.push_back(QaStep::Shot("mario_1_4"));
+            p.push_back(QaStep::MarioAction(mario_ui::MarioAction::QaForceClear));
+            check(&mut p, "通关四大关结算", |s| {
+                s.mario.outcome == mario_game::MarioOutcome::CampaignVictory
+            });
+            click(&mut p, Mario(mario_ui::MarioAction::BackToTitle));
+            check(&mut p, "返回超级玛丽选关主页", |s| {
+                s.mario.screen == mario_game::MarioScreen::Title
+            });
+            p.push_back(QaStep::Wait(6));
         }
         GameMode::MoonFestival => {
             click(&mut p, MoonShake);
@@ -1872,6 +1893,87 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             click(&mut p, BattleCity(battle_city_ui::BattleCityAction::BackToTitle));
             check(&mut p, "返回经典坦克大战标题页", |s| {
                 s.battle_city.screen == battle_city_game::BcScreen::Title
+            });
+            p.push_back(QaStep::Wait(6));
+        }
+        GameMode::MetalSlug => {
+            p.push_back(QaStep::Wait(20));
+            p.push_back(QaStep::Shot("ms_title"));
+            p.push_back(QaStep::MsAction(metal_slug_ui::MetalSlugAction::QaShowcaseBattle));
+            check(&mut p, "进入合金弹头丛林战斗", |s| {
+                s.metal_slug.screen == metal_slug_game::MsScreen::Playing
+                    && s.metal_slug.bullets.len() >= 5
+            });
+            p.push_back(QaStep::Wait(10));
+            p.push_back(QaStep::Shot("ms_battle"));
+            p.push_back(QaStep::MsAction(metal_slug_ui::MetalSlugAction::QaShowcaseBoss));
+            check(&mut p, "进入 SV-001 战车 Boss 决战", |s| {
+                s.metal_slug.hero.in_slug && s.metal_slug.boss.active
+            });
+            p.push_back(QaStep::Wait(10));
+            p.push_back(QaStep::Shot("ms_boss"));
+            click(&mut p, MetalSlug(metal_slug_ui::MetalSlugAction::TogglePause));
+            check(&mut p, "合金弹头暂停弹窗", |s| s.metal_slug.paused);
+            click(&mut p, MetalSlug(metal_slug_ui::MetalSlugAction::TogglePause));
+            p.push_back(QaStep::MsAction(metal_slug_ui::MetalSlugAction::QaForceClear));
+            check(&mut p, "击败 Boss 过关结算", |s| {
+                s.metal_slug.outcome == metal_slug_game::MsOutcome::MissionClear
+            });
+            click(&mut p, MetalSlug(metal_slug_ui::MetalSlugAction::BackToTitle));
+            check(&mut p, "返回合金弹头选关主页", |s| {
+                s.metal_slug.screen == metal_slug_game::MsScreen::Title
+            });
+            p.push_back(QaStep::Wait(6));
+        }
+        GameMode::CadillacsDinosaurs => {
+            p.push_back(QaStep::Wait(18));
+            p.push_back(QaStep::Shot("cdino_title"));
+            p.push_back(QaStep::CdinoAction(cadillacs_dinosaurs_ui::CdinoAction::QaShowcaseStreet));
+            check(&mut p, "进入恐龙快打街斗", |s| {
+                s.cadillacs.screen == cadillacs_dinosaurs_game::CdScreen::Playing
+                    && s.cadillacs.combo_hits == 8
+            });
+            p.push_back(QaStep::Wait(8));
+            p.push_back(QaStep::Shot("cdino_street"));
+            p.push_back(QaStep::CdinoAction(cadillacs_dinosaurs_ui::CdinoAction::QaShowcaseHighway));
+            check(&mut p, "进入死亡公路凯迪拉克 Boss 战", |s| {
+                s.cadillacs.hero.in_car && s.cadillacs.last_target_is_boss
+            });
+            p.push_back(QaStep::Wait(8));
+            p.push_back(QaStep::Shot("cdino_highway"));
+            p.push_back(QaStep::CdinoAction(cadillacs_dinosaurs_ui::CdinoAction::QaForceClear));
+            check(&mut p, "击败霍格过关结算", |s| {
+                s.cadillacs.outcome == cadillacs_dinosaurs_game::CdOutcome::StageClear
+            });
+            click(&mut p, Cadillacs(cadillacs_dinosaurs_ui::CdinoAction::BackToTitle));
+            check(&mut p, "返回恐龙快打选人主页", |s| {
+                s.cadillacs.screen == cadillacs_dinosaurs_game::CdScreen::Title
+            });
+            p.push_back(QaStep::Wait(6));
+        }
+        GameMode::KnightsOfValour => {
+            p.push_back(QaStep::Wait(18));
+            p.push_back(QaStep::Shot("kov_title"));
+            p.push_back(QaStep::KovAction(kov_ui::KovAction::QaShowcaseBattle));
+            check(&mut p, "进入三国战纪张辽火剑实战", |s| {
+                s.kov.screen == kov_game::KovScreen::Playing
+                    && s.kov.hero.sword == crate::kov_levels::KovSwordKind::Fire
+            });
+            p.push_back(QaStep::Wait(8));
+            p.push_back(QaStep::Shot("kov_battle"));
+            p.push_back(QaStep::KovAction(kov_ui::KovAction::QaShowcaseBoss));
+            check(&mut p, "进入张辽爆气吕布 Boss 决战", |s| {
+                s.kov.hero.burst_t > 0.0 && s.kov.ally.is_some()
+            });
+            p.push_back(QaStep::Wait(8));
+            p.push_back(QaStep::Shot("kov_boss"));
+            p.push_back(QaStep::KovAction(kov_ui::KovAction::QaForceClear));
+            check(&mut p, "斩落吕布大捷通关", |s| {
+                s.kov.outcome == kov_game::KovOutcome::ChapterClear
+            });
+            click(&mut p, Kov(kov_ui::KovAction::BackToTitle));
+            check(&mut p, "返回三国战纪选将主页", |s| {
+                s.kov.screen == kov_game::KovScreen::Title
             });
             p.push_back(QaStep::Wait(6));
         }
@@ -3226,6 +3328,22 @@ fn input(
             battle_city_ui::apply_battle_city_action(&mut s, act);
             qa.remaining = 2;
         }
+        QaStep::MsAction(act) => {
+            metal_slug_ui::apply_metal_slug_action(&mut s, act);
+            qa.remaining = 2;
+        }
+        QaStep::CdinoAction(act) => {
+            cadillacs_dinosaurs_ui::apply_cadillacs_action(&mut s, act);
+            qa.remaining = 2;
+        }
+        QaStep::KovAction(act) => {
+            kov_ui::apply_kov_action(&mut s, act);
+            qa.remaining = 2;
+        }
+        QaStep::MarioAction(act) => {
+            mario_ui::apply_mario_action(&mut s, act);
+            qa.remaining = 2;
+        }
         QaStep::UiRefresh => {
             s.ui_dirty = true;
         }
@@ -3399,6 +3517,14 @@ fn input(
                 qa.steps.push_front(QaStep::Click(Action::Contra(contra_ui::ContraAction::BackToLibrary)));
             } else if available(Action::BattleCity(battle_city_ui::BattleCityAction::BackToLibrary)) {
                 qa.steps.push_front(QaStep::Click(Action::BattleCity(battle_city_ui::BattleCityAction::BackToLibrary)));
+            } else if available(Action::MetalSlug(metal_slug_ui::MetalSlugAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::MetalSlug(metal_slug_ui::MetalSlugAction::BackToLibrary)));
+            } else if available(Action::Cadillacs(cadillacs_dinosaurs_ui::CdinoAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::Cadillacs(cadillacs_dinosaurs_ui::CdinoAction::BackToLibrary)));
+            } else if available(Action::Kov(kov_ui::KovAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::Kov(kov_ui::KovAction::BackToLibrary)));
+            } else if available(Action::Mario(mario_ui::MarioAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::Mario(mario_ui::MarioAction::BackToLibrary)));
             } else if available(Action::BadPiggies(bad_piggies_ui::BadPiggiesAction::BackToLibrary)) {
                 qa.steps.push_front(QaStep::Click(Action::BadPiggies(bad_piggies_ui::BadPiggiesAction::BackToLibrary)));
             } else if available(Action::PolyBridge(poly_bridge_ui::PolyBridgeAction::BackToLibrary)) {

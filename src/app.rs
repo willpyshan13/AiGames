@@ -127,6 +127,18 @@ use crate::contra_game;
 #[path = "battle_city_ui.rs"]
 mod battle_city_ui;
 use crate::battle_city_game;
+#[path = "metal_slug_ui.rs"]
+mod metal_slug_ui;
+use crate::metal_slug_game;
+#[path = "cadillacs_dinosaurs_ui.rs"]
+mod cadillacs_dinosaurs_ui;
+use crate::cadillacs_dinosaurs_game;
+#[path = "kov_ui.rs"]
+mod kov_ui;
+use crate::kov_game;
+#[path = "mario_ui.rs"]
+mod mario_ui;
+use crate::mario_game;
 #[cfg(debug_assertions)]
 #[path = "qa.rs"]
 mod qa;
@@ -232,6 +244,9 @@ enum GameMode {
     CarrotDefense,
     Contra,
     BattleCity,
+    MetalSlug,
+    CadillacsDinosaurs,
+    KnightsOfValour,
 }
 
 impl GameMode {
@@ -252,7 +267,7 @@ impl GameMode {
             Self::SpaceFarm => "太空种植园",
             Self::MusicFactory => "彩虹钢琴派对",
             Self::PixelAssault => "像素突击队",
-            Self::MushroomRun => "蘑菇跳跳岛",
+            Self::MushroomRun => "超级玛丽",
             Self::TankBattle => "迷你坦克大战",
             Self::SkyRaid => "星际飞行队",
             Self::BubbleIsland => "彩虹泡泡岛",
@@ -290,6 +305,9 @@ impl GameMode {
             Self::CarrotDefense => "保卫萝卜",
             Self::Contra => "魂斗罗",
             Self::BattleCity => "经典坦克大战",
+            Self::MetalSlug => "合金弹头",
+            Self::CadillacsDinosaurs => "恐龙快打",
+            Self::KnightsOfValour => "三国战纪",
         }
     }
 
@@ -310,7 +328,7 @@ impl GameMode {
             Self::SpaceFarm => "调节光水温，培育星球植物",
             Self::MusicFactory => "追着彩色音符弹琴，连击演奏一首歌",
             Self::PixelAssault => "左右移动并跳跃；在战场上下滑切换路线，按住开火击退机械敌人。",
-            Self::MushroomRun => "横版跑跳、踩小怪、收集金币，抵达终点旗帜",
+            Self::MushroomRun => "经典 FC 横版闯关：1-1~1-4、问号砖、变大/火球/无敌星、踢龟壳与库巴断桥",
             Self::TankBattle => "在砖墙迷宫里移动、开火，守住蓝色基地",
             Self::SkyRaid => "全屏 2D 拖飞、子弹时间、肉鸽强化与多阶段 Boss 决战",
             Self::BubbleIsland => "瞄准发射彩色泡泡，连成三个就会爆开",
@@ -348,6 +366,9 @@ impl GameMode {
             Self::CarrotDefense => "5 大主题 60 关 Pixar 3D 萌系塔防：8 种炮塔、拆宝箱送隐藏塔、暂停布阵与金萝卜全清双徽章",
             Self::Contra => "经典 8 关高清现代街机版：1P 红衣硬核闯关、爆炸吊桥、五路散弹、6 种飞鹰胶囊武器与 30 命秘籍",
             Self::BattleCity => "FC 1985 / 90版像素复刻：26×26 半格碎砖、35 关、8 种道具与自建战场编辑器",
+            Self::MetalSlug => "铁血街机重制：SV-001 战车、军刀斩杀、解救人质、手雷爆破与 6 大机械 Boss",
+            Self::CadillacsDinosaurs => "铁血清版重制：四大英雄、抓投飞踢、枪械烤肉与第 3 关凯迪拉克飙车",
+            Self::KnightsOfValour => "风云再起（张辽版）：四神剑、爆气风卷残云、天书道具与降将援军",
         }
     }
 
@@ -377,7 +398,7 @@ impl GameMode {
                 "向前突击，按 ↑ / ↓ 切换高低路线，跳过障碍并击退同层机械小怪；失守后可从已点亮的信标续关一次。"
             }
             Self::MushroomRun => {
-                "左右移动并跳跃：先过固定跳台，再借蘑菇弹跳，最后落上移动平台抵达旗帜。"
+                "经典 4 大关卡：顶问号砖吃红蘑菇变大、火焰花吐火球、无敌星横冲直撞；踩乌龟踢龟壳连击小怪；1-4 斩断金斧让库巴坠入熔岩！"
             }
             Self::TankBattle => "绕开砖墙和炮弹，消灭所有敌方坦克。",
             Self::SkyRaid => {
@@ -469,6 +490,15 @@ impl GameMode {
             }
             Self::BattleCity => {
                 "左侧大号十字键或摇杆（可随时切换）平滑移动，右侧大红按钮开火（支持开启连发 AUTO）；吃五角星升至 Lv3 破钢墙，钢化铲子保护老鹰基地，还有 90 加强版渡河小船与自建地图编辑器！"
+            }
+            Self::MetalSlug => {
+                "左下虚拟摇杆（或 WASD/方向键）移动与八向瞄准，右下「开火/跳跃/手雷/弹射」独立多指操控；靠近人质或敌人自动触发军刀斩杀，靠近 SV-001 战车按跳跃即可登车，弹射可发动战车自爆冲撞！"
+            }
+            Self::CadillacsDinosaurs => {
+                "左下摇杆上下纵深走位聚怪，右下「拳脚/跳跃/必杀/冲刺」独立多指操控；贴近自动抓投摔，冲刺接拳脚释放招牌飞踢，必杀耗少量血无敌清场，第 3 关可驾驶红色凯迪拉克撞飞摩托党！"
+            }
+            Self::KnightsOfValour => {
+                "默认可选张辽！左下摇杆走位，右下「攻击/技能/跳跃/超必杀/爆气/道具」独立多指操控；方向+技能释放追风腿/霸王击鼎，爆气释放风卷残云，打破发光密室箱获取火/冰/电/爆四神剑！"
             }
         }
     }
@@ -3967,6 +3997,10 @@ struct Session {
     carrot_defense: carrot_defense_game::CarrotDefenseGame,
     contra: contra_game::ContraGame,
     battle_city: battle_city_game::BattleCityGame,
+    metal_slug: metal_slug_game::MetalSlugGame,
+    cadillacs: cadillacs_dinosaurs_game::CadillacsGame,
+    kov: kov_game::KovGame,
+    mario: mario_game::MarioGame,
     contra_fire_timer: f32,
     contra_touch_jump: bool,
     contra_touch_drop: bool,
@@ -4157,6 +4191,10 @@ impl Session {
             carrot_defense: carrot_defense_game::CarrotDefenseGame::new(load_carrot_defense()),
             contra: contra_game::ContraGame::new(load_contra()),
             battle_city: battle_city_game::BattleCityGame::new(load_battle_city()),
+            metal_slug: metal_slug_game::MetalSlugGame::new(load_metal_slug()),
+            cadillacs: cadillacs_dinosaurs_game::CadillacsGame::new(load_cadillacs()),
+            kov: kov_game::KovGame::new(load_kov()),
+            mario: mario_game::MarioGame::new(load_mario()),
             contra_fire_timer: 0.0,
             contra_touch_jump: false,
             contra_touch_drop: false,
@@ -4355,7 +4393,7 @@ impl Session {
         }
         if matches!(
             std::env::var("MAGNET_START_GAME").as_deref(),
-            Ok("mushroom") | Ok("platform")
+            Ok("mushroom") | Ok("platform") | Ok("mario")
         ) {
             select_game(&mut session, GameMode::MushroomRun);
         }
@@ -4474,6 +4512,24 @@ impl Session {
             Ok("battlecity") | Ok("battle_city") | Ok("bc")
         ) {
             select_game(&mut session, GameMode::BattleCity);
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("metalslug") | Ok("metal_slug") | Ok("ms")
+        ) {
+            select_game(&mut session, GameMode::MetalSlug);
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("dino") | Ok("cadillacs") | Ok("cdino")
+        ) {
+            select_game(&mut session, GameMode::CadillacsDinosaurs);
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("kov") | Ok("sanguo") | Ok("zhangliao")
+        ) {
+            select_game(&mut session, GameMode::KnightsOfValour);
         }
         if std::env::var("MAGNET_START_GAME").as_deref() == Ok("fruit") {
             select_game(&mut session, GameMode::FruitNinja);
@@ -4853,6 +4909,58 @@ impl Session {
             eprintln!("Could not save BattleCity: {error}");
         }
     }
+    fn persist_metal_slug(&self) {
+        let path = save_directory().join("metal-slug-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.metal_slug.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save MetalSlug: {error}");
+        }
+    }
+    fn persist_cadillacs(&self) {
+        let path = save_directory().join("cadillacs-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.cadillacs.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save Cadillacs: {error}");
+        }
+    }
+    fn persist_kov(&self) {
+        let path = save_directory().join("kov-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.kov.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save Kov: {error}");
+        }
+    }
+    fn persist_mario(&self) {
+        let path = save_directory().join("mario-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.mario.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save Mario: {error}");
+        }
+    }
     fn reset_run(&mut self) {
         if let Some(r) = self.runner.take() {
             self.work.world = r.before;
@@ -5062,7 +5170,10 @@ fn select_game(s: &mut Session, mode: GameMode) {
             | GameMode::AngryBirds
             | GameMode::CarrotDefense
             | GameMode::Contra
-            | GameMode::BattleCity => Work::default(),
+            | GameMode::BattleCity
+            | GameMode::MetalSlug
+            | GameMode::CadillacsDinosaurs
+            | GameMode::KnightsOfValour => Work::default(),
             GameMode::Breakout => Work::default(),
             GameMode::ElementLab => Work::default(),
             GameMode::LightPath => Work::default(),
@@ -5256,6 +5367,34 @@ fn load_contra() -> contra_game::ContraSave {
 }
 fn load_battle_city() -> battle_city_game::BattleCitySave {
     let path = save_directory().join("battle-city-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_metal_slug() -> metal_slug_game::MsSave {
+    let path = save_directory().join("metal-slug-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_cadillacs() -> cadillacs_dinosaurs_game::CdSave {
+    let path = save_directory().join("cadillacs-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_kov() -> kov_game::KovSave {
+    let path = save_directory().join("kov-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_mario() -> mario_game::MarioSave {
+    let path = save_directory().join("mario-v1.json");
     fs::read(&path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -5573,6 +5712,10 @@ enum Action {
     CarrotDefense(carrot_defense_ui::CarrotDefenseAction),
     Contra(contra_ui::ContraAction),
     BattleCity(battle_city_ui::BattleCityAction),
+    MetalSlug(metal_slug_ui::MetalSlugAction),
+    Cadillacs(cadillacs_dinosaurs_ui::CdinoAction),
+    Kov(kov_ui::KovAction),
+    Mario(mario_ui::MarioAction),
     Finish,
     ToggleEditor,
 }
@@ -5975,11 +6118,14 @@ fn game_sounds(
             false,
         ),
         GameMode::MushroomRun => (
-            u64::from(s.platform.score),
-            s.platform.lives,
-            s.platform.failed,
+            s.mario.score,
+            s.mario.hero.lives.min(u8::MAX as u32) as u8,
+            s.mario.outcome == mario_game::MarioOutcome::GameOver,
             0,
-            s.platform.finished,
+            matches!(
+                s.mario.outcome,
+                mario_game::MarioOutcome::StageClear | mario_game::MarioOutcome::CampaignVictory
+            ),
             false,
         ),
         GameMode::TankBattle => (
@@ -6117,6 +6263,42 @@ fn game_sounds(
             s.battle_city.screen == battle_city_game::BcScreen::GameOver,
             0,
             s.battle_city.screen == battle_city_game::BcScreen::StageClear,
+            false,
+        ),
+        GameMode::MetalSlug => (
+            s.metal_slug.score,
+            s.metal_slug.hero.lives.min(255) as u8,
+            s.metal_slug.outcome == metal_slug_game::MsOutcome::GameOver,
+            0,
+            matches!(
+                s.metal_slug.outcome,
+                metal_slug_game::MsOutcome::MissionClear
+                    | metal_slug_game::MsOutcome::CampaignVictory
+            ),
+            false,
+        ),
+        GameMode::CadillacsDinosaurs => (
+            s.cadillacs.score,
+            s.cadillacs.hero.lives.min(255) as u8,
+            s.cadillacs.outcome == cadillacs_dinosaurs_game::CdOutcome::GameOver,
+            0,
+            matches!(
+                s.cadillacs.outcome,
+                cadillacs_dinosaurs_game::CdOutcome::StageClear
+                    | cadillacs_dinosaurs_game::CdOutcome::CampaignVictory
+            ),
+            false,
+        ),
+        GameMode::KnightsOfValour => (
+            s.kov.score,
+            s.kov.hero.lives.min(255) as u8,
+            s.kov.outcome == kov_game::KovOutcome::GameOver,
+            0,
+            matches!(
+                s.kov.outcome,
+                kov_game::KovOutcome::ChapterClear
+                    | kov_game::KovOutcome::CampaignVictory
+            ),
             false,
         ),
         GameMode::FruitNinja => (
@@ -6304,9 +6486,13 @@ pub fn run() {
         .init_resource::<BreakoutPointer>()
         .init_resource::<contra_ui::ContraInputState>()
         .init_resource::<battle_city_ui::BattleCityInputState>()
+        .init_resource::<metal_slug_ui::MetalSlugInputState>()
+        .init_resource::<cadillacs_dinosaurs_ui::CdinoInputState>()
+        .init_resource::<kov_ui::KovInputState>()
+        .init_resource::<mario_ui::MarioInputState>()
         .add_plugins(plugins.set(bevy::render::texture::ImagePlugin::default_nearest()))
         .add_systems(Startup, (setup, setup_descent, setup_gold, setup_forest, magcube_ui::setup_magcube_assets, gatefront_ui::setup_gatefront_assets, poly_bridge_ui::setup_poly_bridge_assets, bad_piggies_ui::setup_bad_piggies_assets, townscaper_ui::setup_townscaper_assets, world_of_goo_ui::setup_world_of_goo_assets, mecha_survivor_ui::setup_mecha_survivor_assets, math_odyssey_ui::setup_math_odyssey_assets, angry_birds_ui::setup_angry_birds_assets, carrot_defense_ui::setup_carrot_defense_assets, contra_ui::setup_contra_assets))
-        .add_systems(Startup, battle_city_ui::setup_battle_city_assets)
+        .add_systems(Startup, (battle_city_ui::setup_battle_city_assets, metal_slug_ui::setup_metal_slug_assets, cadillacs_dinosaurs_ui::setup_cadillacs_assets, kov_ui::setup_kov_assets, mario_ui::setup_mario_assets))
         .add_systems(Update, forest_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, gold_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, descent_input.before(rebuild_ui).after(buttons))
@@ -6346,6 +6532,13 @@ pub fn run() {
                     angry_birds_ui::angry_birds_input,
                     carrot_defense_ui::carrot_defense_input,
                     contra_ui::contra_input,
+                    (
+                        metal_slug_ui::metal_slug_input,
+                        cadillacs_dinosaurs_ui::cadillacs_input,
+                        kov_ui::kov_input,
+                        mario_ui::mario_input,
+                    )
+                        .chain(),
                 )
                     .chain(),
                 (
@@ -6379,7 +6572,7 @@ pub fn run() {
                 world_input,
                 magcube_ui::magcube_world_input,
                 tangram_drag_input,
-                (sync_tangram_images, math_odyssey_ui::sync_math_odyssey_canvas, angry_birds_ui::sync_angry_birds_canvas, carrot_defense_ui::sync_carrot_defense_canvas, contra_ui::sync_contra_canvas, battle_city_ui::sync_battle_city_canvas).chain(),
+                (sync_tangram_images, math_odyssey_ui::sync_math_odyssey_canvas, angry_birds_ui::sync_angry_birds_canvas, carrot_defense_ui::sync_carrot_defense_canvas, contra_ui::sync_contra_canvas, battle_city_ui::sync_battle_city_canvas, metal_slug_ui::sync_metal_slug_canvas, cadillacs_dinosaurs_ui::sync_cadillacs_scene, cadillacs_dinosaurs_ui::sync_cadillacs_actors, cadillacs_dinosaurs_ui::sync_cadillacs_hud, kov_ui::sync_kov_canvas, mario_ui::sync_mario_canvas).chain(),
                 (tick, game_sounds).chain(),
                 (sync_game_orientation, layout_camera).chain(),
                 (
@@ -6552,6 +6745,40 @@ fn handle_escape_back(s: &mut Session, forest: &mut ForestTrain) -> bool {
                     s,
                     battle_city_ui::BattleCityAction::BackToTitle,
                 );
+            }
+        }
+        GameMode::MetalSlug => {
+            if s.metal_slug.screen == metal_slug_game::MsScreen::Title {
+                metal_slug_ui::apply_metal_slug_action(
+                    s,
+                    metal_slug_ui::MetalSlugAction::BackToLibrary,
+                );
+            } else {
+                metal_slug_ui::apply_metal_slug_action(
+                    s,
+                    metal_slug_ui::MetalSlugAction::BackToTitle,
+                );
+            }
+        }
+        GameMode::CadillacsDinosaurs => {
+            if s.cadillacs.screen == cadillacs_dinosaurs_game::CdScreen::Title {
+                cadillacs_dinosaurs_ui::apply_cadillacs_action(s, cadillacs_dinosaurs_ui::CdinoAction::BackToLibrary);
+            } else {
+                cadillacs_dinosaurs_ui::apply_cadillacs_action(s, cadillacs_dinosaurs_ui::CdinoAction::BackToTitle);
+            }
+        }
+        GameMode::KnightsOfValour => {
+            if s.kov.screen == kov_game::KovScreen::Title {
+                kov_ui::apply_kov_action(s, kov_ui::KovAction::BackToLibrary);
+            } else {
+                kov_ui::apply_kov_action(s, kov_ui::KovAction::BackToTitle);
+            }
+        }
+        GameMode::MushroomRun => {
+            if s.mario.screen == mario_game::MarioScreen::Title {
+                mario_ui::apply_mario_action(s, mario_ui::MarioAction::BackToLibrary);
+            } else {
+                mario_ui::apply_mario_action(s, mario_ui::MarioAction::BackToTitle);
             }
         }
         GameMode::Contra => {
@@ -7703,7 +7930,7 @@ fn layout_camera(
     let Ok((cam_entity, mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
-    if s.mode == GameMode::RabbitHome || s.mode == GameMode::Gatefront || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra || s.mode == GameMode::BattleCity {
+    if s.mode == GameMode::RabbitHome || s.mode == GameMode::Gatefront || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra || s.mode == GameMode::BattleCity || s.mode == GameMode::MetalSlug || s.mode == GameMode::CadillacsDinosaurs || s.mode == GameMode::KnightsOfValour {
         for mut sun_vis in &mut main_sun {
             *sun_vis = Visibility::Hidden;
         }
@@ -7957,6 +8184,23 @@ fn layout_camera(
         );
         return;
     }
+    if s.mode == GameMode::MetalSlug && !s.library_open {
+        metal_slug_ui::update_metal_slug_camera(
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+        );
+        return;
+    }
+    if s.mode == GameMode::CadillacsDinosaurs && !s.library_open {
+        cadillacs_dinosaurs_ui::update_cadillacs_camera(&mut camera, &mut projection, &mut transform, &mut ambient);
+        return;
+    }
+    if s.mode == GameMode::KnightsOfValour && !s.library_open {
+        kov_ui::update_kov_camera(&mut camera, &mut projection, &mut transform, &mut ambient);
+        return;
+    }
     if s.mode == GameMode::RabbitHome {
         camera.viewport = None;
         camera.clear_color = ClearColorConfig::Custom(s.rabbit_home.sky_color());
@@ -7994,8 +8238,7 @@ fn layout_camera(
         return;
     }
     if s.mode == GameMode::MushroomRun {
-        camera.viewport = None;
-        camera.clear_color = ClearColorConfig::Custom(Color::srgb(0.40, 0.76, 0.94));
+        mario_ui::update_mario_camera(&mut camera, &mut projection, &mut transform, &mut ambient);
         return;
     }
     if s.mode == GameMode::TankBattle {
@@ -8497,6 +8740,9 @@ fn rebuild_world(
                     | GameMode::CarrotDefense
                     | GameMode::Contra
                     | GameMode::BattleCity
+                    | GameMode::MetalSlug
+                    | GameMode::CadillacsDinosaurs
+                    | GameMode::KnightsOfValour
                     | GameMode::FreeBuild
                     | GameMode::CrystalGarden
             ) {
@@ -8517,7 +8763,7 @@ fn rebuild_world(
         spawn_rabbit_home_3d_scene(&mut commands, &s.rabbit_home, &art.rabbit_3d, &mut meshes, &mut materials);
         return;
     }
-    if s.mode == GameMode::Gatefront || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra || s.mode == GameMode::BattleCity {
+    if s.mode == GameMode::Gatefront || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra || s.mode == GameMode::BattleCity || s.mode == GameMode::MetalSlug || s.mode == GameMode::CadillacsDinosaurs || s.mode == GameMode::KnightsOfValour {
         return;
     }
     if s.mode == GameMode::Tetris {
@@ -9567,9 +9813,6 @@ fn tick(
         return;
     }
     if s.mode == GameMode::MushroomRun {
-        if s.platform.advance(time.delta_secs()) {
-            s.ui_dirty = true;
-        }
         return;
     }
     if s.mode == GameMode::TankBattle {
@@ -9678,7 +9921,7 @@ fn tick(
         }
         return;
     }
-    if s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra || s.mode == GameMode::BattleCity {
+    if s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra || s.mode == GameMode::BattleCity || s.mode == GameMode::MetalSlug || s.mode == GameMode::CadillacsDinosaurs || s.mode == GameMode::KnightsOfValour {
         return;
     }
     if s.mode == GameMode::FruitNinja {
@@ -9983,27 +10226,9 @@ fn assault_key_input(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut s: Re
     }
 }
 
-fn platform_key_input(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut s: ResMut<Session>) {
+fn platform_key_input(_time: Res<Time>, _keys: Res<ButtonInput<KeyCode>>, s: ResMut<Session>) {
     if s.library_open || s.help_open || s.mode != GameMode::MushroomRun {
         return;
-    }
-    let mut changed = false;
-    let left = keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft);
-    let right = keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight);
-    if left != right {
-        changed |= s
-            .platform
-            .move_player(if right { 1. } else { -1. }, time.delta_secs());
-    }
-    if keys.just_pressed(KeyCode::KeyW)
-        || keys.just_pressed(KeyCode::ArrowUp)
-        || keys.just_pressed(KeyCode::Space)
-    {
-        s.platform.jump();
-        changed = true;
-    }
-    if changed {
-        s.ui_dirty = true;
     }
 }
 
@@ -10955,6 +11180,9 @@ fn normalize_game_buttons(
             | GameMode::CarrotDefense
             | GameMode::Contra
             | GameMode::BattleCity
+            | GameMode::MetalSlug
+            | GameMode::CadillacsDinosaurs
+            | GameMode::KnightsOfValour
     ) && !session.library_open
     {
         return;
@@ -12837,6 +13065,18 @@ fn buttons(
             Action::BattleCity(a) => {
                 battle_city_ui::apply_battle_city_action(&mut s, a);
             }
+            Action::MetalSlug(a) => {
+                metal_slug_ui::apply_metal_slug_action(&mut s, a);
+            }
+            Action::Cadillacs(a) => {
+                cadillacs_dinosaurs_ui::apply_cadillacs_action(&mut s, a);
+            }
+            Action::Kov(a) => {
+                kov_ui::apply_kov_action(&mut s, a);
+            }
+            Action::Mario(a) => {
+                mario_ui::apply_mario_action(&mut s, a);
+            }
             Action::ToggleFreeBuildTop => {
                 if s.mode == GameMode::FreeBuild {
                     s.freebuild_v2.apply(freebuild_v2::FbAction::ToggleTopView);
@@ -13965,9 +14205,15 @@ fn rebuild_ui(
         Option<Res<carrot_defense_ui::CarrotDefenseAssets>>,
         Option<Res<contra_ui::ContraAssets>>,
         Option<Res<battle_city_ui::BattleCityAssets>>,
+        (
+            Option<Res<metal_slug_ui::MetalSlugAssets>>,
+            Option<Res<cadillacs_dinosaurs_ui::CdinoAssets>>,
+            Option<Res<kov_ui::KovAssets>>,
+            Option<Res<mario_ui::MarioAssets>>,
+        ),
     ),
 ) {
-    let (gf_assets, pb_assets, bp_assets, wog_assets, ms_assets, mo_assets, ab_assets, cd_assets, ct_assets, bc_assets) = extra_assets;
+    let (gf_assets, pb_assets, bp_assets, wog_assets, ms_assets, mo_assets, ab_assets, cd_assets, ct_assets, bc_assets, (slug_assets, cdino_assets, kov_assets, mario_assets)) = extra_assets;
     if !s.ui_dirty && !layout.is_changed() {
         return;
     }
@@ -14136,14 +14382,7 @@ fn rebuild_ui(
         return;
     }
     if s.mode == GameMode::MushroomRun {
-        platform_ui(
-            &mut commands,
-            &s,
-            &art,
-            layout.compact,
-            layout.width / ui_scale.0,
-            layout.height / ui_scale.0,
-        );
+        mario_ui::mario_ui(&mut commands, &s, &art, mario_assets.as_deref());
         return;
     }
     if s.mode == GameMode::TankBattle {
@@ -14352,6 +14591,18 @@ fn rebuild_ui(
             layout.width / ui_scale.0,
             layout.height / ui_scale.0,
         );
+        return;
+    }
+    if s.mode == GameMode::MetalSlug {
+        metal_slug_ui::metal_slug_ui(&mut commands, &s, &art, slug_assets.as_deref());
+        return;
+    }
+    if s.mode == GameMode::CadillacsDinosaurs {
+        cadillacs_dinosaurs_ui::cadillacs_ui(&mut commands, &s, &art, cdino_assets.as_deref());
+        return;
+    }
+    if s.mode == GameMode::KnightsOfValour {
+        kov_ui::kov_ui(&mut commands, &s, &art, kov_assets.as_deref());
         return;
     }
     if s.mode == GameMode::Snake {
@@ -21649,6 +21900,7 @@ fn piano_mode_buttons(parent: &mut ChildSpawnerCommands, art: &Art, active_mode:
         });
 }
 
+#[allow(dead_code)]
 fn platform_ui(
     commands: &mut Commands,
     s: &Session,
@@ -25937,6 +26189,37 @@ fn library_icon(parent: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                     // Upward cannon barrel
                     block(icon, 33., 8., 6., 24., 2., gold_hi);
                 }
+                GameMode::MetalSlug => {
+                    let olive = Color::srgb(0.54, 0.62, 0.42);
+                    let olive_hi = Color::srgb(0.72, 0.78, 0.56);
+                    let dark = Color::srgb(0.24, 0.28, 0.24);
+                    let flare = Color::srgb(1.0, 0.76, 0.22);
+                    // Chubby SV-001 treads & hull
+                    block(icon, 12., 40., 48., 14., 6., dark);
+                    block(icon, 18., 24., 34., 18., 8., olive);
+                    block(icon, 22., 14., 24., 14., 7., olive_hi);
+                    // Stubby main cannon + orange muzzle blast
+                    block(icon, 44., 22., 16., 7., 2., dark);
+                    block(icon, 56., 19., 8., 13., 4., flare);
+                }
+                GameMode::CadillacsDinosaurs => {
+                    let yellow = Color::srgb(0.98, 0.84, 0.18);
+                    let green = Color::srgb(0.18, 0.60, 0.36);
+                    let red = Color::srgb(0.86, 0.18, 0.22);
+                    // Yellow cap + green jacket + red Cadillac stripe
+                    block(icon, 18., 14., 36., 14., 6., yellow);
+                    block(icon, 22., 28., 28., 18., 5., green);
+                    block(icon, 12., 46., 48., 10., 4., red);
+                }
+                GameMode::KnightsOfValour => {
+                    let blue = Color::srgb(0.26, 0.40, 0.72);
+                    let gold = Color::srgb(0.98, 0.80, 0.24);
+                    let fire = Color::srgb(1.0, 0.44, 0.16);
+                    // Zhang Liao armor + crossed elemental fire sword!
+                    block(icon, 20., 22., 28., 32., 6., blue);
+                    block(icon, 24., 10., 20., 12., 5., gold);
+                    block(icon, 42., 14., 8., 40., 3., fire);
+                }
                 GameMode::Contra => {
                     let red = Color::srgb(0.92, 0.20, 0.16);
                     let skin = Color::srgb(0.94, 0.72, 0.54);
@@ -26342,6 +26625,9 @@ fn sync_game_orientation(
             | GameMode::CarrotDefense
             | GameMode::Contra
             | GameMode::BattleCity
+            | GameMode::MetalSlug
+            | GameMode::CadillacsDinosaurs
+            | GameMode::KnightsOfValour
     ) && !s.library_open;
     // Lock orientation by default: only the few portrait-native games use portrait;
     // everything else (including the game library) stays locked to landscape.
@@ -26792,6 +27078,161 @@ mod contra_multitouch_tests {
 }
 
 #[cfg(test)]
+mod metal_slug_multitouch_tests {
+    use super::*;
+    use bevy::input::{
+        InputPlugin,
+        touch::{TouchInput, TouchPhase},
+    };
+    use bevy::window::WindowResolution;
+
+    #[test]
+    fn multitouch_run_jump_fire_bomb_and_zero_ui_rebuild() {
+        let mut app = App::new();
+        app.add_plugins(InputPlugin)
+            .init_resource::<Time>()
+            .init_resource::<metal_slug_ui::MetalSlugInputState>()
+            .add_systems(Update, metal_slug_ui::metal_slug_input);
+        let mut session = Session::new();
+        session.mode = GameMode::MetalSlug;
+        session.library_open = false;
+        session.metal_slug.start_mission(0);
+        session.metal_slug.save.auto_fire = false;
+        session.metal_slug.enemies.clear();
+        session.metal_slug.pows.clear();
+        session.metal_slug.slug.exists = false;
+        session.ui_dirty = false;
+        app.insert_resource(session);
+
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    resolution: WindowResolution::new(844.0, 390.0)
+                        .with_scale_factor_override(3.0),
+                    ..default()
+                },
+                PrimaryWindow,
+            ))
+            .id();
+        app.world_mut().spawn((
+            metal_slug_ui::MsStickBase,
+            ComputedNode { size: Vec2::splat(360.0), ..default() },
+            GlobalTransform::from_translation(Vec3::new(220.0, 950.0, 0.0)),
+        ));
+        app.world_mut().spawn((
+            metal_slug_ui::MsJumpBtn,
+            ComputedNode { size: Vec2::splat(260.0), ..default() },
+            GlobalTransform::from_translation(Vec3::new(2050.0, 960.0, 0.0)),
+        ));
+        app.world_mut().spawn((
+            metal_slug_ui::MsFireBtn,
+            ComputedNode { size: Vec2::splat(320.0), ..default() },
+            GlobalTransform::from_translation(Vec3::new(2340.0, 940.0, 0.0)),
+        ));
+        app.world_mut().spawn((
+            metal_slug_ui::MsBombBtn,
+            ComputedNode { size: Vec2::splat(220.0), ..default() },
+            GlobalTransform::from_translation(Vec3::new(2320.0, 620.0, 0.0)),
+        ));
+
+        let send = |app: &mut App, id, phase, pos| {
+            app.world_mut().send_event(TouchInput { window, id, phase, position: pos, force: None });
+        };
+        let step_16ms = |app: &mut App| {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(16));
+            app.update();
+        };
+
+        // Hold right on joystick + tap jump + hold fire + tap bomb simultaneously!
+        send(&mut app, 1, TouchPhase::Started, Vec2::new(220.0 / 3.0 + 45.0, 950.0 / 3.0));
+        send(&mut app, 2, TouchPhase::Started, Vec2::new(2050.0 / 3.0, 960.0 / 3.0));
+        send(&mut app, 3, TouchPhase::Started, Vec2::new(2340.0 / 3.0, 940.0 / 3.0));
+        send(&mut app, 4, TouchPhase::Started, Vec2::new(2320.0 / 3.0, 620.0 / 3.0));
+        step_16ms(&mut app);
+
+        let s = app.world().resource::<Session>();
+        assert!(s.metal_slug.hero.vx > 200.0, "vx={}", s.metal_slug.hero.vx);
+        assert!(s.metal_slug.hero.vy < -600.0, "vy={}", s.metal_slug.hero.vy);
+        assert!(!s.metal_slug.bullets.is_empty(), "must fire");
+        assert!(!s.metal_slug.grenades.is_empty(), "must throw grenade");
+        assert!(!s.ui_dirty, "combat touches must not trigger UI rebuild");
+    }
+}
+
+#[cfg(test)]
+mod cadillacs_and_kov_multitouch_tests {
+    use super::*;
+    use bevy::input::{
+        InputPlugin,
+        touch::{TouchInput, TouchPhase},
+    };
+    use bevy::window::WindowResolution;
+
+    #[test]
+    fn cadillacs_multitouch_dash_and_attack_zero_rebuild() {
+        let mut app = App::new();
+        app.add_plugins(InputPlugin)
+            .init_resource::<Time>()
+            .init_resource::<cadillacs_dinosaurs_ui::CdinoInputState>()
+            .add_systems(Update, cadillacs_dinosaurs_ui::cadillacs_input);
+        let mut s = Session::new();
+        s.mode = GameMode::CadillacsDinosaurs;
+        s.library_open = false;
+        s.cadillacs.start_stage(0);
+        s.cadillacs.enemies[0].x = s.cadillacs.hero.x + 90.0;
+        s.cadillacs.enemies[0].y = s.cadillacs.hero.y;
+        s.ui_dirty = false;
+        app.insert_resource(s);
+
+        let w = app.world_mut().spawn((Window { resolution: WindowResolution::new(844.0, 390.0).with_scale_factor_override(3.0), ..default() }, PrimaryWindow)).id();
+        app.world_mut().spawn((cadillacs_dinosaurs_ui::CdStickBase, ComputedNode { size: Vec2::splat(360.0), ..default() }, GlobalTransform::from_translation(Vec3::new(220.0, 950.0, 0.0))));
+        app.world_mut().spawn((cadillacs_dinosaurs_ui::CdDashBtn, ComputedNode { size: Vec2::splat(200.0), ..default() }, GlobalTransform::from_translation(Vec3::new(1900.0, 620.0, 0.0))));
+        app.world_mut().spawn((cadillacs_dinosaurs_ui::CdAtkBtn, ComputedNode { size: Vec2::splat(300.0), ..default() }, GlobalTransform::from_translation(Vec3::new(2340.0, 940.0, 0.0))));
+
+        app.world_mut().send_event(TouchInput { window: w, id: 1, phase: TouchPhase::Started, position: Vec2::new(220.0 / 3.0 + 45.0, 950.0 / 3.0), force: None });
+        app.world_mut().send_event(TouchInput { window: w, id: 2, phase: TouchPhase::Started, position: Vec2::new(1900.0 / 3.0, 620.0 / 3.0), force: None });
+        app.world_mut().send_event(TouchInput { window: w, id: 3, phase: TouchPhase::Started, position: Vec2::new(2340.0 / 3.0, 940.0 / 3.0), force: None });
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(16));
+        app.update();
+
+        let s = app.world().resource::<Session>();
+        assert!(s.cadillacs.hero.dashing);
+        assert!(s.cadillacs.hero.dash_atk_t > 0.0, "must launch flying dash kick");
+        assert!(!s.ui_dirty);
+    }
+
+    #[test]
+    fn kov_multitouch_move_and_zhang_liao_skill_zero_rebuild() {
+        let mut app = App::new();
+        app.add_plugins(InputPlugin)
+            .init_resource::<Time>()
+            .init_resource::<kov_ui::KovInputState>()
+            .add_systems(Update, kov_ui::kov_input);
+        let mut s = Session::new();
+        s.mode = GameMode::KnightsOfValour;
+        s.library_open = false;
+        s.kov.start_chapter(0);
+        s.ui_dirty = false;
+        app.insert_resource(s);
+
+        let w = app.world_mut().spawn((Window { resolution: WindowResolution::new(844.0, 390.0).with_scale_factor_override(3.0), ..default() }, PrimaryWindow)).id();
+        app.world_mut().spawn((kov_ui::KovStickBase, ComputedNode { size: Vec2::splat(360.0), ..default() }, GlobalTransform::from_translation(Vec3::new(220.0, 950.0, 0.0))));
+        app.world_mut().spawn((kov_ui::KovSkillBtn, ComputedNode { size: Vec2::splat(220.0), ..default() }, GlobalTransform::from_translation(Vec3::new(1960.0, 940.0, 0.0))));
+
+        app.world_mut().send_event(TouchInput { window: w, id: 1, phase: TouchPhase::Started, position: Vec2::new(220.0 / 3.0 + 45.0, 950.0 / 3.0), force: None });
+        app.world_mut().send_event(TouchInput { window: w, id: 2, phase: TouchPhase::Started, position: Vec2::new(1960.0 / 3.0, 940.0 / 3.0), force: None });
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(16));
+        app.update();
+
+        let s = app.world().resource::<Session>();
+        assert!(s.kov.hero.skill_t > 0.0, "must trigger Zhang Liao directional skill");
+        assert!(s.kov.popups.iter().any(|p| p.text.contains("追风腿")));
+        assert!(!s.ui_dirty);
+    }
+}
+
+#[cfg(test)]
 mod bomber_gameplay_tests {
     use super::*;
     fn empty_arena() -> BomberGame {
@@ -26964,6 +27405,31 @@ mod bomber_gameplay_tests {
         assert!(handle_escape_back(&mut s, &mut forest));
         assert_eq!(s.battle_city.screen, battle_city_game::BcScreen::Title);
         assert!(!s.library_open);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // MetalSlug: Playing -> Title -> Library
+        select_game(&mut s, GameMode::MetalSlug);
+        s.metal_slug.start_mission(0);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.metal_slug.screen, metal_slug_game::MsScreen::Title);
+        assert!(!s.library_open);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // CadillacsDinosaurs: Playing -> Title -> Library
+        select_game(&mut s, GameMode::CadillacsDinosaurs);
+        s.cadillacs.start_stage(0);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.cadillacs.screen, cadillacs_dinosaurs_game::CdScreen::Title);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // KnightsOfValour: Playing -> Title -> Library
+        select_game(&mut s, GameMode::KnightsOfValour);
+        s.kov.start_chapter(0);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.kov.screen, kov_game::KovScreen::Title);
         assert!(handle_escape_back(&mut s, &mut forest));
         assert!(s.library_open);
 

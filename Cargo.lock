@@ -2467,7 +2467,7 @@ dependencies = [
 
 [[package]]
 name = "magnet_island"
-version = "0.1.30"
+version = "0.1.31"
 dependencies = [
  "bevy",
  "jni 0.22.4",

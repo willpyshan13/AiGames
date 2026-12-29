@@ -324,17 +324,62 @@ fn build_horiz_stage(
     let hp_m = 1.0 + idx as f32 * 0.16;
     let mut enemies = Vec::new();
     for i in 0..12 {
-        let ex = 520.0 + i as f32 * 215.0;
+        let mut ex = 520.0 + i as f32 * 215.0;
         let kind = match (idx + i) % 4 {
             0 => EnemyKind::Runner,
             1 => EnemyKind::Turret,
             2 => EnemyKind::Sniper,
             _ => if idx >= 6 { EnemyKind::AlienBug } else { EnemyKind::Flier },
         };
-        let ey = match kind {
-            EnemyKind::Flier => 220.0 + ((i % 3) as f32 * 60.0),
-            EnemyKind::Turret if i % 2 == 0 => 340.0,
-            _ => 470.0,
+        let ey = if kind == EnemyKind::Flier {
+            220.0 + ((i % 3) as f32 * 60.0)
+        } else {
+            // Snap non-flier enemies strictly onto a real non-Water supporting platform.
+            let prefer_upper = kind == EnemyKind::Turret && i % 2 == 0;
+            let find_support = |x: f32, upper: bool| -> Option<f32> {
+                let mut chosen: Option<f32> = None;
+                for p in &platforms {
+                    if p.kind == PlatformKind::Water {
+                        continue;
+                    }
+                    if x >= p.x + 28.0 && x <= p.x + p.w - 28.0 {
+                        chosen = match chosen {
+                            None => Some(p.y),
+                            Some(cur) => {
+                                if upper {
+                                    Some(cur.min(p.y))
+                                } else {
+                                    Some(cur.max(p.y))
+                                }
+                            }
+                        };
+                    }
+                }
+                chosen
+            };
+            match find_support(ex, prefer_upper) {
+                Some(y) => y,
+                None => {
+                    // Nudge onto the nearest non-Water platform center within the stage.
+                    let mut best: Option<(f32, f32, f32)> = None;
+                    for p in &platforms {
+                        if p.kind == PlatformKind::Water || p.w < 64.0 {
+                            continue;
+                        }
+                        let cx = ex.clamp(p.x + 32.0, p.x + p.w - 32.0);
+                        let dist = (cx - ex).abs();
+                        if best.map_or(true, |b| dist < b.0) {
+                            best = Some((dist, cx, p.y));
+                        }
+                    }
+                    if let Some((_, cx, y)) = best {
+                        ex = cx;
+                        y
+                    } else {
+                        470.0
+                    }
+                }
+            }
         };
         enemies.push(EnemySpawn { x: ex, y: ey, kind, hp: (26.0 + if kind == EnemyKind::Turret { 56.0 } else { 0.0 }) * hp_m });
     }
@@ -393,8 +438,8 @@ fn stage_3_waterfall() -> StageDef {
             platforms.push(PlatformDef { x: 420.0, y, w: 720.0, h: 28.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
         }
     }
-    // Summit Boss Arena
-    platforms.push(PlatformDef { x: 100.0, y: 450.0, w: DESIGN_W - 200.0, h: 32.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
+    // Summit Boss Arena (full-width solid ledge so down-jump cannot drop through & edges cannot kill)
+    platforms.push(PlatformDef { x: 0.0, y: 450.0, w: DESIGN_W, h: 36.0, kind: PlatformKind::SolidGround, bridge_group: None, bridge_seg: 0 });
 
     let mut enemies = Vec::new();
     for step in 1..10 {

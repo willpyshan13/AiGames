@@ -291,8 +291,8 @@ pub(super) fn storybook_ui(
     // unreachable on rotated devices.
     if matches!(
         s.mode,
-        GameMode::Classic2048 | GameMode::Klotski | GameMode::Sudoku
-    ) || (h > w && matches!(s.mode, GameMode::Math | GameMode::MushroomRun))
+        GameMode::Classic2048 | GameMode::Klotski | GameMode::Sudoku | GameMode::MushroomRun
+    ) || (h > w && matches!(s.mode, GameMode::Math))
     {
         return false;
     }
@@ -1158,6 +1158,7 @@ fn actor(p: &mut ChildSpawnerCommands, art: &Art, index: usize, r: [f32; 4], k: 
         area(r, k),
     ));
 }
+#[allow(dead_code)]
 fn platform_phone_landscape(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
     let g = &s.platform;
     let sx = w / 960.;
@@ -1473,6 +1474,7 @@ fn phone_positioned_action(
         });
 }
 
+#[allow(dead_code)]
 fn platform_book(commands: &mut Commands, s: &Session, art: &Art, w: f32, h: f32) {
     if w > h * 2.0 && h < 650. {
         platform_phone_landscape(commands, s, art, w, h);

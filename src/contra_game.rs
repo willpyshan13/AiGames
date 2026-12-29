@@ -759,7 +759,27 @@ impl ContraGame {
 
     pub fn next_stage(&mut self) {
         let next = (self.stage_idx + 1).min(TOTAL_STAGES - 1);
-        self.start_stage(next);
+        let carried_score = self.score;
+        let carried_weapon = self.hero.weapon;
+        let carried_rapid = self.hero.rapid_level;
+        let min_lives = if self.save.thirty_lives { 3 } else { 3 };
+        let carried_lives = (self.hero.lives.max(min_lives) + 1).min(30);
+        self.save.selected_stage = next;
+        self.stage_idx = next;
+        self.def = stage_def(next);
+        self.hero = Self::make_hero(&self.def, carried_lives, carried_weapon);
+        self.hero.rapid_level = carried_rapid;
+        self.boss = Self::make_boss(&self.def);
+        self.score = carried_score;
+        self.time = 0.0;
+        self.hitstop_t = 0.0;
+        self.screen_shake = 0.0;
+        self.paused = false;
+        self.qa_showcase_freeze = false;
+        self.outcome = ContraOutcome::Playing;
+        self.screen = ContraScreen::Playing;
+        self.rebuild_stage_entities();
+        self.dirty_save = true;
     }
 
     pub fn stage_progress(&self) -> f32 {
@@ -942,7 +962,11 @@ impl ContraGame {
         }
 
         // Drop through one-way platform (buffered jump prevents dropped run+jump inputs)
-        let want_drop = input.drop_pressed || (input.jump_pressed && my > 0.55 && mx.abs() < 0.45);
+        // Only trigger drop-through when actually standing on a OneWay platform;
+        // prone on solid ground or diving in water should always allow immediate jumping!
+        let want_drop = h.grounded
+            && h.on_one_way
+            && (input.drop_pressed || (input.jump_pressed && my > 0.55 && mx.abs() < 0.45));
         if input.jump_pressed && !want_drop {
             h.jump_buf_t = 0.14;
         }
@@ -989,7 +1013,7 @@ impl ContraGame {
 
         // Horizontal clamp to camera & world
         let min_x = (self.cam_x + 36.0).max(36.0);
-        let max_x = if self.boss.active && !self.def.is_vertical {
+        let max_x = if self.boss.active && (!self.def.is_vertical || h.y <= 475.0) {
             (self.def.boss_x - 165.0).min(self.cam_x + DESIGN_W - 140.0)
         } else {
             (self.cam_x + DESIGN_W - 44.0).min(self.def.world_w - 44.0)
@@ -1148,9 +1172,9 @@ impl ContraGame {
             self.kill_hero(true);
         }
 
-        // Weapon firing
+        // Weapon firing (block invisible shots while diving underwater)
         let want_fire = input.fire || self.save.auto_fire;
-        if want_fire && self.hero.fire_cd <= 0.0 {
+        if !self.hero.diving && want_fire && self.hero.fire_cd <= 0.0 {
             self.fire_hero_weapon();
         }
     }
@@ -1308,36 +1332,35 @@ impl ContraGame {
             self.screen_shake = self.screen_shake.max(10.0);
         }
 
-        // Anti-soft-lock: if hero is grounded & stranded on the left side of a fully collapsed bridge, rebuild after 2.5s!
+        // Anti-soft-lock: if hero is stranded on the left side of a fully collapsed bridge, rebuild after 1.8s
+        // even if the player keeps jumping or pacing on the left bank!
         let mut stranded_group: Option<(u8, f32, f32)> = None;
-        if self.hero.grounded && !self.hero.in_water {
-            for &grp in &self.triggered_bridge_groups {
-                let mut segs = 0usize;
-                let mut collapsed = 0usize;
-                let mut b_min_x = f32::MAX;
-                let mut b_max_x = f32::MIN;
-                let mut b_y = 470.0f32;
-                for b in &self.bridges {
-                    if b.group == grp {
-                        segs += 1;
-                        if b.state == BridgeState::Collapsed {
-                            collapsed += 1;
-                        }
-                        let p = &self.def.platforms[b.plat_idx];
-                        b_min_x = b_min_x.min(p.x);
-                        b_max_x = b_max_x.max(p.x + p.w);
-                        b_y = p.y;
+        for &grp in &self.triggered_bridge_groups {
+            let mut segs = 0usize;
+            let mut collapsed = 0usize;
+            let mut b_min_x = f32::MAX;
+            let mut b_max_x = f32::MIN;
+            let mut b_y = 470.0f32;
+            for b in &self.bridges {
+                if b.group == grp {
+                    segs += 1;
+                    if b.state == BridgeState::Collapsed {
+                        collapsed += 1;
                     }
+                    let p = &self.def.platforms[b.plat_idx];
+                    b_min_x = b_min_x.min(p.x);
+                    b_max_x = b_max_x.max(p.x + p.w);
+                    b_y = p.y;
                 }
-                if segs > 0 && collapsed == segs && self.hero.x < b_min_x + 12.0 {
-                    stranded_group = Some((grp, (b_min_x + b_max_x) * 0.5, b_y));
-                    break;
-                }
+            }
+            if segs > 0 && collapsed == segs && self.hero.x < b_min_x + 12.0 {
+                stranded_group = Some((grp, (b_min_x + b_max_x) * 0.5, b_y));
+                break;
             }
         }
         if let Some((grp, mid_x, b_y)) = stranded_group {
             self.bridge_rebuild_t += dt;
-            if self.bridge_rebuild_t >= 2.5 {
+            if self.bridge_rebuild_t >= 1.8 {
                 self.bridge_rebuild_t = 0.0;
                 for b in &mut self.bridges {
                     if b.group == grp {
@@ -1360,7 +1383,7 @@ impl ContraGame {
             }
             if !pod.spawned {
                 let near = if self.def.is_vertical {
-                    self.hero.y <= pod.trigger_y + 380.0
+                    self.hero.y <= pod.trigger_y + 210.0
                 } else {
                     self.hero.x >= pod.trigger_x - 240.0
                 };
@@ -1436,6 +1459,7 @@ impl ContraGame {
         for (kind, x, y) in collected {
             self.apply_pickup(kind, x, y);
         }
+        self.pickups.retain(|p| p.alive);
     }
 
     fn apply_pickup(&mut self, kind: PickupKind, x: f32, y: f32) {
@@ -1454,7 +1478,28 @@ impl ContraGame {
     fn update_enemies(&mut self, dt: f32) {
         let hx = self.hero.x;
         let hy = self.hero.center_y();
+        let cam_x = self.cam_x;
+        let cam_y = self.cam_y;
         let mut enemy_shots: Vec<(f32, f32, f32, f32, f32)> = Vec::new();
+
+        let has_support_at = |x: f32, y: f32, platforms: &[crate::contra_levels::PlatformDef], bridges: &[BridgeSeg]| -> bool {
+            for (i, p) in platforms.iter().enumerate() {
+                if p.kind == PlatformKind::Water {
+                    continue;
+                }
+                if p.kind == PlatformKind::ExplodingBridge {
+                    if let Some(b) = bridges.iter().find(|b| b.plat_idx == i) {
+                        if b.state == BridgeState::Collapsed {
+                            continue;
+                        }
+                    }
+                }
+                if x >= p.x + 2.0 && x <= p.x + p.w - 2.0 && (y - p.y).abs() <= 14.0 {
+                    return true;
+                }
+            }
+            false
+        };
 
         for e in &mut self.enemies {
             if !e.alive {
@@ -1469,29 +1514,91 @@ impl ContraGame {
             if e.recoil > 0.0 {
                 e.recoil = (e.recoil - dt * 36.0).max(0.0);
             }
-            let in_view = e.x > self.cam_x - 160.0
-                && e.x < self.cam_x + DESIGN_W + 220.0
-                && e.y > self.cam_y - 160.0
-                && e.y < self.cam_y + DESIGN_H + 160.0;
+            let in_view = e.x > cam_x - 160.0
+                && e.x < cam_x + DESIGN_W + 220.0
+                && e.y > cam_y - 160.0
+                && e.y < cam_y + DESIGN_H + 160.0;
             if !in_view {
                 continue;
             }
-            e.facing = if hx < e.x { -1.0 } else { 1.0 };
+            let dx_hero = hx - e.x;
+            let is_chaser = matches!(e.kind, EnemyKind::Runner | EnemyKind::AlienBug);
+            if !is_chaser || dx_hero.abs() > 42.0 {
+                e.facing = if dx_hero < 0.0 { -1.0 } else { 1.0 };
+            }
             e.phase += dt * 4.0;
 
             match e.kind {
-                EnemyKind::Runner => {
-                    e.vx = e.facing * 125.0;
-                    e.x += e.vx * dt;
+                EnemyKind::Runner | EnemyKind::AlienBug => {
+                    let spd = if e.kind == EnemyKind::Runner { 125.0 } else { 95.0 };
+                    let grounded_now = has_support_at(e.x, e.y, &self.def.platforms, &self.bridges);
+                    if grounded_now && dx_hero.abs() > 42.0 {
+                        let next_x = e.x + e.facing * spd * dt;
+                        // Stop at ledges/water trenches instead of walking off into mid-air.
+                        if has_support_at(next_x, e.y, &self.def.platforms, &self.bridges) {
+                            e.vx = e.facing * spd;
+                            e.x = next_x;
+                        } else {
+                            e.vx = 0.0;
+                        }
+                    } else {
+                        e.vx = 0.0;
+                    }
                 }
                 EnemyKind::Flier => {
                     e.x -= 130.0 * dt;
                     e.y = e.base_y + e.phase.sin() * 38.0;
                 }
-                EnemyKind::AlienBug => {
-                    e.x += e.facing * 95.0 * dt;
-                }
                 EnemyKind::Sniper | EnemyKind::Turret => {}
+            }
+
+            // Apply gravity to grounded enemy types when their support collapses (e.g. exploding bridge).
+            if e.kind != EnemyKind::Flier {
+                if has_support_at(e.x, e.y, &self.def.platforms, &self.bridges) && e.vy >= 0.0 {
+                    // Snap gently onto supporting platform surface if slightly off
+                    for (i, p) in self.def.platforms.iter().enumerate() {
+                        if p.kind == PlatformKind::Water {
+                            continue;
+                        }
+                        if p.kind == PlatformKind::ExplodingBridge {
+                            if let Some(b) = self.bridges.iter().find(|b| b.plat_idx == i) {
+                                if b.state == BridgeState::Collapsed {
+                                    continue;
+                                }
+                            }
+                        }
+                        if e.x >= p.x + 2.0 && e.x <= p.x + p.w - 2.0 && (e.y - p.y).abs() <= 14.0 {
+                            e.y = p.y;
+                            e.vy = 0.0;
+                            break;
+                        }
+                    }
+                } else {
+                    let prev_y = e.y;
+                    e.vy = (e.vy + GRAVITY * dt).min(900.0);
+                    e.y += e.vy * dt;
+                    for (i, p) in self.def.platforms.iter().enumerate() {
+                        if p.kind == PlatformKind::Water {
+                            continue;
+                        }
+                        if p.kind == PlatformKind::ExplodingBridge {
+                            if let Some(b) = self.bridges.iter().find(|b| b.plat_idx == i) {
+                                if b.state == BridgeState::Collapsed {
+                                    continue;
+                                }
+                            }
+                        }
+                        if e.x >= p.x + 2.0 && e.x <= p.x + p.w - 2.0 && e.vy >= 0.0 && prev_y <= p.y + 12.0 && e.y >= p.y {
+                            e.y = p.y;
+                            e.vy = 0.0;
+                            break;
+                        }
+                    }
+                    if e.y > cam_y + DESIGN_H + 120.0 {
+                        e.alive = false;
+                        continue;
+                    }
+                }
             }
 
             e.fire_cd -= dt;
@@ -2693,5 +2800,333 @@ mod tests {
         }
         assert_eq!(g.hero.lives, start_lives, "should not lose lives during stage 2 traversal");
         assert!(g.is_boss_zone() && g.hero.grounded && g.hero.x >= 2850.0, "did not reach stage 2 boss arena: x={} y={} boss_zone={} grounded={}", g.hero.x, g.hero.y, g.is_boss_zone(), g.hero.grounded);
+    }
+
+    #[test]
+    fn prone_and_water_dive_allow_immediate_jump() {
+        // 1. Prone on solid ground: Down + Jump must jump immediately instead of dropping through.
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(0);
+        g.enemies.clear();
+        g.hero.x = 200.0;
+        g.hero.y = 470.0;
+        g.hero.grounded = true;
+        g.hero.on_one_way = false;
+        g.step(
+            1.0 / 60.0,
+            ContraInput {
+                move_y: 1.0,
+                ..Default::default()
+            },
+        );
+        assert!(g.hero.prone);
+        g.step(
+            1.0 / 60.0,
+            ContraInput {
+                move_y: 1.0,
+                jump_pressed: true,
+                jump_held: true,
+                ..Default::default()
+            },
+        );
+        assert!(g.hero.jumping && !g.hero.prone && g.hero.vy < -600.0, "prone jump swallowed: jumping={} prone={} vy={}", g.hero.jumping, g.hero.prone, g.hero.vy);
+
+        // 2. Diving in water: Down + Jump must jump out immediately instead of dropping through.
+        let mut gw = ContraGame::new(ContraSave::default());
+        gw.start_stage(0);
+        gw.enemies.clear();
+        gw.cam_x = 1200.0;
+        gw.max_cam_x = 1200.0;
+        gw.hero.x = 1850.0;
+        gw.hero.y = 550.0 + 34.0;
+        gw.hero.in_water = true;
+        gw.hero.grounded = true;
+        gw.hero.on_one_way = false;
+        gw.step(
+            1.0 / 60.0,
+            ContraInput {
+                move_y: 1.0,
+                ..Default::default()
+            },
+        );
+        assert!(gw.hero.diving);
+        gw.step(
+            1.0 / 60.0,
+            ContraInput {
+                move_y: 1.0,
+                jump_pressed: true,
+                jump_held: true,
+                ..Default::default()
+            },
+        );
+        assert!(gw.hero.jumping && !gw.hero.diving && gw.hero.vy < -600.0, "water dive jump swallowed: jumping={} diving={} vy={}", gw.hero.jumping, gw.hero.diving, gw.hero.vy);
+    }
+
+    #[test]
+    fn exploding_bridge_rebuilds_even_while_player_jumps_on_left_cliff() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(0);
+        g.enemies.clear();
+        g.trigger_bridge_group(0);
+        for b in &mut g.bridges {
+            if b.group == 0 {
+                b.state = BridgeState::Collapsed;
+            }
+        }
+        g.hero.x = 640.0;
+        g.hero.y = 470.0;
+        g.hero.grounded = true;
+        // Repeatedly jump while waiting on the left cliff for 2.0s.
+        for frame in 0..120 {
+            let jp = g.hero.grounded && frame % 15 == 0;
+            g.step(
+                1.0 / 60.0,
+                ContraInput {
+                    jump_pressed: jp,
+                    jump_held: jp,
+                    ..Default::default()
+                },
+            );
+        }
+        let all_intact = g
+            .bridges
+            .iter()
+            .filter(|b| b.group == 0)
+            .all(|b| b.state == BridgeState::Intact);
+        assert!(all_intact, "bridge should rebuild within 2s even if player keeps jumping");
+    }
+
+    #[test]
+    fn stage_3_summit_is_solid_and_boss_cannot_be_walked_past() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(2);
+        g.enemies.clear();
+        g.cam_y = 0.0;
+        g.min_cam_y = 0.0;
+        g.hero.x = 500.0;
+        g.hero.y = 450.0;
+        g.hero.grounded = true;
+        // Land once so on_one_way is updated from the actual platform definition.
+        g.step(1.0 / 60.0, ContraInput::default());
+        assert!(g.hero.grounded && !g.hero.on_one_way, "summit boss platform must be solid");
+
+        // Pressing drop or down+jump must not drop through the summit arena.
+        g.step(
+            1.0 / 60.0,
+            ContraInput {
+                drop_pressed: true,
+                move_y: 1.0,
+                jump_pressed: true,
+                ..Default::default()
+            },
+        );
+        assert!(g.hero.y <= 452.0, "hero dropped through summit boss arena: y={}", g.hero.y);
+
+        // Activate boss and try walking past boss_x.
+        assert!(g.is_boss_zone());
+        for _ in 0..180 {
+            g.step(
+                1.0 / 60.0,
+                ContraInput {
+                    move_x: 1.0,
+                    ..Default::default()
+                },
+            );
+        }
+        assert!(g.boss.active);
+        assert!(
+            g.hero.x <= g.def.boss_x - 160.0,
+            "hero walked past stage 3 boss: x={} boss_x={}",
+            g.hero.x,
+            g.def.boss_x
+        );
+    }
+
+    #[test]
+    fn stage_3_vertical_pods_spawn_below_top_hud() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(2);
+        g.enemies.clear();
+        let mut checked = 0usize;
+        for i in 0..g.pods.len() {
+            let ty = g.pods[i].trigger_y;
+            g.cam_y = (ty - 200.0).clamp(0.0, (g.def.world_h - DESIGN_H).max(0.0));
+            g.min_cam_y = g.cam_y;
+            // Climb hero just into the trigger range
+            g.hero.y = ty + 205.0;
+            g.step(1.0 / 60.0, ContraInput::default());
+            assert!(g.pods[i].spawned, "pod {i} failed to spawn near y={}", g.hero.y);
+            let screen_y = g.pods[i].y - g.cam_y;
+            assert!(
+                screen_y >= 80.0 && screen_y <= DESIGN_H - 120.0,
+                "pod {i} spawned off safe screen band: screen_y={screen_y}"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 3);
+    }
+
+    #[test]
+    fn all_eight_stages_enemies_stand_on_platforms_and_fall_on_bridge_collapse() {
+        for idx in 0..TOTAL_STAGES {
+            let d = stage_def(idx);
+            for (ei, sp) in d.enemies.iter().enumerate() {
+                if sp.kind == EnemyKind::Flier {
+                    continue;
+                }
+                let on_plat = d.platforms.iter().any(|p| {
+                    p.kind != PlatformKind::Water
+                        && sp.x >= p.x + 2.0
+                        && sp.x <= p.x + p.w - 2.0
+                        && (sp.y - p.y).abs() <= 2.0
+                });
+                assert!(
+                    on_plat,
+                    "stage {idx} enemy {ei} ({:?}) floating at ({}, {})",
+                    sp.kind, sp.x, sp.y
+                );
+            }
+        }
+
+        // Verify an enemy standing on Stage 1 bridge #1 falls to death when bridge collapses.
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(0);
+        g.cam_x = 400.0;
+        g.max_cam_x = 400.0;
+        g.hero.x = 460.0;
+        g.hero.y = 470.0;
+        let bridge_enemy_idx = g
+            .enemies
+            .iter()
+            .position(|e| e.x >= 700.0 && e.x <= 1160.0 && e.kind != EnemyKind::Flier)
+            .expect("stage 1 should have a runner on bridge #1");
+        g.enemies[bridge_enemy_idx].x = 900.0;
+        g.enemies[bridge_enemy_idx].y = 470.0;
+        for b in &mut g.bridges {
+            if b.group == 0 {
+                b.state = BridgeState::Collapsed;
+            }
+        }
+        for _ in 0..120 {
+            g.step(1.0 / 60.0, ContraInput::default());
+        }
+        assert!(
+            !g.enemies[bridge_enemy_idx].alive,
+            "enemy on collapsed bridge should fall and die, y={}",
+            g.enemies[bridge_enemy_idx].y
+        );
+    }
+
+    #[test]
+    fn runner_no_jitter_and_diving_blocks_fire() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(0);
+        g.save.auto_fire = false;
+        g.enemies.truncate(1);
+        g.enemies[0].kind = EnemyKind::Runner;
+        g.enemies[0].x = 220.0;
+        g.enemies[0].y = 470.0;
+        g.enemies[0].facing = -1.0;
+        g.hero.x = 200.0;
+        g.hero.y = 470.0;
+        g.hero.grounded = true;
+        g.step(1.0 / 60.0, ContraInput::default());
+        assert_eq!(g.enemies[0].vx, 0.0, "runner should stop inside deadzone instead of jittering");
+
+        // Underwater diving must suppress firing even with fire/auto_fire enabled.
+        g.save.auto_fire = true;
+        g.cam_x = 1200.0;
+        g.max_cam_x = 1200.0;
+        g.hero.x = 1850.0;
+        g.hero.y = 550.0 + 34.0;
+        g.hero.in_water = true;
+        g.hero.grounded = true;
+        g.hero.fire_cd = 0.0;
+        g.bullets.clear();
+        g.step(
+            1.0 / 60.0,
+            ContraInput {
+                move_y: 1.0,
+                fire: true,
+                ..Default::default()
+            },
+        );
+        assert!(g.hero.diving);
+        assert!(
+            g.bullets.iter().all(|b| b.owner != BulletOwner::Player),
+            "player should not fire invisible bullets while diving"
+        );
+    }
+
+    #[test]
+    fn all_eight_stages_bosses_are_defeatable_with_rifle() {
+        for idx in 0..TOTAL_STAGES {
+            let mut g = ContraGame::new(ContraSave::default());
+            g.start_stage(idx);
+            g.enemies.clear();
+            if g.def.is_vertical {
+                g.cam_y = 0.0;
+                g.min_cam_y = 0.0;
+                g.hero.x = 900.0;
+                g.hero.y = 450.0;
+            } else {
+                g.cam_x = (g.def.world_w - DESIGN_W).max(0.0);
+                g.max_cam_x = g.cam_x;
+                g.hero.x = g.def.boss_x - 360.0;
+                g.hero.y = 520.0;
+            }
+            g.hero.grounded = true;
+            g.hero.weapon = ContraWeapon::Rifle;
+            g.hero.barrier_t = 30.0;
+            assert!(g.is_boss_zone(), "stage {idx} boss zone check failed");
+            for _ in 0..3600 {
+                if g.outcome != ContraOutcome::Playing {
+                    break;
+                }
+                let aim_x = g.boss.x - 10.0 - g.hero.x;
+                let aim_y = g.boss.y + 72.0 - g.hero.center_y();
+                g.step(
+                    1.0 / 60.0,
+                    ContraInput {
+                        aim_dx: aim_x,
+                        aim_dy: aim_y,
+                        fire: true,
+                        ..Default::default()
+                    },
+                );
+            }
+            let expected = if idx + 1 >= TOTAL_STAGES {
+                ContraOutcome::CampaignVictory
+            } else {
+                ContraOutcome::StageClear
+            };
+            assert_eq!(
+                g.outcome, expected,
+                "stage {idx} boss not defeatable with rifle: hp={}/{} active={} dead={} outcome={:?}",
+                g.boss.hp, g.boss.max_hp, g.boss.active, g.boss.dead, g.outcome
+            );
+        }
+    }
+
+    #[test]
+    fn next_stage_preserves_campaign_progress_and_restart_resets() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(0);
+        g.score = 12345;
+        g.hero.weapon = ContraWeapon::Spread;
+        g.hero.rapid_level = 2;
+        g.hero.lives = 17;
+        g.next_stage();
+        assert_eq!(g.stage_idx, 1);
+        assert_eq!(g.score, 12345);
+        assert_eq!(g.hero.weapon, ContraWeapon::Spread);
+        assert_eq!(g.hero.rapid_level, 2);
+        assert_eq!(g.hero.lives, 18);
+
+        g.start_stage(0);
+        assert_eq!(g.stage_idx, 0);
+        assert_eq!(g.score, 0);
+        assert_eq!(g.hero.weapon, ContraWeapon::Rifle);
+        assert_eq!(g.hero.rapid_level, 0);
     }
 }

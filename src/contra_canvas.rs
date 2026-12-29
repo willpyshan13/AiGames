@@ -414,7 +414,7 @@ pub fn render_contra_canvas(game: &ContraGame, buf: &mut [u8]) {
                         let ix0 = (cx - rad_x).floor().max(sx.max(0.0)) as i32;
                         let ix1 = (cx + rad_x).ceil().min((sx + sw).min(CT_CW as f32)) as i32;
                         let iy0 = (cy - rad_y).floor().max((sy + 6.0).max(0.0)) as i32;
-                        let iy1 = (cy + rad_y).ceil().min(CT_CH as f32) as i32;
+                        let iy1 = (cy + rad_y).ceil().min((sy + sh).min(CT_CH as f32)) as i32;
                         for py in iy0..iy1 {
                             let ny = (py as f32 - cy) / rad_y;
                             for px in ix0..ix1 {
@@ -572,9 +572,23 @@ pub fn render_contra_canvas(game: &ContraGame, buf: &mut [u8]) {
     }
 
     // 4. Articulated V3 Character Limbs, Headband Ribbon, Contact Shadows, Somersault Arcs & Particles!
-    // 4a. Red Falcon Trooper Articulated Segmented Crimson Armor Legs (rope-free!)
+    // 4a. Red Falcon Trooper Articulated Segmented Crimson Armor Legs (rope-free!) + Flier Jetpack Exhaust
     for e in &game.enemies {
-        if !e.alive || e.kind == EnemyKind::Turret || e.kind == EnemyKind::Flier {
+        if !e.alive || e.kind == EnemyKind::Turret {
+            continue;
+        }
+        if e.kind == EnemyKind::Flier {
+            let ex = e.x;
+            let ey = e.y;
+            let ef = e.facing;
+            let sc = (SX + SY) * 0.5;
+            let pod_p = to_px(ex - 6.0 * ef, ey - 32.0, cam_x, cam_y);
+            let thrust = 0.8 + (time * 22.0 + e.phase).sin().abs() * 0.45;
+            // Compact steel thruster nozzle + orange-cyan jet plume below torso
+            fill_ellipse(buf, pod_p.0, pod_p.1, 8.5 * sc, 5.0 * sc, 56, 62, 72, 0.96);
+            fill_ellipse(buf, pod_p.0, pod_p.1 + 1.5 * sc, 5.2 * sc, 3.0 * sc, 118, 128, 142, 0.92);
+            draw_glow_disc(buf, pod_p.0, pod_p.1 + 10.0 * sc * thrust, 11.0 * sc * thrust, 255, 134, 34, 0.78, 1.4, true);
+            draw_glow_disc(buf, pod_p.0, pod_p.1 + 6.0 * sc * thrust, 6.2 * sc * thrust, 168, 238, 255, 0.92, 1.1, true);
             continue;
         }
         let ex = e.x;

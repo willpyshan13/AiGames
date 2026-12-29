@@ -38,6 +38,7 @@ pub(super) enum ContraAction {
     ToggleAutoFire,
     TogglePause,
     RestartStage,
+    RestartCampaign,
     NextStage,
     BackToTitle,
     #[allow(dead_code)]
@@ -100,6 +101,9 @@ pub(super) fn apply_contra_action(s: &mut Session, action: ContraAction) {
         ContraAction::RestartStage => {
             let idx = g.stage_idx;
             g.start_stage(idx);
+        }
+        ContraAction::RestartCampaign => {
+            g.start_stage(0);
         }
         ContraAction::NextStage => {
             g.next_stage();
@@ -320,7 +324,15 @@ pub(super) fn contra_input(
 
     // Independent multi-touch virtual joystick + right-side arcade circles (FIRE / JUMP / DROP).
     // Screen Y down == positive move_y. ComputedNode & GlobalTransform are physical pixels.
-    let playing = session.contra.screen == ContraScreen::Playing && !session.contra.paused;
+    if keys.just_pressed(KeyCode::KeyP)
+        && session.contra.screen == ContraScreen::Playing
+        && session.contra.outcome == ContraOutcome::Playing
+    {
+        apply_contra_action(&mut session, ContraAction::TogglePause);
+    }
+    let playing = session.contra.screen == ContraScreen::Playing
+        && !session.contra.paused
+        && session.contra.outcome == ContraOutcome::Playing;
     let mut sx = 0.0_f32;
     let mut sy = 0.0_f32;
     let mut touch_jump_pressed = false;
@@ -783,7 +795,8 @@ pub(super) fn sync_contra_canvas(
             let sy = (g.boss.y - cam_y) / DESIGN_H * 100.0;
             let is_fort = g.boss.kind.sprite_asset() == "contra/boss_fortress.webp";
             if is_fort {
-                node.left = Val::Percent(64.5);
+                let end_cam = (g.def.world_w - DESIGN_W).max(0.0);
+                node.left = Val::Percent(64.5 + (end_cam - cam_x) / DESIGN_W * 100.0);
                 node.top = Val::Percent(0.0);
                 node.width = Val::Percent(36.0);
                 node.height = Val::Percent(76.0);
@@ -797,6 +810,11 @@ pub(super) fn sync_contra_canvas(
                 "contra/boss_tank.webp" => assets.boss_tank.clone(),
                 "contra/boss_alien.webp" => assets.boss_alien.clone(),
                 _ => assets.boss_fortress.clone(),
+            };
+            img.color = if g.boss.hit_flash > 0.05 {
+                Color::srgb(1.9, 1.75, 1.65)
+            } else {
+                Color::WHITE
             };
             *vis = Visibility::Visible;
         } else {
@@ -833,7 +851,13 @@ pub(super) fn sync_contra_canvas(
         t.0 = format!("1P ×{}", g.hero.lives);
     }
     for mut t in &mut hud_texts.p2() {
-        t.0 = g.hero.weapon.label().to_string();
+        t.0 = if g.hero.barrier_t > 0.1 {
+            format!("{} · 盾{}s", g.hero.weapon.label(), g.hero.barrier_t.ceil() as u32)
+        } else if g.hero.rapid_level > 0 {
+            format!("{} · 速+{}", g.hero.weapon.label(), g.hero.rapid_level)
+        } else {
+            g.hero.weapon.label().to_string()
+        };
     }
     for mut t in &mut hud_texts.p3() {
         let pct = ((g.boss.hp / g.boss.max_hp.max(1.0)) * 100.0).round().clamp(0.0, 100.0) as u32;
@@ -1974,7 +1998,7 @@ fn build_battle_screen(
                         "全线通关！",
                         format!("红隼心脏已被消灭  |  总分 {}", format_score(g.score)),
                         "重玩战役",
-                        ContraAction::RestartStage,
+                        ContraAction::RestartCampaign,
                     ),
                     ContraOutcome::GameOver => (
                         "任务失败",
@@ -2067,32 +2091,34 @@ fn build_battle_screen(
                                     TextColor(Color::WHITE),
                                 ));
                             });
-                            row.spawn((
-                                Button,
-                                Action::Contra(ContraAction::RestartStage),
-                                Node {
-                                    width: Val::Px(120.0),
-                                    height: Val::Px(52.0),
-                                    justify_content: JustifyContent::Center,
-                                    align_items: AlignItems::Center,
-                                    border: UiRect::all(Val::Px(1.6)),
-                                    ..default()
-                                },
-                                BackgroundColor(STEEL_BAR),
-                                BorderColor(Color::srgba(0.75, 0.80, 0.86, 0.5)),
-                                BorderRadius::all(Val::Px(26.0)),
-                            ))
-                            .with_children(|b| {
-                                b.spawn((
-                                    Text::new("重来"),
-                                    TextFont {
-                                        font: art.font.clone(),
-                                        font_size: 18.0,
+                            if g.paused || g.outcome == ContraOutcome::StageClear {
+                                row.spawn((
+                                    Button,
+                                    Action::Contra(ContraAction::RestartStage),
+                                    Node {
+                                        width: Val::Px(120.0),
+                                        height: Val::Px(52.0),
+                                        justify_content: JustifyContent::Center,
+                                        align_items: AlignItems::Center,
+                                        border: UiRect::all(Val::Px(1.6)),
                                         ..default()
                                     },
-                                    TextColor(Color::WHITE),
-                                ));
-                            });
+                                    BackgroundColor(STEEL_BAR),
+                                    BorderColor(Color::srgba(0.75, 0.80, 0.86, 0.5)),
+                                    BorderRadius::all(Val::Px(26.0)),
+                                ))
+                                .with_children(|b| {
+                                    b.spawn((
+                                        Text::new("重来"),
+                                        TextFont {
+                                            font: art.font.clone(),
+                                            font_size: 18.0,
+                                            ..default()
+                                        },
+                                        TextColor(Color::WHITE),
+                                    ));
+                                });
+                            }
                             row.spawn((
                                 Button,
                                 Action::Contra(ContraAction::BackToTitle),
