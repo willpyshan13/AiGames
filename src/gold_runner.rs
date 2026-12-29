@@ -742,10 +742,7 @@ pub(super) fn gold_input(
         return;
     };
     let previous = s.gold_runner.state;
-    if keys.just_pressed(KeyCode::KeyP)
-        || keys.just_pressed(KeyCode::Escape)
-        || keys.just_pressed(KeyCode::Space)
-    {
+    if keys.just_pressed(KeyCode::KeyP) || keys.just_pressed(KeyCode::Space) {
         s.gold_runner.toggle();
     }
     if keys.just_pressed(KeyCode::KeyR) {
@@ -1123,6 +1120,18 @@ pub(super) fn gold_ui(
             }
             // Reuse the approved title, frame and control artwork directly.
             gr(p, a, Rect::new(0., 0., 1586., 65.), 0., 0., GW, 65., sx, sy);
+            p.spawn((
+                Button,
+                Action::Library,
+                gn(16., 8., 154., 48., sx, sy),
+                BackgroundColor(Color::srgb(0.11, 0.14, 0.18)),
+                BorderColor(Color::srgb(0.95, 0.78, 0.36)),
+                BorderRadius::all(Val::Px(10. * sx)),
+                ZIndex(5),
+            ))
+            .with_children(|b| {
+                gt(b, art, "← 游戏库", 0., 9., 154., 26., Color::WHITE, sx, sy);
+            });
             p.spawn((
                 gn(670., 8., 250., 46., sx, sy),
                 BackgroundColor(Color::srgb(0.055, 0.06, 0.065)),

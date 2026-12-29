@@ -870,7 +870,7 @@ pub(super) fn mecha_survivor_input(
         st.move_vec = Vec2::ZERO;
         return;
     }
-    if keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::Space) {
+    if keys.just_pressed(KeyCode::Space) {
         s.mecha_survivor.toggle_pause();
     }
     if s.mecha_survivor.screen == MsScreen::LevelUp {
@@ -1135,6 +1135,7 @@ pub(super) fn mecha_survivor_ui(
                 Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Px(width), height: Val::Px(height), ..default() },
                 BackgroundColor(Color::srgba(0.02, 0.05, 0.10, 0.72)),
             ));
+            hud_btn(root, art, "< 游戏库", MechaSurvivorAction::BackToLibrary, 24.0, 24.0, 118.0, 44.0, ox, oy, k, HUD_NAVY, HUD_BORDER, TEXT_WHITE, 16.5, 20.0);
             let hdr = panel(root, 464.0, 24.0, 640.0, 58.0, ox, oy, k, HUD_DEEP, CYAN_GLOW, 2.0, 24.0);
             root.commands().entity(hdr).with_children(|c| {
                 c.spawn((Text::new(format!("升级强化 · 三选一（LV.{} → LV.{}）", g.hero.level.saturating_sub(1), g.hero.level)), TextFont { font: art.font.clone(), font_size: 24.0 * k, ..default() }, TextColor(TEXT_GOLD)));
@@ -1195,6 +1196,7 @@ pub(super) fn mecha_survivor_ui(
                 Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Px(width), height: Val::Px(height), ..default() },
                 BackgroundColor(Color::srgba(0.02, 0.05, 0.10, 0.76)),
             ));
+            hud_btn(root, art, "< 游戏库", MechaSurvivorAction::BackToLibrary, 24.0, 24.0, 118.0, 44.0, ox, oy, k, HUD_NAVY, HUD_BORDER, TEXT_WHITE, 16.5, 20.0);
             let card = panel(root, 404.0, 72.0, 760.0, 576.0, ox, oy, k, HUD_DEEP, GOLD_RIM, 3.0, 24.0);
             root.commands().entity(card).with_children(|c| {
                 spawn_chest_contents(c, art, ms_assets, g, k, 760.0);
@@ -1208,12 +1210,13 @@ pub(super) fn mecha_survivor_ui(
                 MsScreen::GameOver { victory: true } => ("主线通关 · 胜利!", "进入无尽狂潮", MechaSurvivorAction::StartRun(MsRunMode::Endless)),
                 _ => ("机体受损", "再来一把", MechaSurvivorAction::StartRun(g.run_mode)),
             };
-            let card = panel(root, 544.0, 210.0, 480.0, 300.0, ox, oy, k, HUD_DEEP, GOLD_RIM, 2.4, 24.0);
+            let card = panel(root, 544.0, 190.0, 480.0, 340.0, ox, oy, k, HUD_DEEP, GOLD_RIM, 2.4, 24.0);
             root.commands().entity(card).with_children(|c| {
                 c.spawn((Node { position_type: PositionType::Absolute, top: Val::Px(34.0 * k), ..default() }, Text::new(title), TextFont { font: art.font.clone(), font_size: 28.0 * k, ..default() }, TextColor(TEXT_GOLD)));
                 c.spawn((Node { position_type: PositionType::Absolute, top: Val::Px(96.0 * k), ..default() }, Text::new(format!("击杀 {} · 获得金币 {}", g.kills, g.run_coins)), TextFont { font: art.font.clone(), font_size: 19.0 * k, ..default() }, TextColor(TEXT_WHITE)));
                 hud_btn(c, art, btn1, act1, 44.0, 174.0, 186.0, 54.0, 0.0, 0.0, k, GREEN_BTN, GREEN_EDGE, TEXT_WHITE, 19.0, 16.0);
                 hud_btn(c, art, "永久强化", MechaSurvivorAction::OpenHangar, 250.0, 174.0, 186.0, 54.0, 0.0, 0.0, k, Color::srgb(0.14, 0.44, 0.72), CYAN_GLOW, TEXT_WHITE, 19.0, 16.0);
+                hud_btn(c, art, "返回游戏库", MechaSurvivorAction::BackToLibrary, 44.0, 248.0, 392.0, 50.0, 0.0, 0.0, k, HUD_ROW, HUD_BORDER, TEXT_WHITE, 19.0, 16.0);
             });
         }
     });
@@ -1273,6 +1276,7 @@ fn spawn_hangar_ui(
     // Left Half: Boss Golden Chest 5-Draw Showcase
     let left = panel(root, 30.0, 30.0, 712.0, 660.0, ox, oy, k, HUD_DEEP, GOLD_RIM, 2.8, 24.0);
     root.commands().entity(left).with_children(|c| {
+        hud_btn(c, art, "< 返回游戏库", MechaSurvivorAction::BackToLibrary, 22.0, 22.0, 152.0, 42.0, 0.0, 0.0, k, HUD_NAVY, HUD_BORDER, TEXT_WHITE, 16.5, 18.0);
         if !g.chest_rewards.is_empty() {
             spawn_chest_contents(c, art, ms_assets, g, k, 712.0);
         } else {

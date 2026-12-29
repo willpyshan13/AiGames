@@ -239,6 +239,11 @@ impl ForestTrain {
             _ => "J2：通往松鼠林",
         });
     }
+    pub(super) fn pause_if_running(&mut self) {
+        if self.run.phase == Phase::Running {
+            self.toggle_pause();
+        }
+    }
     fn toggle_pause(&mut self) {
         self.run.phase = match self.run.phase {
             Phase::Running => Phase::Paused,
@@ -553,7 +558,7 @@ fn pointer(p: Vec2, size: Vec2) -> Option<Vec2> {
     Rect::new(0., 0., W, H).contains(p).then_some(p)
 }
 fn hit(g: &mut ForestTrain, s: &mut Session, p: Vec2) {
-    if Rect::new(14., 0., 101., 81.).contains(p) {
+    if Rect::new(14., 12., 112., 94.).contains(p) {
         if g.run.phase == Phase::Running {
             g.toggle_pause();
         }
@@ -625,7 +630,7 @@ pub(super) fn forest_input(
             g.toggle_pause();
         }
     }
-    if keys.just_pressed(KeyCode::KeyP) || keys.just_pressed(KeyCode::Escape) {
+    if keys.just_pressed(KeyCode::KeyP) {
         g.toggle_pause();
     }
     if keys.just_pressed(KeyCode::KeyR) {
@@ -830,22 +835,30 @@ pub(super) fn forest_ui(
                     Color::srgb(0.22, 0.66, 0.25),
                     20.,
                 );
-                plate(
-                    p,
-                    Rect::new(25., 22., 105., 88.),
-                    k,
-                    Color::srgb(0.82, 0.56, 0.30),
-                    20.,
-                );
-                text(
-                    p,
-                    art,
-                    "‹",
-                    Rect::new(25., 18., 105., 88.),
-                    52.,
-                    k,
-                    Color::WHITE,
-                );
+                p.spawn((
+                    Button,
+                    Action::Library,
+                    Node {
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..node(25., 22., 80., 66., k)
+                    },
+                    BackgroundColor(Color::srgb(0.82, 0.56, 0.30)),
+                    BorderRadius::all(Val::Px(20. * k)),
+                    BorderColor(Color::srgba(0.29, 0.18, 0.09, 0.55)),
+                ))
+                .with_children(|b| {
+                    b.spawn((
+                        Text::new("‹"),
+                        TextFont {
+                            font: art.font.clone(),
+                            font_size: 52. * k,
+                            ..default()
+                        },
+                        TextColor(Color::WHITE),
+                        TextLayout::new_with_justify(JustifyText::Center),
+                    ));
+                });
                 text(
                     p,
                     art,
@@ -1325,22 +1338,30 @@ fn forest_portrait_ui(
                     Color::srgba(1., 0.94, 0.78, 0.96),
                     30.,
                 );
-                plate(
-                    p,
-                    Rect::new(visible_left + 8., 20., visible_left + 100., 110.),
-                    k,
-                    Color::srgb(0.82, 0.56, 0.30),
-                    28.,
-                );
-                text(
-                    p,
-                    art,
-                    "‹",
-                    Rect::new(visible_left + 8., 18., visible_left + 100., 112.),
-                    54.,
-                    text_k,
-                    Color::WHITE,
-                );
+                p.spawn((
+                    Button,
+                    Action::Library,
+                    Node {
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..node(visible_left + 8., 20., 92., 90., k)
+                    },
+                    BackgroundColor(Color::srgb(0.82, 0.56, 0.30)),
+                    BorderRadius::all(Val::Px(28. * k)),
+                    BorderColor(Color::srgba(0.29, 0.18, 0.09, 0.55)),
+                ))
+                .with_children(|b| {
+                    b.spawn((
+                        Text::new("‹"),
+                        TextFont {
+                            font: art.font.clone(),
+                            font_size: 54. * text_k,
+                            ..default()
+                        },
+                        TextColor(Color::WHITE),
+                        TextLayout::new_with_justify(JustifyText::Center),
+                    ));
+                });
                 text(
                     p,
                     art,

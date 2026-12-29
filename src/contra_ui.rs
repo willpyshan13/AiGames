@@ -23,8 +23,11 @@ const ORANGE_RIM: Color = Color::srgb(1.0, 0.66, 0.26);
 const CRIMSON_PILL: Color = Color::srgba(0.42, 0.10, 0.09, 0.90);
 const GREEN_ON: Color = Color::srgba(0.14, 0.44, 0.28, 0.92);
 const TEAL_BTN: Color = Color::srgba(0.12, 0.42, 0.48, 0.86);
+const TEAL_BTN_PRESSED: Color = Color::srgba(0.24, 0.66, 0.74, 0.98);
 const FIRE_BTN: Color = Color::srgba(0.84, 0.36, 0.12, 0.88);
+const FIRE_BTN_PRESSED: Color = Color::srgba(1.0, 0.56, 0.24, 0.98);
 const DROP_BTN: Color = Color::srgba(0.16, 0.19, 0.23, 0.82);
+const DROP_BTN_PRESSED: Color = Color::srgba(0.32, 0.38, 0.46, 0.96);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ContraAction {
@@ -37,8 +40,11 @@ pub(super) enum ContraAction {
     RestartStage,
     NextStage,
     BackToTitle,
+    #[allow(dead_code)]
     TouchFire(bool),
+    #[allow(dead_code)]
     TouchJump,
+    #[allow(dead_code)]
     TouchDrop,
     #[allow(dead_code)]
     QaSetupJungle,
@@ -55,6 +61,15 @@ pub(super) struct ContraInputState {
     pub stick_touch: Option<u64>,
     pub stick_mouse: bool,
     pub stick_origin: Vec2,
+    pub fire_touch: Option<u64>,
+    pub jump_touch: Option<u64>,
+    pub drop_touch: Option<u64>,
+    pub fire_mouse: bool,
+    pub jump_mouse: bool,
+    pub drop_mouse: bool,
+    pub fire_visual: bool,
+    pub jump_visual: bool,
+    pub drop_visual: bool,
 }
 
 pub(super) fn apply_contra_action(s: &mut Session, action: ContraAction) {
@@ -173,6 +188,12 @@ pub(super) struct CtBossPctText;
 #[derive(Component)]
 pub(super) struct CtFireBtn;
 #[derive(Component)]
+pub(super) struct CtJumpBtn;
+#[derive(Component)]
+pub(super) struct CtDropBtn;
+#[derive(Component)]
+pub(super) struct CtStickBase;
+#[derive(Component)]
 pub(super) struct CtStickKnob;
 
 fn make_rgba_image(w: u32, h: u32, data: Vec<u8>) -> Image {
@@ -257,15 +278,24 @@ pub(super) fn contra_input(
     mouse: Res<ButtonInput<MouseButton>>,
     touches: Res<Touches>,
     keys: Res<ButtonInput<KeyCode>>,
-    fire_btn_q: Query<&Interaction, With<CtFireBtn>>,
+    stick_base_q: Query<(&ComputedNode, &GlobalTransform), With<CtStickBase>>,
+    fire_btn_q: Query<
+        (&ComputedNode, &GlobalTransform),
+        (With<CtFireBtn>, Without<CtJumpBtn>, Without<CtDropBtn>, Without<CtStickBase>),
+    >,
+    jump_btn_q: Query<
+        (&ComputedNode, &GlobalTransform),
+        (With<CtJumpBtn>, Without<CtFireBtn>, Without<CtDropBtn>, Without<CtStickBase>),
+    >,
+    drop_btn_q: Query<
+        (&ComputedNode, &GlobalTransform),
+        (With<CtDropBtn>, Without<CtFireBtn>, Without<CtJumpBtn>, Without<CtStickBase>),
+    >,
     mut st: ResMut<ContraInputState>,
     mut session: ResMut<Session>,
 ) {
     if session.mode != GameMode::Contra || session.library_open {
-        st.stick_x = 0.0;
-        st.stick_y = 0.0;
-        st.stick_touch = None;
-        st.stick_mouse = false;
+        *st = ContraInputState::default();
         return;
     }
     let dt = time.delta_secs();
@@ -288,40 +318,81 @@ pub(super) fn contra_input(
         my += 1.0;
     }
 
-    // Left-half virtual joystick drag (touch & mouse). Screen Y down == positive move_y.
+    // Independent multi-touch virtual joystick + right-side arcade circles (FIRE / JUMP / DROP).
+    // Screen Y down == positive move_y. ComputedNode & GlobalTransform are physical pixels.
     let playing = session.contra.screen == ContraScreen::Playing && !session.contra.paused;
     let mut sx = 0.0_f32;
     let mut sy = 0.0_f32;
+    let mut touch_jump_pressed = false;
+    let mut touch_drop_pressed = false;
+
+    let hit_circle = |phys_pos: Vec2, node: &ComputedNode, tf: &GlobalTransform, pad: f32| -> bool {
+        let center = tf.translation().truncate();
+        let radius = node.size().x.max(node.size().y) * 0.5;
+        radius > 1.0 && (phys_pos - center).length() <= radius * pad
+    };
+
     if playing {
         if let Ok(window) = windows.single() {
             let ww = window.width();
             let wh = window.height();
-            if let Some(cursor) = window.cursor_position() {
-                if mouse.just_pressed(MouseButton::Left)
-                    && cursor.x < ww * 0.45
-                    && cursor.y > wh * 0.14
-                {
-                    st.stick_mouse = true;
-                    st.stick_origin = cursor;
-                }
-                if st.stick_mouse && mouse.pressed(MouseButton::Left) {
-                    let d = (cursor - st.stick_origin).clamp_length_max(64.0) / 64.0;
-                    if d.length() > 0.12 {
-                        sx = d.x;
-                        sy = d.y;
+            let factor = window.scale_factor();
+
+            // Release touch pointers that are no longer active
+            if st.stick_touch.is_some_and(|id| touches.get_pressed(id).is_none()) {
+                st.stick_touch = None;
+            }
+            if st.fire_touch.is_some_and(|id| touches.get_pressed(id).is_none()) {
+                st.fire_touch = None;
+            }
+            if st.jump_touch.is_some_and(|id| touches.get_pressed(id).is_none()) {
+                st.jump_touch = None;
+            }
+            if st.drop_touch.is_some_and(|id| touches.get_pressed(id).is_none()) {
+                st.drop_touch = None;
+            }
+
+            let stick_base = stick_base_q
+                .single()
+                .ok()
+                .map(|(n, tf)| (tf.translation().truncate(), n.size().x.max(n.size().y) * 0.5));
+
+            for t in touches.iter_just_pressed() {
+                let tid = t.id();
+                let p = t.position();
+                let pp = p * factor;
+                let hit_fire = fire_btn_q
+                    .iter()
+                    .any(|(n, tf)| hit_circle(pp, n, tf, 1.10));
+                let hit_jump = jump_btn_q
+                    .iter()
+                    .any(|(n, tf)| hit_circle(pp, n, tf, 1.10));
+                let hit_drop = drop_btn_q
+                    .iter()
+                    .any(|(n, tf)| hit_circle(pp, n, tf, 1.10));
+
+                if hit_fire && Some(tid) != st.stick_touch {
+                    st.fire_touch = Some(tid);
+                } else if hit_jump && Some(tid) != st.stick_touch {
+                    st.jump_touch = Some(tid);
+                    touch_jump_pressed = true;
+                } else if hit_drop && Some(tid) != st.stick_touch {
+                    st.drop_touch = Some(tid);
+                    touch_drop_pressed = true;
+                } else if p.x < ww * 0.48 && p.y > wh * 0.14 && st.stick_touch.is_none() {
+                    st.stick_touch = Some(tid);
+                    if let Some((center, radius)) = stick_base {
+                        if (pp - center).length() <= radius * 1.25 {
+                            st.stick_origin = center / factor;
+                        } else {
+                            st.stick_origin = p;
+                        }
+                    } else {
+                        st.stick_origin = p;
                     }
                 }
-                if mouse.just_released(MouseButton::Left) {
-                    st.stick_mouse = false;
-                }
             }
-            for t in touches.iter_just_pressed() {
-                let p = t.position();
-                if p.x < ww * 0.45 && p.y > wh * 0.14 {
-                    st.stick_touch = Some(t.id());
-                    st.stick_origin = p;
-                }
-            }
+
             if let Some(tid) = st.stick_touch {
                 if let Some(t) = touches.get_pressed(tid) {
                     let d = (t.position() - st.stick_origin).clamp_length_max(64.0) / 64.0;
@@ -333,33 +404,99 @@ pub(super) fn contra_input(
                     st.stick_touch = None;
                 }
             }
+
+            // Mouse fallback for desktop testing (when no touch is active)
+            if touches.iter().next().is_none() {
+                if let Some(cursor) = window.cursor_position() {
+                    if mouse.just_pressed(MouseButton::Left) {
+                        let cp = cursor * factor;
+                        let hit_fire = fire_btn_q
+                            .iter()
+                            .any(|(n, tf)| hit_circle(cp, n, tf, 1.10));
+                        let hit_jump = jump_btn_q
+                            .iter()
+                            .any(|(n, tf)| hit_circle(cp, n, tf, 1.10));
+                        let hit_drop = drop_btn_q
+                            .iter()
+                            .any(|(n, tf)| hit_circle(cp, n, tf, 1.10));
+                        if hit_fire {
+                            st.fire_mouse = true;
+                        } else if hit_jump {
+                            st.jump_mouse = true;
+                            touch_jump_pressed = true;
+                        } else if hit_drop {
+                            st.drop_mouse = true;
+                            touch_drop_pressed = true;
+                        } else if cursor.x < ww * 0.48 && cursor.y > wh * 0.14 {
+                            st.stick_mouse = true;
+                            if let Some((center, radius)) = stick_base {
+                                if (cp - center).length() <= radius * 1.25 {
+                                    st.stick_origin = center / factor;
+                                } else {
+                                    st.stick_origin = cursor;
+                                }
+                            } else {
+                                st.stick_origin = cursor;
+                            }
+                        }
+                    }
+                    if st.stick_mouse && mouse.pressed(MouseButton::Left) {
+                        let d = (cursor - st.stick_origin).clamp_length_max(64.0) / 64.0;
+                        if d.length() > 0.12 {
+                            sx = d.x;
+                            sy = d.y;
+                        }
+                    }
+                }
+                if !mouse.pressed(MouseButton::Left) {
+                    st.stick_mouse = false;
+                    st.fire_mouse = false;
+                    st.jump_mouse = false;
+                    st.drop_mouse = false;
+                }
+            } else {
+                st.stick_mouse = false;
+                st.fire_mouse = false;
+                st.jump_mouse = false;
+                st.drop_mouse = false;
+            }
         }
     } else {
         st.stick_mouse = false;
         st.stick_touch = None;
+        st.fire_touch = None;
+        st.jump_touch = None;
+        st.drop_touch = None;
+        st.fire_mouse = false;
+        st.jump_mouse = false;
+        st.drop_mouse = false;
     }
     st.stick_x = sx;
     st.stick_y = sy;
+    st.fire_visual = st.fire_touch.is_some() || st.fire_mouse;
+    st.jump_visual = st.jump_touch.is_some() || st.jump_mouse;
+    st.drop_visual = st.drop_touch.is_some() || st.drop_mouse;
     if mx.abs() < 0.01 && my.abs() < 0.01 {
         mx = sx;
         my = sy;
     }
 
-    let btn_fire_held = fire_btn_q
-        .iter()
-        .any(|i| *i == Interaction::Pressed);
     let fire = keys.pressed(KeyCode::KeyJ)
         || keys.pressed(KeyCode::KeyZ)
-        || btn_fire_held
+        || st.fire_touch.is_some()
+        || st.fire_mouse
         || session.contra_fire_timer > 0.0;
     let jump_pressed = keys.just_pressed(KeyCode::KeyK)
         || keys.just_pressed(KeyCode::KeyX)
         || keys.just_pressed(KeyCode::Space)
+        || touch_jump_pressed
         || session.contra_touch_jump;
     let jump_held = keys.pressed(KeyCode::KeyK)
         || keys.pressed(KeyCode::KeyX)
-        || keys.pressed(KeyCode::Space);
-    let drop_pressed = session.contra_touch_drop;
+        || keys.pressed(KeyCode::Space)
+        || st.jump_touch.is_some()
+        || st.jump_mouse;
+    let drop_pressed = touch_drop_pressed || session.contra_touch_drop;
     session.contra_touch_jump = false;
     session.contra_touch_drop = false;
 
@@ -426,6 +563,10 @@ pub(super) fn sync_contra_canvas(
         Query<&mut Node, (With<CtProgressFill>, Without<CtHeroPart>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>)>,
         Query<&mut Node, (With<CtStickKnob>, Without<CtHeroPart>, Without<CtEnemySprite>, Without<CtPodSprite>, Without<CtBossSprite>, Without<CtPickupBadge>, Without<CtPopupText>)>,
     )>,
+    mut btn_bg_q: Query<
+        (Option<&CtFireBtn>, Option<&CtJumpBtn>, Option<&CtDropBtn>, &mut BackgroundColor),
+        Or<(With<CtFireBtn>, With<CtJumpBtn>, With<CtDropBtn>)>,
+    >,
 ) {
     if session.mode != GameMode::Contra || session.library_open {
         return;
@@ -709,6 +850,15 @@ pub(super) fn sync_contra_canvas(
     for mut node in &mut nodes_aux.p1() {
         node.left = Val::Px(st.stick_x * 36.0);
         node.top = Val::Px(st.stick_y * 36.0);
+    }
+    for (is_fire, is_jump, is_drop, mut bg) in &mut btn_bg_q {
+        if is_fire.is_some() {
+            bg.0 = if st.fire_visual { FIRE_BTN_PRESSED } else { FIRE_BTN };
+        } else if is_jump.is_some() {
+            bg.0 = if st.jump_visual { TEAL_BTN_PRESSED } else { TEAL_BTN };
+        } else if is_drop.is_some() {
+            bg.0 = if st.drop_visual { DROP_BTN_PRESSED } else { DROP_BTN };
+        }
     }
 }
 
@@ -1306,85 +1456,132 @@ fn build_battle_screen(
         arena
             .spawn(Node {
                 position_type: PositionType::Absolute,
-                left: Val::Percent(1.6),
-                top: Val::Percent(2.2),
-                width: Val::Percent(96.8),
-                height: Val::Px(52.0),
+                left: Val::Px(12.0),
+                right: Val::Px(12.0),
+                top: Val::Px(10.0),
+                height: Val::Px(46.0),
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::SpaceBetween,
+                column_gap: Val::Px(8.0),
                 ..default()
             })
             .with_children(|hud| {
-                // Left: Lives + Score pill
-                hud.spawn((
-                    Node {
-                        height: Val::Px(46.0),
-                        padding: UiRect::horizontal(Val::Px(14.0)),
-                        flex_direction: FlexDirection::Row,
-                        align_items: AlignItems::Center,
-                        column_gap: Val::Px(12.0),
-                        border: UiRect::all(Val::Px(1.8)),
-                        ..default()
-                    },
-                    BackgroundColor(STEEL_BAR),
-                    BorderColor(STEEL_BORDER),
-                    BorderRadius::all(Val::Px(23.0)),
-                ))
-                .with_children(|pill| {
-                    // Red chevron badge
-                    pill.spawn((
+                // Left: Back + Lives & Score pill
+                hud.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(8.0),
+                    flex_shrink: 0.0,
+                    ..default()
+                })
+                .with_children(|left| {
+                    left.spawn((
+                        Button,
+                        Action::Contra(ContraAction::BackToTitle),
                         Node {
-                            width: Val::Px(28.0),
-                            height: Val::Px(28.0),
+                            height: Val::Px(42.0),
+                            padding: UiRect::horizontal(Val::Px(11.0)),
+                            flex_shrink: 0.0,
                             justify_content: JustifyContent::Center,
                             align_items: AlignItems::Center,
-                            border: UiRect::all(Val::Px(1.5)),
+                            border: UiRect::all(Val::Px(1.8)),
                             ..default()
                         },
-                        BackgroundColor(Color::srgb(0.84, 0.22, 0.14)),
-                        BorderColor(GOLD_TEXT),
-                        BorderRadius::all(Val::Px(14.0)),
+                        BackgroundColor(STEEL_BAR),
+                        BorderColor(STEEL_BORDER),
+                        BorderRadius::all(Val::Px(12.0)),
                     ))
-                    .with_children(|ic| {
-                        ic.spawn((
-                            Text::new("▲"),
+                    .with_children(|b| {
+                        b.spawn((
+                            Text::new("< 返回"),
+                            TextLayout::new_with_no_wrap(),
                             TextFont {
                                 font: art.font.clone(),
-                                font_size: 14.0,
+                                font_size: 15.0,
+                                ..default()
+                            },
+                            TextColor(Color::WHITE),
+                        ));
+                    });
+
+                    left.spawn((
+                        Node {
+                            height: Val::Px(42.0),
+                            padding: UiRect::horizontal(Val::Px(10.0)),
+                            flex_direction: FlexDirection::Row,
+                            flex_shrink: 0.0,
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(8.0),
+                            border: UiRect::all(Val::Px(1.8)),
+                            ..default()
+                        },
+                        BackgroundColor(STEEL_BAR),
+                        BorderColor(STEEL_BORDER),
+                        BorderRadius::all(Val::Px(21.0)),
+                    ))
+                    .with_children(|pill| {
+                        // Red chevron badge
+                        pill.spawn((
+                            Node {
+                                width: Val::Px(24.0),
+                                height: Val::Px(24.0),
+                                flex_shrink: 0.0,
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                border: UiRect::all(Val::Px(1.5)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb(0.84, 0.22, 0.14)),
+                            BorderColor(GOLD_TEXT),
+                            BorderRadius::all(Val::Px(12.0)),
+                        ))
+                        .with_children(|ic| {
+                            ic.spawn((
+                                Text::new("▲"),
+                                TextLayout::new_with_no_wrap(),
+                                TextFont {
+                                    font: art.font.clone(),
+                                    font_size: 12.0,
+                                    ..default()
+                                },
+                                TextColor(GOLD_TEXT),
+                            ));
+                        });
+                        pill.spawn((
+                            CtLivesText,
+                            Text::new(format!("1P ×{}", g.hero.lives)),
+                            TextLayout::new_with_no_wrap(),
+                            TextFont {
+                                font: art.font.clone(),
+                                font_size: 16.5,
                                 ..default()
                             },
                             TextColor(GOLD_TEXT),
                         ));
+                        pill.spawn((
+                            CtScoreText,
+                            Text::new(format_score(g.score)),
+                            TextLayout::new_with_no_wrap(),
+                            TextFont {
+                                font: art.font.clone(),
+                                font_size: 17.5,
+                                ..default()
+                            },
+                            TextColor(Color::WHITE),
+                        ));
                     });
-                    pill.spawn((
-                        CtLivesText,
-                        Text::new(format!("1P ×{}", g.hero.lives)),
-                        TextFont {
-                            font: art.font.clone(),
-                            font_size: 20.0,
-                            ..default()
-                        },
-                        TextColor(GOLD_TEXT),
-                    ));
-                    pill.spawn((
-                        CtScoreText,
-                        Text::new(format_score(g.score)),
-                        TextFont {
-                            font: art.font.clone(),
-                            font_size: 21.0,
-                            ..default()
-                        },
-                        TextColor(Color::WHITE),
-                    ));
                 });
 
                 // Center: Stage Progress OR Boss HP Bar
                 hud.spawn((
                     Node {
-                        width: Val::Px(if boss_zone { 500.0 } else { 390.0 }),
-                        height: Val::Px(46.0),
-                        padding: UiRect::horizontal(Val::Px(16.0)),
+                        flex_grow: 1.0,
+                        flex_shrink: 1.0,
+                        min_width: Val::Px(180.0),
+                        max_width: Val::Px(400.0),
+                        height: Val::Px(42.0),
+                        padding: UiRect::horizontal(Val::Px(12.0)),
                         flex_direction: if boss_zone {
                             FlexDirection::Column
                         } else {
@@ -1397,7 +1594,7 @@ fn build_battle_screen(
                         },
                         justify_content: JustifyContent::Center,
                         row_gap: Val::Px(4.0),
-                        column_gap: Val::Px(14.0),
+                        column_gap: Val::Px(10.0),
                         border: UiRect::all(Val::Px(1.8)),
                         ..default()
                     },
@@ -1414,14 +1611,16 @@ fn build_battle_screen(
                         mid.spawn(Node {
                             flex_direction: FlexDirection::Row,
                             justify_content: JustifyContent::SpaceBetween,
+                            column_gap: Val::Px(8.0),
                             ..default()
                         })
                         .with_children(|top| {
                             top.spawn((
                                 Text::new(format!("{} · BOSS", g.boss.kind.name())),
+                                TextLayout::new_with_no_wrap(),
                                 TextFont {
                                     font: art.font.clone(),
-                                    font_size: 16.0,
+                                    font_size: 14.5,
                                     ..default()
                                 },
                                 TextColor(Color::WHITE),
@@ -1432,9 +1631,10 @@ fn build_battle_screen(
                             top.spawn((
                                 CtBossPctText,
                                 Text::new(format!("{pct}%")),
+                                TextLayout::new_with_no_wrap(),
                                 TextFont {
                                     font: art.font.clone(),
-                                    font_size: 16.0,
+                                    font_size: 14.5,
                                     ..default()
                                 },
                                 TextColor(GOLD_TEXT),
@@ -1443,12 +1643,12 @@ fn build_battle_screen(
                         mid.spawn((
                             Node {
                                 width: Val::Percent(100.0),
-                                height: Val::Px(10.0),
+                                height: Val::Px(9.0),
                                 overflow: Overflow::clip(),
                                 ..default()
                             },
                             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
-                            BorderRadius::all(Val::Px(5.0)),
+                            BorderRadius::all(Val::Px(4.5)),
                         ))
                         .with_children(|track| {
                             track.spawn((
@@ -1462,28 +1662,31 @@ fn build_battle_screen(
                                     ..default()
                                 },
                                 BackgroundColor(Color::srgb(0.95, 0.30, 0.20)),
-                                BorderRadius::all(Val::Px(5.0)),
+                                BorderRadius::all(Val::Px(4.5)),
                             ));
                         });
                     } else {
                         mid.spawn((
                             Text::new(format!("第 {} 关 · {}", g.stage_idx + 1, g.def.name)),
+                            TextLayout::new_with_no_wrap(),
                             TextFont {
                                 font: art.font.clone(),
-                                font_size: 17.5,
+                                font_size: 15.5,
                                 ..default()
                             },
                             TextColor(Color::WHITE),
                         ));
                         mid.spawn((
                             Node {
-                                width: Val::Px(150.0),
-                                height: Val::Px(10.0),
+                                flex_grow: 1.0,
+                                min_width: Val::Px(70.0),
+                                max_width: Val::Px(140.0),
+                                height: Val::Px(9.0),
                                 overflow: Overflow::clip(),
                                 ..default()
                             },
                             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
-                            BorderRadius::all(Val::Px(5.0)),
+                            BorderRadius::all(Val::Px(4.5)),
                         ))
                         .with_children(|track| {
                             track.spawn((
@@ -1494,7 +1697,7 @@ fn build_battle_screen(
                                     ..default()
                                 },
                                 BackgroundColor(ORANGE_RIM),
-                                BorderRadius::all(Val::Px(5.0)),
+                                BorderRadius::all(Val::Px(4.5)),
                             ));
                         });
                     }
@@ -1503,8 +1706,9 @@ fn build_battle_screen(
                 // Weapon Pill
                 hud.spawn((
                     Node {
-                        height: Val::Px(46.0),
-                        padding: UiRect::horizontal(Val::Px(18.0)),
+                        height: Val::Px(42.0),
+                        padding: UiRect::horizontal(Val::Px(12.0)),
+                        flex_shrink: 0.0,
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
                         border: UiRect::all(Val::Px(1.8)),
@@ -1518,9 +1722,10 @@ fn build_battle_screen(
                     wp.spawn((
                         CtWeaponText,
                         Text::new(g.hero.weapon.label()),
+                        TextLayout::new_with_no_wrap(),
                         TextFont {
                             font: art.font.clone(),
-                            font_size: 18.0,
+                            font_size: 15.5,
                             ..default()
                         },
                         TextColor(GOLD_TEXT),
@@ -1530,7 +1735,8 @@ fn build_battle_screen(
                 // Right Controls: Auto-fire + Pause
                 hud.spawn(Node {
                     flex_direction: FlexDirection::Row,
-                    column_gap: Val::Px(10.0),
+                    flex_shrink: 0.0,
+                    column_gap: Val::Px(8.0),
                     ..default()
                 })
                 .with_children(|r| {
@@ -1538,8 +1744,9 @@ fn build_battle_screen(
                         Button,
                         Action::Contra(ContraAction::ToggleAutoFire),
                         Node {
-                            height: Val::Px(46.0),
-                            padding: UiRect::horizontal(Val::Px(16.0)),
+                            height: Val::Px(42.0),
+                            padding: UiRect::horizontal(Val::Px(11.0)),
+                            flex_shrink: 0.0,
                             justify_content: JustifyContent::Center,
                             align_items: AlignItems::Center,
                             border: UiRect::all(Val::Px(1.6)),
@@ -1556,9 +1763,10 @@ fn build_battle_screen(
                             } else {
                                 "连射: 关"
                             }),
+                            TextLayout::new_with_no_wrap(),
                             TextFont {
                                 font: art.font.clone(),
-                                font_size: 17.0,
+                                font_size: 15.0,
                                 ..default()
                             },
                             TextColor(Color::WHITE),
@@ -1569,8 +1777,9 @@ fn build_battle_screen(
                         Button,
                         Action::Contra(ContraAction::TogglePause),
                         Node {
-                            height: Val::Px(46.0),
-                            padding: UiRect::horizontal(Val::Px(18.0)),
+                            height: Val::Px(42.0),
+                            padding: UiRect::horizontal(Val::Px(12.0)),
+                            flex_shrink: 0.0,
                             justify_content: JustifyContent::Center,
                             align_items: AlignItems::Center,
                             border: UiRect::all(Val::Px(1.6)),
@@ -1583,9 +1792,10 @@ fn build_battle_screen(
                     .with_children(|b| {
                         b.spawn((
                             Text::new("暂停"),
+                            TextLayout::new_with_no_wrap(),
                             TextFont {
                                 font: art.font.clone(),
-                                font_size: 17.0,
+                                font_size: 15.0,
                                 ..default()
                             },
                             TextColor(Color::WHITE),
@@ -1597,10 +1807,11 @@ fn build_battle_screen(
         // 10. Bottom-Left 8-Direction Arcade Virtual Joystick
         arena
             .spawn((
+                CtStickBase,
                 Node {
                     position_type: PositionType::Absolute,
-                    left: Val::Percent(2.4),
-                    bottom: Val::Percent(4.2),
+                    left: Val::Px(22.0),
+                    bottom: Val::Px(22.0),
                     width: Val::Px(156.0),
                     height: Val::Px(156.0),
                     justify_content: JustifyContent::Center,
@@ -1628,16 +1839,17 @@ fn build_battle_screen(
             });
 
         // 11. Bottom-Right Arcade Buttons (下跳 / 跳跃 JUMP / 开火 FIRE)
+        // Use Val::Px offsets paired with Val::Px diameters so buttons never overlap at any aspect ratio.
+        // Use marker components instead of Button+Action so multi-touch never hits PressGate or rebuild_ui.
         arena
             .spawn((
-                Button,
-                Action::Contra(ContraAction::TouchDrop),
+                CtDropBtn,
                 Node {
                     position_type: PositionType::Absolute,
-                    right: Val::Percent(10.8),
-                    bottom: Val::Percent(23.5),
-                    width: Val::Px(74.0),
-                    height: Val::Px(74.0),
+                    right: Val::Px(134.0),
+                    bottom: Val::Px(150.0),
+                    width: Val::Px(72.0),
+                    height: Val::Px(72.0),
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
                     border: UiRect::all(Val::Px(2.0)),
@@ -1645,7 +1857,7 @@ fn build_battle_screen(
                 },
                 BackgroundColor(DROP_BTN),
                 BorderColor(Color::srgba(0.82, 0.86, 0.90, 0.52)),
-                BorderRadius::all(Val::Px(37.0)),
+                BorderRadius::all(Val::Px(36.0)),
             ))
             .with_children(|b| {
                 b.spawn((
@@ -1661,14 +1873,13 @@ fn build_battle_screen(
 
         arena
             .spawn((
-                Button,
-                Action::Contra(ContraAction::TouchJump),
+                CtJumpBtn,
                 Node {
                     position_type: PositionType::Absolute,
-                    right: Val::Percent(12.2),
-                    bottom: Val::Percent(4.0),
-                    width: Val::Px(106.0),
-                    height: Val::Px(106.0),
+                    right: Val::Px(170.0),
+                    bottom: Val::Px(26.0),
+                    width: Val::Px(104.0),
+                    height: Val::Px(104.0),
                     flex_direction: FlexDirection::Column,
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
@@ -1678,7 +1889,7 @@ fn build_battle_screen(
                 },
                 BackgroundColor(TEAL_BTN),
                 BorderColor(Color::srgba(0.58, 0.92, 0.96, 0.78)),
-                BorderRadius::all(Val::Px(53.0)),
+                BorderRadius::all(Val::Px(52.0)),
             ))
             .with_children(|b| {
                 b.spawn((
@@ -1703,15 +1914,13 @@ fn build_battle_screen(
 
         arena
             .spawn((
-                Button,
                 CtFireBtn,
-                Action::Contra(ContraAction::TouchFire(true)),
                 Node {
                     position_type: PositionType::Absolute,
-                    right: Val::Percent(2.4),
-                    bottom: Val::Percent(4.2),
-                    width: Val::Px(134.0),
-                    height: Val::Px(134.0),
+                    right: Val::Px(22.0),
+                    bottom: Val::Px(22.0),
+                    width: Val::Px(126.0),
+                    height: Val::Px(126.0),
                     flex_direction: FlexDirection::Column,
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
@@ -1721,7 +1930,7 @@ fn build_battle_screen(
                 },
                 BackgroundColor(FIRE_BTN),
                 BorderColor(GOLD_TEXT),
-                BorderRadius::all(Val::Px(67.0)),
+                BorderRadius::all(Val::Px(63.0)),
             ))
             .with_children(|b| {
                 b.spawn((

@@ -1498,7 +1498,7 @@ pub(super) fn sky_key_input(keys: Res<ButtonInput<KeyCode>>, mut s: ResMut<Sessi
     if s.library_open || s.help_open || s.mode != GameMode::SkyRaid {
         return;
     }
-    if keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::KeyP) {
+    if keys.just_pressed(KeyCode::KeyP) {
         if !s.sky.failed && s.sky.roguelike_choices.is_none() {
             s.sky.paused = !s.sky.paused;
             s.ui_dirty = true;

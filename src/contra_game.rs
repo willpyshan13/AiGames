@@ -9,7 +9,7 @@ use crate::contra_levels::{
 
 const GRAVITY: f32 = 1620.0;
 const HERO_SPEED: f32 = 315.0;
-const JUMP_VEL: f32 = -665.0;
+const JUMP_VEL: f32 = -755.0;
 const HERO_HALF_W: f32 = 22.0;
 const HERO_STAND_H: f32 = 88.0;
 const HERO_PRONE_H: f32 = 40.0;
@@ -146,6 +146,7 @@ pub struct HeroState {
     pub grounded: bool,
     pub on_one_way: bool,
     pub coyote_t: f32,
+    pub jump_buf_t: f32,
     pub drop_through_t: f32,
     pub prone: bool,
     pub in_water: bool,
@@ -555,6 +556,7 @@ impl ContraGame {
             grounded: false,
             on_one_way: false,
             coyote_t: 0.0,
+            jump_buf_t: 0.0,
             drop_through_t: 0.0,
             prone: false,
             in_water: false,
@@ -852,6 +854,9 @@ impl ContraGame {
         if h.fire_cd > 0.0 {
             h.fire_cd = (h.fire_cd - dt).max(0.0);
         }
+        if h.jump_buf_t > 0.0 {
+            h.jump_buf_t = (h.jump_buf_t - dt).max(0.0);
+        }
         if h.drop_through_t > 0.0 {
             h.drop_through_t = (h.drop_through_t - dt).max(0.0);
         }
@@ -936,18 +941,27 @@ impl ContraGame {
             h.run_phase += dt * 14.8; // ~0.42s full 8-phase stride cycle!
         }
 
-        // Drop through one-way platform
-        if (input.drop_pressed || (input.jump_pressed && my > 0.55)) && h.grounded && h.on_one_way {
+        // Drop through one-way platform (buffered jump prevents dropped run+jump inputs)
+        let want_drop = input.drop_pressed || (input.jump_pressed && my > 0.55 && mx.abs() < 0.45);
+        if input.jump_pressed && !want_drop {
+            h.jump_buf_t = 0.14;
+        }
+        if want_drop && h.grounded && h.on_one_way {
             h.drop_through_t = 0.26;
+            h.jump_buf_t = 0.0;
             h.grounded = false;
             h.on_one_way = false;
             h.y += 6.0;
             h.vy = 140.0;
-        } else if input.jump_pressed && (h.grounded || h.coyote_t > 0.0) {
+        } else if h.jump_buf_t > 0.0 && (h.grounded || h.coyote_t > 0.0) {
             h.vy = JUMP_VEL;
+            if mx.abs() > 0.12 {
+                h.vx = mx * HERO_SPEED;
+            }
             h.grounded = false;
             h.on_one_way = false;
             h.coyote_t = 0.0;
+            h.jump_buf_t = 0.0;
             h.jumping = true;
             h.prone = false;
             h.diving = false;
@@ -1921,6 +1935,7 @@ impl ContraGame {
             self.hero.diving = false;
             self.hero.in_water = false;
             self.hero.grounded = false;
+            self.hero.jump_buf_t = 0.0;
             if !self.def.is_vertical && (rx < self.cam_x + 64.0 || rx > self.cam_x + DESIGN_W - 180.0) {
                 let max_world = (self.def.world_w - DESIGN_W).max(0.0);
                 self.cam_x = (rx - DESIGN_W * 0.25).clamp(0.0, max_world);
@@ -2408,7 +2423,7 @@ mod tests {
         let mut g = ContraGame::new(ContraSave::default());
         g.start_stage(0);
         g.hero.x = 1850.0;
-        g.hero.y = 619.0;
+        g.hero.y = 550.0 + 34.0;
         g.hero.in_water = true;
         g.hero.grounded = true;
         g.step(
@@ -2419,6 +2434,264 @@ mod tests {
             },
         );
         assert!(g.hero.diving);
-        assert!(g.hero.center_y() > 585.0 + 30.0);
+        assert!(g.hero.center_y() > 550.0 + 30.0);
+    }
+
+    #[test]
+    fn stage_3_waterfall_climb_is_fully_reachable() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(2);
+        let target_xs = [
+            420.0, 700.0, 420.0, 700.0, 420.0, 700.0, 420.0, 700.0, 420.0, 700.0, 420.0, 600.0,
+        ];
+        // Climb every tier from spawn ground (1880.0) up to summit boss arena (450.0).
+        for step_idx in 0..=11 {
+            let expected_y = if step_idx < 11 {
+                1760.0 - step_idx as f32 * 119.0
+            } else {
+                450.0
+            };
+            let tx = target_xs[step_idx];
+            // Wait until grounded if mid-air from previous step
+            for _ in 0..20 {
+                if g.hero.grounded {
+                    break;
+                }
+                g.step(1.0 / 60.0, ContraInput::default());
+            }
+            assert!(g.hero.grounded, "step {step_idx}: hero not grounded at y={}", g.hero.y);
+            let mut jumped = false;
+            for _ in 0..120 {
+                let dx = tx - g.hero.x;
+                let mx = if dx.abs() > 16.0 { dx.signum() } else { 0.0 };
+                let jp = !jumped && g.hero.grounded;
+                if jp {
+                    jumped = true;
+                }
+                g.step(
+                    1.0 / 60.0,
+                    ContraInput {
+                        move_x: mx,
+                        jump_pressed: jp,
+                        jump_held: true,
+                        ..Default::default()
+                    },
+                );
+                if jumped && g.hero.grounded && (g.hero.y - expected_y).abs() < 2.0 {
+                    break;
+                }
+            }
+            assert!(
+                (g.hero.y - expected_y).abs() < 2.0 && g.hero.grounded,
+                "stage 3 step {step_idx} unreachable: expected y={expected_y}, got y={} x={} grounded={}",
+                g.hero.y,
+                g.hero.x,
+                g.hero.grounded
+            );
+        }
+        assert!(g.is_boss_zone(), "should reach boss zone at summit");
+    }
+
+    #[test]
+    fn all_stages_water_pits_are_escapable() {
+        for (stage_idx, water_x, water_y) in [(0, 1960.0, 550.0), (1, 2020.0, 555.0)] {
+            let mut g = ContraGame::new(ContraSave::default());
+            g.start_stage(stage_idx);
+            g.cam_x = water_x - 700.0;
+            g.max_cam_x = g.cam_x;
+            g.hero.x = water_x;
+            g.hero.y = water_y + 34.0;
+            g.hero.in_water = true;
+            g.hero.grounded = true;
+            for frame in 0..80 {
+                g.step(
+                    1.0 / 60.0,
+                    ContraInput {
+                        move_x: 1.0,
+                        jump_pressed: frame == 0,
+                        jump_held: true,
+                        ..Default::default()
+                    },
+                );
+                if frame > 15 && g.hero.grounded && !g.hero.in_water {
+                    break;
+                }
+            }
+            assert!(
+                !g.hero.in_water && g.hero.grounded && g.hero.y <= 490.0,
+                "stage {stage_idx} trapped in water: x={} y={} in_water={} grounded={}",
+                g.hero.x,
+                g.hero.y,
+                g.hero.in_water,
+                g.hero.grounded
+            );
+        }
+    }
+
+    #[test]
+    fn stage_2_bridge_1_runs_smoothly_onto_mid_island() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(1);
+        g.cam_x = 400.0;
+        g.max_cam_x = 400.0;
+        g.hero.x = 700.0;
+        g.hero.y = 470.0;
+        g.hero.grounded = true;
+        for _ in 0..110 {
+            g.step(
+                1.0 / 60.0,
+                ContraInput {
+                    move_x: 1.0,
+                    ..Default::default()
+                },
+            );
+        }
+        assert!(
+            g.hero.grounded && (g.hero.y - 470.0).abs() < 1.0 && g.hero.x >= 1150.0,
+            "bridge 1 step-up failed: x={} y={} grounded={}",
+            g.hero.x,
+            g.hero.y,
+            g.hero.grounded
+        );
+    }
+
+    #[test]
+    fn combined_run_jump_and_fire_work_simultaneously() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(0);
+        g.hero.x = 200.0;
+        g.hero.y = 470.0;
+        g.hero.grounded = true;
+        g.bullets.clear();
+        let start_x = g.hero.x;
+        let start_y = g.hero.y;
+        for frame in 0..11 {
+            g.step(
+                1.0 / 60.0,
+                ContraInput {
+                    move_x: 1.0,
+                    move_y: -0.5,
+                    aim_dx: 1.0,
+                    aim_dy: -0.5,
+                    fire: true,
+                    jump_pressed: frame == 0,
+                    jump_held: true,
+                    drop_pressed: false,
+                },
+            );
+        }
+        assert!(g.hero.vx > 250.0, "vx={}", g.hero.vx);
+        assert!(g.hero.vy < 0.0, "vy={}", g.hero.vy);
+        assert!(g.hero.jumping);
+        assert!(g.hero.x > start_x + 40.0, "x={}", g.hero.x);
+        assert!(g.hero.y < start_y - 40.0, "y={}", g.hero.y);
+        assert!(!g.bullets.is_empty(), "should fire while running and jumping");
+
+        // Jump buffer: tap jump 3 frames before landing while running right -> jumps immediately on touchdown.
+        let mut g2 = ContraGame::new(ContraSave::default());
+        g2.start_stage(0);
+        g2.hero.x = 200.0;
+        g2.hero.y = 452.0;
+        g2.hero.vy = 260.0;
+        g2.hero.grounded = false;
+        g2.step(
+            1.0 / 60.0,
+            ContraInput {
+                move_x: 1.0,
+                jump_pressed: true,
+                jump_held: true,
+                ..Default::default()
+            },
+        );
+        for _ in 0..6 {
+            g2.step(
+                1.0 / 60.0,
+                ContraInput {
+                    move_x: 1.0,
+                    ..Default::default()
+                },
+            );
+        }
+        assert!(g2.hero.jumping && g2.hero.vy < 0.0 && g2.hero.vx > 250.0, "buffered run+jump failed: vy={} vx={} jumping={}", g2.hero.vy, g2.hero.vx, g2.hero.jumping);
+    }
+
+    #[test]
+    fn stage_2_full_end_to_end_traversal_including_water_escape() {
+        let mut g = ContraGame::new(ContraSave::default());
+        g.start_stage(1);
+        g.enemies.clear();
+        let start_lives = g.hero.lives;
+
+        // 1. Run right across Opening Deck -> Bridge #1 -> Mid Island (without jumping!)
+        for _ in 0..220 {
+            g.step(
+                1.0 / 60.0,
+                ContraInput {
+                    move_x: 1.0,
+                    ..Default::default()
+                },
+            );
+            if g.hero.x >= 1220.0 {
+                break;
+            }
+        }
+        assert!(g.hero.x >= 1220.0 && g.hero.grounded && (g.hero.y - 470.0).abs() < 1.0, "failed bridge #1 traversal: x={} y={} grounded={}", g.hero.x, g.hero.y, g.hero.grounded);
+
+        // 2. Continue running right to drop into the water pit (~1800..2100)
+        let mut entered_water = false;
+        for _ in 0..200 {
+            g.step(
+                1.0 / 60.0,
+                ContraInput {
+                    move_x: 1.0,
+                    ..Default::default()
+                },
+            );
+            if g.hero.in_water && g.hero.grounded {
+                entered_water = true;
+                break;
+            }
+        }
+        assert!(entered_water, "expected hero to land in stage 2 water pit, x={} y={} in_water={}", g.hero.x, g.hero.y, g.hero.in_water);
+
+        // 3. Jump right out of the water pit onto Far Island (y=490)
+        let mut jumped_out = false;
+        let mut escaped_water = false;
+        for _ in 0..220 {
+            let need_jump = g.hero.in_water && g.hero.grounded && g.hero.x >= 1980.0 && !jumped_out;
+            if need_jump {
+                jumped_out = true;
+            }
+            g.step(
+                1.0 / 60.0,
+                ContraInput {
+                    move_x: 1.0,
+                    jump_pressed: need_jump,
+                    jump_held: jumped_out,
+                    ..Default::default()
+                },
+            );
+            if jumped_out && g.hero.grounded && !g.hero.in_water && g.hero.x >= 2100.0 {
+                escaped_water = true;
+                break;
+            }
+        }
+        assert!(escaped_water, "trapped in stage 2 water pit: x={} y={} in_water={} grounded={}", g.hero.x, g.hero.y, g.hero.in_water, g.hero.grounded);
+
+        // 4. Run right across Bridge #2 into Boss Arena
+        for _ in 0..260 {
+            g.step(
+                1.0 / 60.0,
+                ContraInput {
+                    move_x: 1.0,
+                    ..Default::default()
+                },
+            );
+            if g.is_boss_zone() && g.hero.x >= 2850.0 {
+                break;
+            }
+        }
+        assert_eq!(g.hero.lives, start_lives, "should not lose lives during stage 2 traversal");
+        assert!(g.is_boss_zone() && g.hero.grounded && g.hero.x >= 2850.0, "did not reach stage 2 boss arena: x={} y={} boss_zone={} grounded={}", g.hero.x, g.hero.y, g.is_boss_zone(), g.hero.grounded);
     }
 }

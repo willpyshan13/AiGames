@@ -287,10 +287,6 @@ pub(super) fn angry_birds_input(
         if keys.just_pressed(KeyCode::Space) {
             s.angry_birds.trigger_skill();
         }
-        if keys.just_pressed(KeyCode::Escape) {
-            apply_angry_birds_action(&mut s, AngryBirdsAction::BackToLevels);
-            return;
-        }
 
         if let Ok(win) = windows.single() {
             let win_w = win.width();

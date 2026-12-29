@@ -128,6 +128,7 @@ enum QaStep {
     GardenShowcase,
     CdAction(carrot_defense_ui::CarrotDefenseAction),
     ContraAction(contra_ui::ContraAction),
+    BcAction(battle_city_ui::BattleCityAction),
     UiRefresh,
     Wait(u32),
     Check(&'static str, fn(&Session) -> bool),
@@ -1525,7 +1526,7 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             check(&mut p, "切换到第 2 关", |s| s.tangram.level_idx == 1);
             click(&mut p, TangramReset);
         }
-        GameMode::Gatefront | GameMode::GatefrontWeb => {
+        GameMode::Gatefront => {
             click(&mut p, Gatefront(gatefront_ui::GatefrontAction::StartRun));
             check(&mut p, "从机库出击进入战斗", |s| {
                 s.gatefront.screen == gatefront_game::GatefrontScreen::Battle
@@ -1840,6 +1841,37 @@ fn scenario(s: &Session) -> VecDeque<QaStep> {
             click(&mut p, Contra(contra_ui::ContraAction::BackToTitle));
             check(&mut p, "返回魂斗罗选关主页", |s| {
                 s.contra.screen == contra_game::ContraScreen::Title
+            });
+            p.push_back(QaStep::Wait(6));
+        }
+        GameMode::BattleCity => {
+            p.push_back(QaStep::Wait(24));
+            p.push_back(QaStep::Shot("bc_title"));
+            p.push_back(QaStep::BcAction(battle_city_ui::BattleCityAction::QaShowcaseBattle));
+            check(&mut p, "进入经典坦克大战核心战斗", |s| {
+                s.battle_city.screen == battle_city_game::BcScreen::Playing
+                    && s.battle_city.enemies.len() == 5
+                    && s.battle_city.player.tier == 3
+            });
+            p.push_back(QaStep::Wait(10));
+            p.push_back(QaStep::Shot("bc_battle"));
+            click(&mut p, BattleCity(battle_city_ui::BattleCityAction::TogglePause));
+            check(&mut p, "坦克大战暂停弹窗", |s| s.battle_city.paused);
+            click(&mut p, BattleCity(battle_city_ui::BattleCityAction::TogglePause));
+            p.push_back(QaStep::BcAction(battle_city_ui::BattleCityAction::QaShowStageClear));
+            check(&mut p, "过关展示 FC 击破计分板", |s| {
+                s.battle_city.screen == battle_city_game::BcScreen::StageClear
+                    && s.battle_city.total_stage_kills() == 20
+            });
+            p.push_back(QaStep::Wait(10));
+            p.push_back(QaStep::Shot("bc_clear"));
+            click(&mut p, BattleCity(battle_city_ui::BattleCityAction::OpenStageSelect));
+            check(&mut p, "打开 35 关自由选关", |s| {
+                s.battle_city.screen == battle_city_game::BcScreen::StageSelect
+            });
+            click(&mut p, BattleCity(battle_city_ui::BattleCityAction::BackToTitle));
+            check(&mut p, "返回经典坦克大战标题页", |s| {
+                s.battle_city.screen == battle_city_game::BcScreen::Title
             });
             p.push_back(QaStep::Wait(6));
         }
@@ -3190,6 +3222,10 @@ fn input(
             contra_ui::apply_contra_action(&mut s, act);
             qa.remaining = 2;
         }
+        QaStep::BcAction(act) => {
+            battle_city_ui::apply_battle_city_action(&mut s, act);
+            qa.remaining = 2;
+        }
         QaStep::UiRefresh => {
             s.ui_dirty = true;
         }
@@ -3361,6 +3397,8 @@ fn input(
                 qa.steps.push_front(QaStep::Click(Action::CarrotDefense(carrot_defense_ui::CarrotDefenseAction::BackToLibrary)));
             } else if available(Action::Contra(contra_ui::ContraAction::BackToLibrary)) {
                 qa.steps.push_front(QaStep::Click(Action::Contra(contra_ui::ContraAction::BackToLibrary)));
+            } else if available(Action::BattleCity(battle_city_ui::BattleCityAction::BackToLibrary)) {
+                qa.steps.push_front(QaStep::Click(Action::BattleCity(battle_city_ui::BattleCityAction::BackToLibrary)));
             } else if available(Action::BadPiggies(bad_piggies_ui::BadPiggiesAction::BackToLibrary)) {
                 qa.steps.push_front(QaStep::Click(Action::BadPiggies(bad_piggies_ui::BadPiggiesAction::BackToLibrary)));
             } else if available(Action::PolyBridge(poly_bridge_ui::PolyBridgeAction::BackToLibrary)) {

@@ -3152,6 +3152,24 @@ pub(super) fn rabbit_home_ui(
                             BorderRadius::all(Val::Px(14.)),
                         ))
                         .with_children(|b| label(b, art, "继续奔跑", 15., Color::WHITE));
+                    modal
+                        .spawn((
+                            Button,
+                            Action::Library,
+                            ButtonTone(cream),
+                            Node {
+                                width: Val::Px(160.),
+                                height: Val::Px(40.),
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                border: UiRect::all(Val::Px(2.)),
+                                ..default()
+                            },
+                            BackgroundColor(cream),
+                            BorderColor(cream_b),
+                            BorderRadius::all(Val::Px(14.)),
+                        ))
+                        .with_children(|b| label(b, art, "← 返回游戏库", 14., ink));
                 });
             } else if let Some(won) = g.outcome() {
                 root.spawn((
@@ -3223,6 +3241,24 @@ pub(super) fn rabbit_home_ui(
                                 Color::WHITE,
                             );
                         });
+                    panel
+                        .spawn((
+                            Button,
+                            Action::Library,
+                            ButtonTone(cream),
+                            Node {
+                                width: Val::Px(180.),
+                                height: Val::Px(42.),
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                border: UiRect::all(Val::Px(2.)),
+                                ..default()
+                            },
+                            BackgroundColor(cream),
+                            BorderColor(cream_b),
+                            BorderRadius::all(Val::Px(14.)),
+                        ))
+                        .with_children(|b| label(b, art, "← 返回游戏库", 15., ink));
                 });
             }
         });

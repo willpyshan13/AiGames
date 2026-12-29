@@ -1797,7 +1797,7 @@ pub(super) fn garden_ui(
                     GardenScreen::Loadout => spawn_loadout_screen(p, g, art, k),
                     GardenScreen::Battle if (g.over || g.won || g.paused) && !g.demo_frozen => {
                         rounded_box(p, 0., 0., SCENE_W, SCENE_H, k, Color::srgba_u8(16, 12, 8, 175), Color::NONE, 0., 0.);
-                        rounded_box(p, 520., 180., 528., 360., k, Color::srgb_u8(76, 44, 18), if g.won { LIME } else { GOLD }, 4., 22.);
+                        rounded_box(p, 520., 164., 528., 400., k, Color::srgb_u8(76, 44, 18), if g.won { LIME } else { GOLD }, 4., 22.);
                         txt_at(p, art, if g.won { "守卫胜利!" } else if g.over { "防线失守" } else { "战斗暂停" }, 520., 208., 528., 52., 34., k, if g.won { LIME } else { GOLD }, JustifyText::Center);
                         txt_at(p, art, format!("当前关卡：第 {}/{} 关 · 得分 {}", g.stage, GARDEN_TOTAL_STAGES, g.score), 520., 274., 528., 34., 20., k, CREAM, JustifyText::Center);
                         if g.won {
@@ -1835,6 +1835,14 @@ pub(super) fn garden_ui(
                             BorderColor(ICE),
                             BorderRadius::all(Val::Px(12. * k)),
                         )).with_children(|b| { b.spawn((Text::new("18关地图"), TextFont { font: art.font.clone(), font_size: (19. * k).max(9.), ..default() }, TextColor(CREAM))); });
+                        p.spawn((
+                            Button,
+                            Action::Library,
+                            Node { border: UiRect::all(Val::Px(3. * k)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..area(614., 484., 340., 52., k) },
+                            BackgroundColor(Color::srgb_u8(94, 72, 54)),
+                            BorderColor(Color::srgb_u8(210, 184, 144)),
+                            BorderRadius::all(Val::Px(12. * k)),
+                        )).with_children(|b| { b.spawn((Text::new("返回游戏库"), TextFont { font: art.font.clone(), font_size: (19. * k).max(9.), ..default() }, TextColor(CREAM))); });
                     }
                     _ => {}
                 }

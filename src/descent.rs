@@ -386,7 +386,7 @@ pub(super) fn descent_input(
             s.descent.toggle();
         }
     }
-    if keys.just_pressed(KeyCode::KeyP) || keys.just_pressed(KeyCode::Escape) {
+    if keys.just_pressed(KeyCode::KeyP) {
         s.descent.toggle();
     }
     if keys.just_pressed(KeyCode::KeyR) {
@@ -641,6 +641,17 @@ pub(super) fn descent_ui(
             );
             p.spawn((
                 Button,
+                Action::Library,
+                node(W - 246., 10., 142., 56., sx, sy),
+                BackgroundColor(Color::srgb(0.14, 0.21, 0.29)),
+                BorderColor(Color::srgb(0.55, 0.65, 0.74)),
+                BorderRadius::all(Val::Px(10. * sx)),
+            ))
+            .with_children(|b| {
+                text_at(b, art, "← 游戏库", 0., 10., 142., 24., Color::WHITE, sx, sy);
+            });
+            p.spawn((
+                Button,
                 Action::DescentToggle,
                 node(912., 10., 72., 58., sx, sy),
             ))
@@ -891,6 +902,29 @@ fn descent_landscape_ui(
                     scene_scale,
                     scene_scale,
                 );
+                scene
+                    .spawn((
+                        Button,
+                        Action::Library,
+                        node(W - 246., 10., 142., 56., scene_scale, scene_scale),
+                        BackgroundColor(Color::srgb(0.14, 0.21, 0.29)),
+                        BorderColor(Color::srgb(0.55, 0.65, 0.74)),
+                        BorderRadius::all(Val::Px(10. * scene_scale)),
+                    ))
+                    .with_children(|b| {
+                        text_at(
+                            b,
+                            art,
+                            "← 游戏库",
+                            0.,
+                            10.,
+                            142.,
+                            24.,
+                            Color::WHITE,
+                            scene_scale,
+                            scene_scale,
+                        );
+                    });
                 scene
                     .spawn((
                         Button,

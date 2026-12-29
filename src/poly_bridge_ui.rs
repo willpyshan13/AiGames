@@ -2313,7 +2313,7 @@ pub(super) fn poly_bridge_ui(
             // Level Select Drawer Modal
             if g.level_drawer_open && !is_sim {
                 let dim = panel(root, 0.0, 0.0, DESIGN_W, DESIGN_H, ox, oy, k, Color::srgba(0.03, 0.06, 0.12, 0.62), Color::NONE, 0.0);
-                root.commands().entity(dim).insert(Button);
+                root.commands().entity(dim).insert((Button, Action::PolyBridge(PolyBridgeAction::ToggleLevels)));
                 let modal = panel(root, 200.0, 88.0, 1168.0, 540.0, ox, oy, k, HUD_DEEP, CYAN_GLOW, 22.0);
                 root.commands().entity(modal).with_children(|m| {
                     m.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(28.0 * k), top: Val::Px(22.0 * k), ..default() }, Text::new("选择关卡 · 12 关挑战 + 自由沙盒"), TextFont { font: art.font.clone(), font_size: 22.0 * k, ..default() }, TextColor(TEXT_WHITE)));

@@ -425,7 +425,27 @@ pub(super) fn courier_ui(
                         },
                         BackgroundColor(Color::NONE),
                         ZIndex(5),
-                    ));
+                    ))
+                    .with_children(|btn| {
+                        btn.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(14. * sx),
+                                top: Val::Px(12. * sy),
+                                padding: UiRect::axes(Val::Px(14. * size), Val::Px(6. * size)),
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                border: UiRect::all(Val::Px(2. * size)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.08, 0.22, 0.42, 0.90)),
+                            BorderColor(Color::srgb(0.68, 0.90, 1.0)),
+                            BorderRadius::all(Val::Px(16. * size)),
+                        ))
+                        .with_children(|pill| {
+                            label(pill, art, "← 游戏库", 18. * size, Color::WHITE);
+                        });
+                    });
 
                     if g.chapter == 1 {
                         courier_image(

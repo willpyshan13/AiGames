@@ -1,21 +1,17 @@
-//! 《保卫萝卜 · 萌系塔防》2.5D 等距 3D 黏土草垫、平滑弧形鹅卵石路、接地阴影、等距射程椭圆与迷你沙盘画板。
+//! 《保卫萝卜 · 萌系塔防》正面全屏无缝草坪 + 圆润奶油鹅卵石 S 弯道路 + 柔和接地阴影 + 白色射程圈与顶层特效画板。
 //! 采用 1176×540（0.75× 设计分辨率）透明 RGBA 缓冲 + 线性采样，兼顾高清抗锯齿与手机端 60 FPS。
 
 use crate::carrot_defense_game::{
     BeamKind, CarrotDefenseGame, FocusTarget, ProjKind, SelectionState,
 };
 use crate::carrot_defense_levels::{
-    cell_center, grid_to_screen, iso_range_radii, screen_to_grid, LevelDef, MonsterKind, PropKind,
-    TurretKind, DESIGN_H, DESIGN_W, GRID_COLS, GRID_ROWS, ISO_OX, ISO_OY, ISO_UX, ISO_UY, ISO_VX,
-    ISO_VY,
+    cell_center, iso_range_radii, LevelDef, MonsterKind, PropKind, TurretKind, CELL_H, CELL_W,
+    DESIGN_H, DESIGN_W, GRID_COLS, GRID_ROWS, GRID_X0, GRID_Y0,
 };
 
 pub const CD_CW: usize = 1176;
 pub const CD_CH: usize = 540;
 const SCALE: f32 = CD_CW as f32 / DESIGN_W; // 0.75
-
-pub const MINI_W: usize = 460;
-pub const MINI_H: usize = 220;
 
 #[inline]
 fn blend_px(buf: &mut [u8], w: usize, h: usize, x: i32, y: i32, r: u8, g: u8, b: u8, a: u8) {
@@ -48,23 +44,6 @@ fn hash_noise(x: i32, y: i32) -> f32 {
     n = (n ^ (n >> 13)).wrapping_mul(1274126177);
     let u = (n ^ (n >> 16)) as u32;
     (u & 0xFFFF) as f32 / 65535.0
-}
-
-#[inline]
-fn smooth_grain(x: f32, y: f32) -> f32 {
-    let ix = x.floor() as i32;
-    let iy = y.floor() as i32;
-    let fx = x - ix as f32;
-    let fy = y - iy as f32;
-    let ux = fx * fx * (3.0 - 2.0 * fx);
-    let uy = fy * fy * (3.0 - 2.0 * fy);
-    let a = hash_noise(ix, iy);
-    let b = hash_noise(ix + 1, iy);
-    let c = hash_noise(ix, iy + 1);
-    let d = hash_noise(ix + 1, iy + 1);
-    let ab = a + (b - a) * ux;
-    let cd = c + (d - c) * ux;
-    (ab + (cd - ab) * uy) * 2.0 - 1.0
 }
 
 #[inline]
@@ -107,6 +86,42 @@ fn fill_rrect(
             let dist = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r;
             if dist < 0.7 {
                 let cov = (0.7 - dist).clamp(0.0, 1.0);
+                blend_px(buf, w, h, x, y, col[0], col[1], col[2], (col[3] as f32 * cov) as u8);
+            }
+        }
+    }
+}
+
+fn stroke_rrect(
+    buf: &mut [u8],
+    w: usize,
+    h: usize,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    rad: f32,
+    lw: f32,
+    col: [u8; 4],
+) {
+    let hw = lw * 0.5;
+    let min_x = ((x0 - hw).floor() as i32 - 1).max(0);
+    let max_x = ((x1 + hw).ceil() as i32 + 1).min(w as i32 - 1);
+    let min_y = ((y0 - hw).floor() as i32 - 1).max(0);
+    let max_y = ((y1 + hw).ceil() as i32 + 1).min(h as i32 - 1);
+    let r = rad.min((x1 - x0) * 0.5).min((y1 - y0) * 0.5).max(0.0);
+    let cx = (x0 + x1) * 0.5;
+    let cy = (y0 + y1) * 0.5;
+    let hx = (x1 - x0) * 0.5 - r;
+    let hy = (y1 - y0) * 0.5 - r;
+
+    for y in min_y..=max_y {
+        let qy = (y as f32 + 0.5 - cy).abs() - hy;
+        for x in min_x..=max_x {
+            let qx = (x as f32 + 0.5 - cx).abs() - hx;
+            let dist = (qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r).abs() - hw;
+            if dist < 0.8 {
+                let cov = (0.8 - dist).clamp(0.0, 1.0);
                 blend_px(buf, w, h, x, y, col[0], col[1], col[2], (col[3] as f32 * cov) as u8);
             }
         }
@@ -172,7 +187,6 @@ fn stroke_ellipse(buf: &mut [u8], w: usize, h: usize, cx: f32, cy: f32, rx: f32,
             if r < 1e-4 {
                 continue;
             }
-            // Approximate Euclidean distance to ellipse using gradient magnitude
             let f = r - 1.0;
             let gx = nx / (rx * r);
             let gy = ny / (ry * r);
@@ -271,12 +285,11 @@ fn fill_tri(buf: &mut [u8], w: usize, h: usize, p0: (f32, f32), p1: (f32, f32), 
     }
 }
 
-/// Build smooth rounded polyline in grid coordinates `(cf, rf)` with quadratic corner fillets!
+/// Build smooth rounded polyline in grid coordinates `(cf, rf)` with generous quadratic corner fillets (`rad = 0.46`).
 fn build_smooth_path_grid(path: &[(u8, u8)]) -> Vec<(f32, f32)> {
     if path.is_empty() {
         return Vec::new();
     }
-    // Extract corner vertices only
     let mut corners: Vec<(f32, f32)> = Vec::new();
     for (i, &(c, r)) in path.iter().enumerate() {
         let pt = (c as f32 + 0.5, r as f32 + 0.5);
@@ -295,7 +308,6 @@ fn build_smooth_path_grid(path: &[(u8, u8)]) -> Vec<(f32, f32)> {
         }
     }
 
-    // Extend start/end slightly outward for visual road entrance & carrot pad
     let mut out = Vec::new();
     if corners.len() >= 2 {
         let (sx, sy) = corners[0];
@@ -303,10 +315,10 @@ fn build_smooth_path_grid(path: &[(u8, u8)]) -> Vec<(f32, f32)> {
         let len = (nx - sx).hypot(ny - sy).max(1e-4);
         let ux = (nx - sx) / len;
         let uy = (ny - sy) / len;
-        out.push((sx - ux * 0.42, sy - uy * 0.42));
+        out.push((sx - ux * 0.48, sy - uy * 0.48));
     }
 
-    let rad = 0.42f32;
+    let rad = 0.46f32;
     for i in 0..corners.len() {
         if i == 0 || i + 1 == corners.len() {
             out.push(corners[i]);
@@ -319,11 +331,11 @@ fn build_smooth_path_grid(path: &[(u8, u8)]) -> Vec<(f32, f32)> {
         let v2 = (p_next.0 - p_cur.0, p_next.1 - p_cur.1);
         let l1 = v1.0.hypot(v1.1).max(1e-4);
         let l2 = v2.0.hypot(v2.1).max(1e-4);
-        let d = rad.min(l1 * 0.46).min(l2 * 0.46);
+        let d = rad.min(l1 * 0.48).min(l2 * 0.48);
         let a = (p_cur.0 + v1.0 / l1 * d, p_cur.1 + v1.1 / l1 * d);
         let b = (p_cur.0 + v2.0 / l2 * d, p_cur.1 + v2.1 / l2 * d);
-        for k in 0..=8 {
-            let t = k as f32 / 8.0;
+        for k in 0..=10 {
+            let t = k as f32 / 10.0;
             let mt = 1.0 - t;
             let x = mt * mt * a.0 + 2.0 * mt * t * p_cur.0 + t * t * b.0;
             let y = mt * mt * a.1 + 2.0 * mt * t * p_cur.1 + t * t * b.1;
@@ -336,7 +348,7 @@ fn build_smooth_path_grid(path: &[(u8, u8)]) -> Vec<(f32, f32)> {
         let (px, py) = corners[n - 2];
         let (ex, ey) = corners[n - 1];
         let len = (ex - px).hypot(ey - py).max(1e-4);
-        out.push((ex + (ex - px) / len * 0.16, ey + (ey - py) / len * 0.16));
+        out.push((ex + (ex - px) / len * 0.24, ey + (ey - py) / len * 0.24));
     }
     out
 }
@@ -362,7 +374,6 @@ fn sample_polyline_dist(pts: &[(f32, f32)], cum_len: &[f32], cg: f32, rg: f32) -
             best_d2 = d2;
             let seg_len = l2.sqrt();
             best_s = cum_len[i] + seg_len * t;
-            // Signed lateral coordinate perpendicular to road tangent
             let nx = -vy / seg_len;
             let ny = vx / seg_len;
             best_lat = dx * nx + dy * ny;
@@ -371,144 +382,13 @@ fn sample_polyline_dist(pts: &[(f32, f32)], cum_len: &[f32], cg: f32, rg: f32) -
     (best_d2.sqrt(), best_s, best_lat)
 }
 
-/// Render an isometric rounded grass pad cushion into `buf` with custom scale transform!
-fn draw_iso_grass_pad(
-    buf: &mut [u8],
-    w: usize,
-    h: usize,
-    cx_sc: f32,
-    cy_sc: f32,
-    ux: f32,
-    uy: f32,
-    vx: f32,
-    vy: f32,
-    wall_h: f32,
-    alt: bool,
-    g_top: [u8; 3],
-    g_side: [u8; 3],
-    g_hi: [u8; 3],
-    g_shd: [u8; 3],
-    with_grain: bool,
-) {
-    let det = ux * vy - vx * uy;
-    let half_w = ux.abs() * 0.56 + vx.abs() * 0.56;
-    let half_h = uy.abs() * 0.56 + vy.abs() * 0.56;
-    let min_x = (cx_sc - half_w - 3.0).floor().max(0.0) as i32;
-    let max_x = (cx_sc + half_w + 3.0).ceil().min(w as f32 - 1.0) as i32;
-    let min_y = (cy_sc - half_h - 3.0).floor().max(0.0) as i32;
-    let max_y = (cy_sc + half_h + wall_h + 9.0).ceil().min(h as f32 - 1.0) as i32;
+/// Render ONLY the smooth curving chunky cream cobblestone S-curve road nestled into the seamless meadow!
+/// Zero raised tofu grass pads and zero dark grid seams!
+pub fn render_terrain_layer(buf: &mut [u8], def: &LevelDef) {
+    buf.fill(0);
+    let (_, _, _, g_shd) = def.theme.grass_palette();
+    let (p_a, p_b, p_mortar, p_edge) = def.theme.path_palette();
 
-    let pad_half = 0.455f32;
-    let pad_rad = 0.145f32;
-    let aa = 0.032f32;
-
-    let top_base = [
-        if alt { g_top[0] } else { g_top[0].saturating_sub(9) },
-        if alt { g_top[1] } else { g_top[1].saturating_sub(7) },
-        if alt { g_top[2] } else { g_top[2].saturating_sub(7) },
-    ];
-
-    for y in min_y..=max_y {
-        let py = y as f32 + 0.5;
-        // Local offsets for top, side bottom, and shadow
-        let ry_top = py - cy_sc;
-        let ry_bot = py - (cy_sc + wall_h);
-        let ry_shd = py - (cy_sc + wall_h + 5.5);
-
-        for x in min_x..=max_x {
-            let px = x as f32 + 0.5;
-            let rx = px - cx_sc;
-
-            // 1. Soft ground ambient occlusion drop shadow
-            let su = ((rx - 1.0) * vy - ry_shd * vx) / det;
-            let sv = (ux * ry_shd - uy * (rx - 1.0)) / det;
-            let sd = rbox_sdf(su, sv, pad_half + 0.015, pad_rad + 0.02);
-            if sd < 0.08 {
-                let fall = (1.0 - ((sd + 0.08) / 0.16).clamp(0.0, 1.0)).powf(1.2);
-                blend_px(buf, w, h, x, y, g_shd[0], g_shd[1], g_shd[2], (92.0 * fall) as u8);
-            }
-
-            // 2. Thick 3D extruded clay wall (sweep bottom face + vertical side band)
-            let bu = (rx * vy - ry_bot * vx) / det;
-            let bv = (ux * ry_bot - uy * rx) / det;
-            let bd = rbox_sdf(bu, bv, pad_half, pad_rad);
-            let tu = (rx * vy - ry_top * vx) / det;
-            let tv = (ux * ry_top - uy * rx) / det;
-            let td = rbox_sdf(tu, tv, pad_half, pad_rad);
-
-            let in_wall = if td > 0.0 && bd < aa {
-                // Check vertical mid slices only when outside top face and near bottom skirt
-                let mut hit_t = -1.0f32;
-                let samples = if wall_h > 4.0 { 4 } else { 2 };
-                for si in 1..=samples {
-                    let frac = si as f32 / samples as f32;
-                    let ryi = py - (cy_sc + wall_h * frac);
-                    let mui = (rx * vy - ryi * vx) / det;
-                    let mvi = (ux * ryi - uy * rx) / det;
-                    if rbox_sdf(mui, mvi, pad_half, pad_rad) < 0.0 {
-                        hit_t = frac;
-                        break;
-                    }
-                }
-                if hit_t < 0.0 && bd < 0.0 { 1.0 } else { hit_t }
-            } else {
-                -1.0
-            };
-
-            if in_wall >= 0.0 {
-                // Directional light: bottom-left wall edge catches warm sun; bottom-right edge is deeper cool shade
-                let side_lit = if tu > tv { 0.80 } else { 1.06 };
-                let grad = (1.0 - in_wall * 0.24) * side_lit;
-                let grain = if with_grain { smooth_grain(px * 0.25, py * 0.25) * 4.5 } else { 0.0 };
-                let a = if bd > -aa { ((aa - bd) / (aa * 1.4)).clamp(0.0, 1.0) * 255.0 } else { 255.0 };
-                blend_px(
-                    buf, w, h, x, y,
-                    clamp_u8(g_side[0] as f32 * grad + grain),
-                    clamp_u8(g_side[1] as f32 * grad + grain),
-                    clamp_u8(g_side[2] as f32 * grad + grain * 0.5),
-                    a as u8,
-                );
-            }
-
-            // 3. Velvety sunlit top cushion face
-            if td < aa {
-                let cov = ((aa - td) / aa).clamp(0.0, 1.0);
-                // Sun from upper-left (-u, +v) -> soft convex pillow lighting
-                let sun = (0.50 - tu * 0.32 + tv * 0.38).clamp(0.0, 1.0);
-                let rim = ((td + 0.14) / 0.14).clamp(0.0, 1.0);
-                let bevel_hi = rim * (0.35 + 0.65 * (tv - tu).max(0.0));
-                let grain = if with_grain {
-                    smooth_grain(px * 0.22, py * 0.22) * 5.8 + smooth_grain(px * 0.55, py * 0.55) * 2.6
-                } else {
-                    0.0
-                };
-                let r = top_base[0] as f32 * (0.90 + 0.14 * sun) + (g_hi[0] as f32 - top_base[0] as f32) * (bevel_hi * 0.28 + sun * 0.14) + grain;
-                let g = top_base[1] as f32 * (0.90 + 0.14 * sun) + (g_hi[1] as f32 - top_base[1] as f32) * (bevel_hi * 0.28 + sun * 0.14) + grain * 1.1;
-                let b = top_base[2] as f32 * (0.90 + 0.14 * sun) + (g_hi[2] as f32 - top_base[2] as f32) * (bevel_hi * 0.24 + sun * 0.10) + grain * 0.55;
-                blend_px(buf, w, h, x, y, clamp_u8(r), clamp_u8(g), clamp_u8(b), (cov * 255.0) as u8);
-            }
-        }
-    }
-}
-
-/// Render smooth curving 2.5D cobblestone road onto `buf` inside the grid bounding box!
-fn draw_iso_cobble_road(
-    buf: &mut [u8],
-    w: usize,
-    h: usize,
-    def: &LevelDef,
-    ox: f32,
-    oy: f32,
-    ux: f32,
-    uy: f32,
-    vx: f32,
-    vy: f32,
-    p_a: [u8; 3],
-    p_b: [u8; 3],
-    p_mortar: [u8; 3],
-    p_edge: [u8; 3],
-    detailed: bool,
-) {
     let poly = build_smooth_path_grid(&def.path);
     if poly.len() < 2 {
         return;
@@ -517,267 +397,198 @@ fn draw_iso_cobble_road(
     for i in 1..poly.len() {
         cum_len[i] = cum_len[i - 1] + (poly[i].0 - poly[i - 1].0).hypot(poly[i].1 - poly[i - 1].1);
     }
-    let det = ux * vy - vx * uy;
 
-    // Tight pixel bounding box covering the whole isometric road
-    let mut min_x = w as f32;
+    let ox = GRID_X0 * SCALE;
+    let oy = GRID_Y0 * SCALE;
+    let cw = CELL_W * SCALE;
+    let ch = CELL_H * SCALE;
+
+    // Tight pixel bounding box covering the whole curving road + soft grass outer lip
+    let mut min_x = CD_CW as f32;
     let mut max_x = 0.0f32;
-    let mut min_y = h as f32;
+    let mut min_y = CD_CH as f32;
     let mut max_y = 0.0f32;
     for &(cg, rg) in &poly {
-        let sx = ox + cg * ux + rg * vx;
-        let sy = oy + cg * uy + rg * vy;
-        min_x = min_x.min(sx - ux.abs() * 0.8);
-        max_x = max_x.max(sx + ux.abs() * 0.8);
-        min_y = min_y.min(sy - uy.abs() * 1.1);
-        max_y = max_y.max(sy + uy.abs() * 1.1);
+        let sx = ox + cg * cw;
+        let sy = oy + rg * ch;
+        min_x = min_x.min(sx - cw * 0.72);
+        max_x = max_x.max(sx + cw * 0.72);
+        min_y = min_y.min(sy - ch * 0.72);
+        max_y = max_y.max(sy + ch * 0.85);
     }
     let ix0 = min_x.floor().max(0.0) as i32;
-    let ix1 = max_x.ceil().min(w as f32 - 1.0) as i32;
+    let ix1 = max_x.ceil().min(CD_CW as f32 - 1.0) as i32;
     let iy0 = min_y.floor().max(0.0) as i32;
-    let iy1 = max_y.ceil().min(h as f32 - 1.0) as i32;
+    let iy1 = max_y.ceil().min(CD_CH as f32 - 1.0) as i32;
 
-    let road_hw = 0.36f32; // half-width in grid cells
-    let curb_hw = 0.435f32;
-    let shd_hw = 0.485f32;
+    let road_hw = 0.365f32;
+    let curb_hw = 0.425f32;
+    let bevel_hw = 0.495f32;
+    let lip_dy_grid = 5.0 / CELL_H; // ~5px soft sunken grass drop lip below road!
 
-    // Coarse cell-grid prefilter? No, skip pixels far outside the board first for fast debug perf!
     for y in iy0..=iy1 {
         let py = y as f32 + 0.5;
-        let ry = py - oy;
+        let rg = (py - oy) / ch;
+        if rg < -0.7 || rg > GRID_ROWS as f32 + 0.7 {
+            continue;
+        }
         for x in ix0..=ix1 {
             let px = x as f32 + 0.5;
-            let rx = px - ox;
-            let cg = (rx * vy - ry * vx) / det;
-            let rg = (ux * ry - uy * rx) / det;
-            if cg < -0.9 || cg > GRID_COLS as f32 + 0.6 || rg < -0.6 || rg > GRID_ROWS as f32 + 0.6 {
+            let cg = (px - ox) / cw;
+            if cg < -0.9 || cg > GRID_COLS as f32 + 0.9 {
                 continue;
             }
             let (dist, s, lat) = sample_polyline_dist(&poly, &cum_len, cg, rg);
-            if dist > shd_hw {
+
+            // Soft bottom drop lip under road edges (sits +5px downward in screen space)
+            if dist > curb_hw {
+                let (dist_up, _, _) = sample_polyline_dist(&poly, &cum_len, cg, rg - lip_dy_grid);
+                if dist_up <= curb_hw + 0.03 {
+                    let lip_a = ((curb_hw + 0.03 - dist_up) / 0.09).clamp(0.0, 1.0);
+                    blend_px(buf, CD_CW, CD_CH, x, y, g_shd[0], g_shd[1], g_shd[2], (96.0 * lip_a) as u8);
+                }
+                if dist <= bevel_hw {
+                    let fall = (1.0 - (dist - curb_hw) / (bevel_hw - curb_hw)).clamp(0.0, 1.0);
+                    let fall_e = fall * fall;
+                    blend_px(buf, CD_CW, CD_CH, x, y, g_shd[0], g_shd[1], g_shd[2], (112.0 * fall_e) as u8);
+                }
                 continue;
             }
 
-            if dist > curb_hw {
-                // Soft sunken earth outer shadow
-                let fall = (1.0 - (dist - curb_hw) / (shd_hw - curb_hw)).clamp(0.0, 1.0);
-                blend_px(buf, w, h, x, y, p_edge[0], p_edge[1], p_edge[2], (145.0 * fall) as u8);
-            } else if dist > road_hw {
-                // Raised warm curb lip
+            if dist > road_hw {
+                // Warm sandy curb rim softly tucked under grass lip
                 let t = (dist - road_hw) / (curb_hw - road_hw);
-                let shade = 0.86 + 0.14 * (1.0 - t);
-                let r = p_edge[0] as f32 * (0.45 * t) + p_mortar[0] as f32 * (1.0 - 0.45 * t);
-                let g = p_edge[1] as f32 * (0.45 * t) + p_mortar[1] as f32 * (1.0 - 0.45 * t);
-                let b = p_edge[2] as f32 * (0.45 * t) + p_mortar[2] as f32 * (1.0 - 0.45 * t);
-                blend_px(buf, w, h, x, y, clamp_u8(r * shade), clamp_u8(g * shade), clamp_u8(b * shade), 245);
+                let shade = 0.88 + 0.12 * (1.0 - t);
+                let r = p_edge[0] as f32 * (0.42 * t) + p_mortar[0] as f32 * (1.0 - 0.42 * t);
+                let g = p_edge[1] as f32 * (0.42 * t) + p_mortar[1] as f32 * (1.0 - 0.42 * t);
+                let b = p_edge[2] as f32 * (0.42 * t) + p_mortar[2] as f32 * (1.0 - 0.42 * t);
+                blend_px(buf, CD_CW, CD_CH, x, y, clamp_u8(r * shade), clamp_u8(g * shade), clamp_u8(b * shade), 248);
+                continue;
+            }
+
+            // Staggered rounded sunlit chunky cream flagstones aligned smoothly to path tangent!
+            let rows = 3.0f32;
+            let row_f = (lat / (road_hw * 2.0) + 0.5) * rows;
+            let row_i = row_f.floor() as i32;
+            let v_loc = (row_f - row_i as f32) - 0.5;
+            let stone_len = 0.25f32;
+            let stagger = if row_i.rem_euclid(2) == 1 { 0.5 } else { 0.0 };
+            let col_f = s / stone_len + stagger;
+            let col_i = col_f.floor() as i32;
+            let u_loc = (col_f - col_i as f32) - 0.5;
+
+            let sd = rbox_sdf(u_loc * 1.04, v_loc * 1.04, 0.44, 0.17);
+            if sd > 0.0 {
+                blend_px(buf, CD_CW, CD_CH, x, y, p_mortar[0], p_mortar[1], p_mortar[2], 252);
             } else {
-                // Mortar bed + staggered rounded sunlit flagstones aligned smoothly to path tangent!
-                if !detailed {
-                    // Clean warm cream-tan ribbon for tiny level-select diorama minimaps
-                    let grain = smooth_grain(s * 5.0, lat * 5.0) * 6.0;
-                    blend_px(
-                        buf, w, h, x, y,
-                        clamp_u8(p_a[0] as f32 + grain),
-                        clamp_u8(p_a[1] as f32 + grain),
-                        clamp_u8(p_a[2] as f32 + grain * 0.7),
-                        250,
-                    );
-                    continue;
-                }
-                let rows = 3.0f32;
-                let row_f = (lat / (road_hw * 2.0) + 0.5) * rows;
-                let row_i = row_f.floor() as i32;
-                let v_loc = (row_f - row_i as f32) - 0.5;
-                let stone_len = 0.27f32;
-                let stagger = if row_i.rem_euclid(2) == 1 { 0.5 } else { 0.0 };
-                let col_f = s / stone_len + stagger;
-                let col_i = col_f.floor() as i32;
-                let u_loc = (col_f - col_i as f32) - 0.5;
-
-                // Rounded cobble SDF inside each staggered flagstone cell
-                let sd = rbox_sdf(u_loc * 1.04, v_loc * 1.04, 0.44, 0.16);
-                if sd > 0.0 {
-                    // Warm mortar seam
-                    blend_px(buf, w, h, x, y, p_mortar[0], p_mortar[1], p_mortar[2], 250);
-                } else {
-                    let cov = (-sd / 0.07).clamp(0.0, 1.0);
-                    let jitter = hash_noise(col_i * 7 + 3, row_i * 13 + 5);
-                    let base = if jitter > 0.52 { p_a } else { p_b };
-                    let tint = (jitter - 0.5) * 14.0;
-                    // Pillow highlight on upper half of every cobblestone
-                    let dome = 1.0 - (u_loc * u_loc + v_loc * v_loc) * 0.38;
-                    let hi = (-v_loc).max(0.0) * 18.0 * cov;
-                    let r = base[0] as f32 * dome + tint + hi;
-                    let g = base[1] as f32 * dome + tint + hi * 0.92;
-                    let b = base[2] as f32 * dome + tint * 0.72 + hi * 0.72;
-                    // Blend over mortar along soft rounded stone bevel
-                    let mr = p_mortar[0] as f32;
-                    let mg = p_mortar[1] as f32;
-                    let mb = p_mortar[2] as f32;
-                    blend_px(
-                        buf, w, h, x, y,
-                        clamp_u8(r * cov + mr * (1.0 - cov)),
-                        clamp_u8(g * cov + mg * (1.0 - cov)),
-                        clamp_u8(b * cov + mb * (1.0 - cov)),
-                        253,
-                    );
-                }
+                let cov = (-sd / 0.075).clamp(0.0, 1.0);
+                let jitter = hash_noise(col_i * 7 + 3, row_i * 13 + 5);
+                let base = if jitter > 0.50 { p_a } else { p_b };
+                let tint = (jitter - 0.5) * 14.0;
+                // Soft pillow dome + sunlit top-left bevel matching Option A!
+                let dome = 1.0 - (u_loc * u_loc + v_loc * v_loc) * 0.34;
+                let hi = (-v_loc * 0.72 - u_loc * 0.34).max(0.0) * 24.0 * cov;
+                let r = base[0] as f32 * dome + tint + hi;
+                let g = base[1] as f32 * dome + tint + hi * 0.94;
+                let b = base[2] as f32 * dome + tint * 0.72 + hi * 0.74;
+                let mr = p_mortar[0] as f32;
+                let mg = p_mortar[1] as f32;
+                let mb = p_mortar[2] as f32;
+                blend_px(
+                    buf, CD_CW, CD_CH, x, y,
+                    clamp_u8(r * cov + mr * (1.0 - cov)),
+                    clamp_u8(g * cov + mg * (1.0 - cov)),
+                    clamp_u8(b * cov + mb * (1.0 - cov)),
+                    255,
+                );
             }
         }
     }
 }
 
-/// Render the static 2.5D sculpted clay grass pads + smooth curving cobblestone road ONCE per level!
-pub fn render_terrain_layer(buf: &mut [u8], def: &LevelDef) {
-    buf.fill(0);
-    let (g_top, g_side, g_hi, g_shd) = def.theme.grass_palette();
-    let (p_a, p_b, p_mortar, p_edge) = def.theme.path_palette();
-
-    // Pass 1: Smooth curving cobblestone road bed
-    draw_iso_cobble_road(
-        buf, CD_CW, CD_CH, def,
-        ISO_OX * SCALE, ISO_OY * SCALE,
-        ISO_UX * SCALE, ISO_UY * SCALE,
-        ISO_VX * SCALE, ISO_VY * SCALE,
-        p_a, p_b, p_mortar, p_edge,
-        true,
-    );
-
-    // Pass 2: Painter-sorted 2.5D sculpted mossy clay grass cushions
-    let mut pads: Vec<(u8, u8, f32)> = Vec::with_capacity(GRID_COLS * GRID_ROWS);
-    for r in 0..GRID_ROWS as u8 {
-        for c in 0..GRID_COLS as u8 {
-            if !def.is_path(c, r) {
-                let (_, cy) = cell_center(c, r);
-                pads.push((c, r, cy));
-            }
-        }
-    }
-    pads.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
-
-    for (c, r, _) in pads {
-        let (cx, cy) = cell_center(c, r);
-        draw_iso_grass_pad(
-            buf, CD_CW, CD_CH,
-            cx * SCALE, (cy - 3.5) * SCALE,
-            ISO_UX * SCALE, ISO_UY * SCALE,
-            ISO_VX * SCALE, ISO_VY * SCALE,
-            8.2,
-            (c + r) % 2 == 0,
-            g_top, g_side, g_hi, g_shd,
-            true,
-        );
-    }
-}
-
-/// Overlay grounded contact shadows, glowing isometric tile selector, ambient halos & white range ellipse!
+/// Overlay grounded contact shadows, glowing rounded-square tile selector, ambient halos & white range oval!
 /// Rendered BELOW 3D sprites (`ZIndex(1)`).
 pub fn render_battle_ground_fx(buf: &mut [u8], terrain: &[u8], g: &CarrotDefenseGame) {
     buf.copy_from_slice(terrain);
     let t_anim = g.anim_time;
 
-    // 1. Selected empty tile: glowing isometric rounded diamond + centered emerald '+' badge
+    // 1. Selected empty tile: glowing white rounded square (86×72, r=16) ground frame (1:1 Option A!)
     if let SelectionState::EmptyTile(col, row) = g.selection {
         let (cx, cy) = cell_center(col, row);
         let scx = cx * SCALE;
-        let scy = (cy - 3.5) * SCALE;
-        let ux = ISO_UX * SCALE;
-        let uy = ISO_UY * SCALE;
-        let vx = ISO_VX * SCALE;
-        let vy = ISO_VY * SCALE;
-        let det = ux * vy - vx * uy;
-        let hw = ux.abs() * 0.56 + vx.abs() * 0.56;
-        let hh = uy.abs() * 0.56 + vy.abs() * 0.56;
-        let pulse = 0.86 + 0.14 * (t_anim * 5.0).sin();
+        let scy = cy * SCALE;
+        let hw = 43.0 * SCALE;
+        let hh = 36.0 * SCALE;
+        let rad = 16.0 * SCALE;
+        let pulse = 0.88 + 0.12 * (t_anim * 5.0).sin();
 
-        let min_x = (scx - hw - 2.0).floor().max(0.0) as i32;
-        let max_x = (scx + hw + 2.0).ceil().min(CD_CW as f32 - 1.0) as i32;
-        let min_y = (scy - hh - 2.0).floor().max(0.0) as i32;
-        let max_y = (scy + hh + 2.0).ceil().min(CD_CH as f32 - 1.0) as i32;
-        for y in min_y..=max_y {
-            let ry = y as f32 + 0.5 - scy;
-            for x in min_x..=max_x {
-                let rx = x as f32 + 0.5 - scx;
-                let tu = (rx * vy - ry * vx) / det;
-                let tv = (ux * ry - uy * rx) / det;
-                let d = rbox_sdf(tu, tv, 0.455, 0.135);
-                if d < 0.03 {
-                    if d > -0.055 {
-                        blend_px(buf, CD_CW, CD_CH, x, y, 255, 255, 255, (248.0 * pulse) as u8);
-                    } else {
-                        blend_px(buf, CD_CW, CD_CH, x, y, 255, 252, 206, (88.0 * pulse) as u8);
-                    }
-                }
-            }
-        }
-
-        fill_circle(buf, CD_CW, CD_CH, scx, scy, 15.0, [46, 192, 92, 255]);
-        stroke_circle(buf, CD_CW, CD_CH, scx, scy, 15.0, 2.2, [255, 255, 255, 255]);
-        fill_rrect(buf, CD_CW, CD_CH, scx - 2.3, scy - 7.8, scx + 2.3, scy + 7.8, 1.8, [255, 255, 255, 255]);
-        fill_rrect(buf, CD_CW, CD_CH, scx - 7.8, scy - 2.3, scx + 7.8, scy + 2.3, 1.8, [255, 255, 255, 255]);
+        fill_rrect(buf, CD_CW, CD_CH, scx - hw, scy - hh, scx + hw, scy + hh, rad, [255, 252, 210, (104.0 * pulse) as u8]);
+        stroke_rrect(buf, CD_CW, CD_CH, scx - hw, scy - hh, scx + hw, scy + hh, rad, 3.0, [255, 255, 255, (248.0 * pulse) as u8]);
     }
 
-    // 2. Selected existing turret: TRUE 2.5D isometric white range ellipse!
+    // 2. Selected existing turret: soft translucent white range oval/circle!
     if let SelectionState::TurretTile(col, row) = g.selection {
         if let Some(tur) = g.turret_at(col, row) {
             let (cx, cy) = cell_center(col, row);
             let scx = cx * SCALE;
-            let scy = (cy - 2.0) * SCALE;
+            let scy = cy * SCALE;
             let (rx, ry) = iso_range_radii(tur.kind.range(tur.level));
             let srx = rx * SCALE;
             let sry = ry * SCALE;
-            fill_ellipse(buf, CD_CW, CD_CH, scx, scy, srx, sry, [255, 255, 255, 58]);
-            stroke_ellipse(buf, CD_CW, CD_CH, scx, scy, srx, sry, 2.6, [255, 255, 255, 238]);
-            stroke_ellipse(buf, CD_CW, CD_CH, scx, scy, srx - 4.0, sry - 2.0, 1.0, [255, 255, 255, 92]);
+            fill_ellipse(buf, CD_CW, CD_CH, scx, scy, srx, sry, [255, 255, 255, 54]);
+            stroke_ellipse(buf, CD_CW, CD_CH, scx, scy, srx, sry, 2.8, [255, 255, 255, 242]);
+            stroke_ellipse(buf, CD_CW, CD_CH, scx, scy, srx - 3.6, sry - 3.0, 1.2, [255, 255, 255, 92]);
         }
     }
 
-    // 3. Ambient subtle aura halos beneath Sunflower & IceStar (matches design_carrot_02_battle.png!)
+    // 3. Ambient glowing aura halos for Sunflower & IceStar
     for t in &g.turrets {
         let (tx, ty) = cell_center(t.col, t.row);
         let stx = tx * SCALE;
         let sty = ty * SCALE;
         match t.kind {
             TurretKind::Sunflower => {
-                let p = 0.88 + 0.12 * (t_anim * 3.8 + t.id as f32).sin();
-                stroke_ellipse(buf, CD_CW, CD_CH, stx, sty - 28.0, 38.0 * p, 14.0 * p, 2.2, [255, 236, 128, 128]);
+                let p = 0.90 + 0.10 * (t_anim * 3.8 + t.id as f32).sin();
+                fill_ellipse(buf, CD_CW, CD_CH, stx, sty - 20.0, 44.0 * p, 42.0 * p, [255, 234, 118, 52]);
+                stroke_ellipse(buf, CD_CW, CD_CH, stx, sty - 20.0, 46.0 * p, 44.0 * p, 2.0, [255, 242, 152, 112]);
             }
             TurretKind::IceStar => {
-                let p = 0.84 + 0.16 * (t_anim * 3.0 + t.id as f32).cos();
-                fill_ellipse(buf, CD_CW, CD_CH, stx, sty - 2.0, 28.0 * p, 13.0 * p, [168, 236, 255, 62]);
+                let p = 0.86 + 0.14 * (t_anim * 3.0 + t.id as f32).cos();
+                fill_ellipse(buf, CD_CW, CD_CH, stx, sty + 4.0, 34.0 * p, 16.0 * p, [166, 236, 255, 68]);
             }
             _ => {}
         }
     }
 
-    // 4. Grounded soft elliptical contact shadows for every 3D toy sprite!
+    // 4. Grounded soft elliptical contact shadows for every front-facing 3D sprite!
     let (sc, sr) = g.def.spawn_cell();
     let (sx, sy) = cell_center(sc, sr);
-    fill_soft_shadow(buf, CD_CW, CD_CH, sx * SCALE, (sy + 4.0) * SCALE, 44.0, 17.0, 102);
+    fill_soft_shadow(buf, CD_CW, CD_CH, sx * SCALE, (sy + 14.0) * SCALE, 46.0, 17.0, 96);
 
     let (ec, er) = g.def.carrot_cell();
     let (ex, ey) = cell_center(ec, er);
-    fill_soft_shadow(buf, CD_CW, CD_CH, ex * SCALE, (ey + 8.0) * SCALE, 42.0, 17.0, 120);
+    fill_soft_shadow(buf, CD_CW, CD_CH, ex * SCALE, (ey + 18.0) * SCALE, 46.0, 18.0, 118);
 
     for p in &g.props {
         let (px, py) = cell_center(p.col, p.row);
         let (rx, ry) = match p.kind {
-            PropKind::Chest => (36.0, 15.0),
-            PropKind::Pine => (29.0, 12.5),
-            _ => (25.0, 11.0),
+            PropKind::Chest => (36.0, 14.5),
+            PropKind::Pine => (32.0, 13.0),
+            PropKind::Mushroom => (33.0, 13.0),
+            _ => (25.0, 10.5),
         };
-        fill_soft_shadow(buf, CD_CW, CD_CH, px * SCALE, (py + 6.0) * SCALE, rx, ry, 110);
+        fill_soft_shadow(buf, CD_CW, CD_CH, px * SCALE, (py + 14.0) * SCALE, rx, ry, 108);
     }
     for t in &g.turrets {
         let (tx, ty) = cell_center(t.col, t.row);
         let k_lv = 1.0 + (t.level.saturating_sub(1) as f32) * 0.08;
-        fill_soft_shadow(buf, CD_CW, CD_CH, tx * SCALE, (ty + 6.0) * SCALE, 32.0 * k_lv, 13.5 * k_lv, 118);
+        fill_soft_shadow(buf, CD_CW, CD_CH, tx * SCALE, (ty + 14.0) * SCALE, 33.0 * k_lv, 13.5 * k_lv, 118);
     }
     for m in &g.monsters {
         let hop = m.bob_phase.sin().abs();
         let shrink = 1.0 - hop * 0.16;
-        let base_r = if m.kind == MonsterKind::Boss { 40.0 } else { 23.0 };
-        fill_soft_shadow(buf, CD_CW, CD_CH, m.x * SCALE, (m.y + 4.0) * SCALE, base_r * shrink, base_r * 0.42 * shrink, 112);
+        let base_r = if m.kind == MonsterKind::Boss { 40.0 } else { 24.0 };
+        fill_soft_shadow(buf, CD_CW, CD_CH, m.x * SCALE, (m.y + 12.0) * SCALE, base_r * shrink, base_r * 0.38 * shrink, 110);
     }
 }
 
@@ -786,7 +597,6 @@ pub fn render_battle_top_fx(buf: &mut [u8], g: &CarrotDefenseGame) {
     buf.fill(0);
     let t_anim = g.anim_time;
 
-    // 5. Beams, shockwaves & explosions (isometric ground ellipses for AoE waves!)
     for fx in &g.fx {
         let p = (1.0 - fx.timer / fx.duration.max(0.01)).clamp(0.0, 1.0);
         let fade = (1.0 - p).clamp(0.0, 1.0);
@@ -820,7 +630,6 @@ pub fn render_battle_top_fx(buf: &mut [u8], g: &CarrotDefenseGame) {
         }
     }
 
-    // 6. Projectiles
     for pr in &g.projectiles {
         let sx = pr.x * SCALE;
         let sy = pr.y * SCALE;
@@ -858,37 +667,53 @@ pub fn render_battle_top_fx(buf: &mut [u8], g: &CarrotDefenseGame) {
         }
     }
 
-    // 7. Compact HP bars above damaged/focused props & monsters
+    // Selected empty tile emerald '+' badge rendered above sprites so tall props never cover it!
+    if let SelectionState::EmptyTile(col, row) = g.selection {
+        let (cx, cy) = cell_center(col, row);
+        let scx = cx * SCALE;
+        let scy = cy * SCALE;
+        let hw = 43.0 * SCALE;
+        let hh = 36.0 * SCALE;
+        let rad = 16.0 * SCALE;
+        let pulse = 0.88 + 0.12 * (t_anim * 5.0).sin();
+        stroke_rrect(buf, CD_CW, CD_CH, scx - hw, scy - hh, scx + hw, scy + hh, rad, 2.6, [255, 255, 255, (220.0 * pulse) as u8]);
+        fill_circle(buf, CD_CW, CD_CH, scx, scy, 14.0, [48, 196, 94, 255]);
+        stroke_circle(buf, CD_CW, CD_CH, scx, scy, 14.0, 2.4, [255, 255, 255, 255]);
+        fill_rrect(buf, CD_CW, CD_CH, scx - 2.3, scy - 7.6, scx + 2.3, scy + 7.6, 1.6, [255, 255, 255, 255]);
+        fill_rrect(buf, CD_CW, CD_CH, scx - 7.6, scy - 2.3, scx + 7.6, scy + 2.3, 1.6, [255, 255, 255, 255]);
+    }
+
     for p in &g.props {
         let is_focused = g.focus == Some(FocusTarget::Prop(p.id));
         if p.hp < p.max_hp || is_focused {
             let (px, py) = cell_center(p.col, p.row);
-            draw_hp_bar(buf, px * SCALE, (py - 92.0) * SCALE, 54.0, (p.hp / p.max_hp).clamp(0.0, 1.0));
+            let bar_y = (py - 84.0).max(82.0) * SCALE;
+            draw_hp_bar(buf, px * SCALE, bar_y, 58.0, (p.hp / p.max_hp).clamp(0.0, 1.0));
         }
     }
     for m in &g.monsters {
         let is_focused = g.focus == Some(FocusTarget::Monster(m.id));
         if m.hp < m.max_hp || is_focused || m.kind == MonsterKind::Boss {
             let bw = if m.kind == MonsterKind::Boss { 72.0 } else { 42.0 };
-            let by = if m.kind == MonsterKind::Boss { 118.0 } else { 76.0 };
-            draw_hp_bar(buf, m.x * SCALE, (m.y - by) * SCALE, bw, (m.hp / m.max_hp).clamp(0.0, 1.0));
+            let by = if m.kind == MonsterKind::Boss { 112.0 } else { 72.0 };
+            let bar_y = (m.y - by).max(82.0) * SCALE;
+            draw_hp_bar(buf, m.x * SCALE, bar_y, bw, (m.hp / m.max_hp).clamp(0.0, 1.0));
         }
     }
 
-    // 8. Bouncing RED target crosshair + downward marker over focus_target!
     if let Some(ft) = g.focus {
         let target_pos = match ft {
             FocusTarget::Prop(pid) => g.props.iter().find(|p| p.id == pid).map(|p| {
                 let (px, py) = cell_center(p.col, p.row);
-                (px, py - 38.0)
+                (px, (py - 28.0).max(114.0))
             }),
-            FocusTarget::Monster(mid) => g.monsters.iter().find(|m| m.id == mid).map(|m| (m.x, m.y - 32.0)),
+            FocusTarget::Monster(mid) => g.monsters.iter().find(|m| m.id == mid).map(|m| (m.x, (m.y - 26.0).max(114.0))),
         };
         if let Some((fx, fy)) = target_pos {
             let bounce = (t_anim * 7.0).sin().abs() * 5.0;
             let sx = fx * SCALE;
             let sy = fy * SCALE;
-            draw_crosshair(buf, sx, sy, 19.5);
+            draw_crosshair(buf, sx, sy, 20.0);
             let py = (fy - 36.0 - bounce) * SCALE;
             fill_tri(buf, CD_CW, CD_CH, (sx - 8.5, py - 2.0), (sx + 8.5, py - 2.0), (sx, py + 9.0), [255, 255, 255, 255]);
             fill_tri(buf, CD_CW, CD_CH, (sx - 6.0, py - 1.0), (sx + 6.0, py - 1.0), (sx, py + 6.5), [238, 38, 48, 255]);
@@ -899,119 +724,37 @@ pub fn render_battle_top_fx(buf: &mut [u8], g: &CarrotDefenseGame) {
 fn draw_hp_bar(buf: &mut [u8], cx: f32, cy: f32, bw: f32, ratio: f32) {
     let x0 = cx - bw * 0.5;
     let x1 = cx + bw * 0.5;
-    let y0 = cy - 4.5;
-    let y1 = cy + 4.5;
-    fill_rrect(buf, CD_CW, CD_CH, x0 - 1.2, y0 - 1.2, x1 + 1.2, y1 + 1.2, 4.5, [42, 24, 14, 236]);
+    let y0 = cy - 4.8;
+    let y1 = cy + 4.8;
+    fill_rrect(buf, CD_CW, CD_CH, x0 - 1.5, y0 - 1.5, x1 + 1.5, y1 + 1.5, 5.0, [48, 28, 14, 240]);
     let fill_col = if ratio > 0.55 {
-        [156, 236, 62, 255]
+        [142, 232, 62, 255]
     } else if ratio > 0.25 {
         [255, 198, 52, 255]
     } else {
         [244, 72, 62, 255]
     };
     let fx1 = x0 + (x1 - x0 - 3.0) * ratio.max(0.05) + 1.5;
-    fill_rrect(buf, CD_CW, CD_CH, x0 + 1.5, y0 + 1.5, fx1, y1 - 1.5, 2.5, fill_col);
+    fill_rrect(buf, CD_CW, CD_CH, x0 + 1.5, y0 + 1.5, fx1, y1 - 1.5, 3.0, fill_col);
+    fill_rrect(buf, CD_CW, CD_CH, x0 + 2.5, y0 + 1.5, (fx1 - 1.5).max(x0 + 3.0), y0 + 4.0, 2.0, [224, 255, 168, 145]);
 }
 
 fn draw_crosshair(buf: &mut [u8], cx: f32, cy: f32, r: f32) {
     let white = [255, 255, 255, 248];
     let red = [238, 38, 48, 255];
-    stroke_circle(buf, CD_CW, CD_CH, cx, cy, r, 5.4, white);
+    stroke_circle(buf, CD_CW, CD_CH, cx, cy, r, 5.6, white);
     for (dx, dy) in [(1.0f32, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-        draw_line(buf, CD_CW, CD_CH, cx + dx * r * 0.50, cy + dy * r * 0.50, cx + dx * r * 1.44, cy + dy * r * 1.44, 5.4, white);
+        draw_line(buf, CD_CW, CD_CH, cx + dx * r * 0.48, cy + dy * r * 0.48, cx + dx * r * 1.44, cy + dy * r * 1.44, 5.6, white);
     }
-    stroke_circle(buf, CD_CW, CD_CH, cx, cy, r, 2.8, red);
+    stroke_circle(buf, CD_CW, CD_CH, cx, cy, r, 3.0, red);
     for (dx, dy) in [(1.0f32, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-        draw_line(buf, CD_CW, CD_CH, cx + dx * r * 0.50, cy + dy * r * 0.50, cx + dx * r * 1.44, cy + dy * r * 1.44, 2.8, red);
+        draw_line(buf, CD_CW, CD_CH, cx + dx * r * 0.48, cy + dy * r * 0.48, cx + dx * r * 1.44, cy + dy * r * 1.44, 3.0, red);
     }
-    fill_circle(buf, CD_CW, CD_CH, cx, cy, 3.8, white);
+    fill_circle(buf, CD_CW, CD_CH, cx, cy, 4.0, white);
     fill_circle(buf, CD_CW, CD_CH, cx, cy, 2.2, red);
-}
-
-/// Lush 2.5D isometric mini-diorama preview for Level-Select cards!
-pub fn render_level_minimap(def: &LevelDef) -> Vec<u8> {
-    let mut buf = vec![0u8; MINI_W * MINI_H * 4];
-    let (g_top, g_side, g_hi, g_shd) = def.theme.grass_palette();
-    let (p_a, p_b, p_mortar, p_edge) = def.theme.path_palette();
-
-    // Scale 12×7 isometric grid cleanly into 460×220 card preview
-    let k = 0.295f32;
-    let ox = 22.0f32;
-    let oy = 104.0f32;
-    let ux = ISO_UX * k;
-    let uy = ISO_UY * k;
-    let vx = ISO_VX * k;
-    let vy = ISO_VY * k;
-
-    draw_iso_cobble_road(
-        &mut buf, MINI_W, MINI_H, def,
-        ox, oy, ux, uy, vx, vy,
-        p_a, p_b, p_mortar, p_edge,
-        false,
-    );
-
-    let mut pads: Vec<(u8, u8, f32)> = Vec::with_capacity(GRID_COLS * GRID_ROWS);
-    for r in 0..GRID_ROWS as u8 {
-        for c in 0..GRID_COLS as u8 {
-            if !def.is_path(c, r) {
-                let (_, gy) = (ox + (c as f32 + 0.5) * ux + (r as f32 + 0.5) * vx, oy + (c as f32 + 0.5) * uy + (r as f32 + 0.5) * vy);
-                pads.push((c, r, gy));
-            }
-        }
-    }
-    pads.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
-    for (c, r, _) in pads {
-        let cx = ox + (c as f32 + 0.5) * ux + (r as f32 + 0.5) * vx;
-        let cy = oy + (c as f32 + 0.5) * uy + (r as f32 + 0.5) * vy;
-        draw_iso_grass_pad(
-            &mut buf, MINI_W, MINI_H,
-            cx, cy - 1.5, ux, uy, vx, vy, 3.0,
-            (c + r) % 2 == 0,
-            g_top, g_side, g_hi, g_shd,
-            false,
-        );
-    }
-
-    // Painter-sorted tiny 3D clay markers for props, portal arch & carrot
-    let mut markers: Vec<(f32, f32, f32, [u8; 4])> = Vec::new();
-    for p in &def.props {
-        let cx = ox + (p.col as f32 + 0.5) * ux + (p.row as f32 + 0.5) * vx;
-        let cy = oy + (p.col as f32 + 0.5) * uy + (p.row as f32 + 0.5) * vy;
-        let (rad, col) = match p.kind {
-            PropKind::Chest => (6.8, [255, 198, 42, 255]),
-            PropKind::Lollipop => (6.2, [255, 142, 178, 255]),
-            PropKind::IceCream => (6.0, [255, 206, 212, 255]),
-            PropKind::Pine => (7.0, [68, 152, 74, 255]),
-            PropKind::Mushroom => (6.2, [232, 68, 62, 255]),
-            PropKind::Crystal => (6.4, [118, 214, 252, 255]),
-        };
-        markers.push((cx, cy - 2.0, rad, col));
-    }
-    let (sc, sr) = def.spawn_cell();
-    markers.push((
-        ox + (sc as f32 + 0.5) * ux + (sr as f32 + 0.5) * vx,
-        oy + (sc as f32 + 0.5) * uy + (sr as f32 + 0.5) * vy - 3.0,
-        9.0,
-        [156, 98, 52, 255],
-    ));
-    let (ec, er) = def.carrot_cell();
-    markers.push((
-        ox + (ec as f32 + 0.5) * ux + (er as f32 + 0.5) * vx,
-        oy + (ec as f32 + 0.5) * uy + (er as f32 + 0.5) * vy - 3.0,
-        10.2,
-        [255, 138, 36, 255],
-    ));
-    markers.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-    for (mx, my, mr, col) in markers {
-        fill_soft_shadow(&mut buf, MINI_W, MINI_H, mx, my + mr * 0.45, mr * 1.15, mr * 0.45, 95);
-        fill_circle(&mut buf, MINI_W, MINI_H, mx, my, mr, col);
-        stroke_circle(&mut buf, MINI_W, MINI_H, mx, my, mr, 1.4, [255, 255, 255, 225]);
-        fill_circle(&mut buf, MINI_W, MINI_H, mx - mr * 0.30, my - mr * 0.32, mr * 0.30, [255, 255, 255, 165]);
-    }
-    buf
 }
 
 #[allow(dead_code)]
 fn _unused_helpers() {
-    let _ = (DESIGN_H, grid_to_screen, screen_to_grid);
+    let _ = DESIGN_H;
 }

@@ -7,39 +7,25 @@ pub const LEVELS_PER_CHAPTER: usize = 12;
 pub const TOTAL_LEVELS: usize = TOTAL_CHAPTERS * LEVELS_PER_CHAPTER;
 pub const CARROT_MAX_HP: i32 = 10;
 
-// Design-space 2.5D isometric battlefield grid coordinates (1568×720 mobile landscape, NO bottom bar!)
-// Board corners for (col, row) in [0..12] × [0..7]:
-//   (0, 0) = (78, 298)   (0, 7) = (596, 77.5)
-//   (12,0) = (966, 676)  (12,7) = (1484, 455.5)
+// Design-space front-facing 12×7 full-screen battlefield grid (1568×720 mobile landscape, NO bottom bar!)
+// Grid spans x=[104..1460], y=[86..688] comfortably inside the storybook picket-fence frame.
 pub const DESIGN_W: f32 = 1568.0;
 pub const DESIGN_H: f32 = 720.0;
-pub const ISO_OX: f32 = 78.0;
-pub const ISO_OY: f32 = 298.0;
-pub const ISO_UX: f32 = 74.0;
-pub const ISO_UY: f32 = 31.5;
-pub const ISO_VX: f32 = 74.0;
-pub const ISO_VY: f32 = -31.5;
-/// Legacy logical cell reference used for HUD/popup height offsets.
-pub const CELL_H: f32 = 63.0;
+pub const GRID_X0: f32 = 104.0;
+pub const GRID_Y0: f32 = 86.0;
+pub const CELL_W: f32 = 113.0;
+pub const CELL_H: f32 = 86.0;
 /// Ground-plane scale: 1 grid cell = 100.0 symmetric distance units.
 pub const ISO_CELL_UNITS: f32 = 100.0;
 
 #[inline]
 pub fn grid_to_screen(cf: f32, rf: f32) -> (f32, f32) {
-    (
-        ISO_OX + cf * ISO_UX + rf * ISO_VX,
-        ISO_OY + cf * ISO_UY + rf * ISO_VY,
-    )
+    (GRID_X0 + cf * CELL_W, GRID_Y0 + rf * CELL_H)
 }
 
 #[inline]
 pub fn screen_to_grid(dx: f32, dy: f32) -> (f32, f32) {
-    let rx = dx - ISO_OX;
-    let ry = dy - ISO_OY;
-    let det = ISO_UX * ISO_VY - ISO_VX * ISO_UY;
-    let cf = (rx * ISO_VY - ry * ISO_VX) / det;
-    let rf = (ISO_UX * ry - ISO_UY * rx) / det;
-    (cf, rf)
+    ((dx - GRID_X0) / CELL_W, (dy - GRID_Y0) / CELL_H)
 }
 
 #[inline]
@@ -65,17 +51,14 @@ pub fn point_to_cell(dx: f32, dy: f32) -> Option<(u8, u8)> {
 /// Convert two screen-space points to symmetric ground-plane distance units (1 cell = 100.0).
 #[inline]
 pub fn iso_ground_dist(x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
-    let (c0, r0) = screen_to_grid(x0, y0);
-    let (c1, r1) = screen_to_grid(x1, y1);
-    (c1 - c0).hypot(r1 - r0) * ISO_CELL_UNITS
+    ((x1 - x0) / CELL_W).hypot((y1 - y0) / CELL_H) * ISO_CELL_UNITS
 }
 
 /// Return exact screen-space ellipse radii (rx, ry) matching `iso_ground_dist <= range`.
 #[inline]
 pub fn iso_range_radii(range: f32) -> (f32, f32) {
     let cells = range / ISO_CELL_UNITS;
-    let s2 = std::f32::consts::SQRT_2;
-    (cells * ISO_UX * s2, cells * ISO_UY * s2)
+    (cells * CELL_W, cells * CELL_H)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -127,6 +110,16 @@ impl CdTheme {
             CdTheme::Desert => "carrot_defense/bg_desert.webp",
             CdTheme::Glacier => "carrot_defense/bg_glacier.webp",
             CdTheme::Ocean => "carrot_defense/bg_ocean.webp",
+        }
+    }
+
+    pub fn map_bg_asset(self) -> &'static str {
+        match self {
+            CdTheme::Sky => "carrot_defense/bg_map.webp",
+            CdTheme::Jungle => "carrot_defense/bg_map_jungle.webp",
+            CdTheme::Desert => "carrot_defense/bg_map_desert.webp",
+            CdTheme::Glacier => "carrot_defense/bg_map_glacier.webp",
+            CdTheme::Ocean => "carrot_defense/bg_map_ocean.webp",
         }
     }
 

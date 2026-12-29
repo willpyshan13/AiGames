@@ -2311,7 +2311,7 @@ pub(super) fn gatefront_input(
         return;
     }
     let dt = time.delta_secs();
-    if keys.just_pressed(KeyCode::KeyP) || keys.just_pressed(KeyCode::Escape) {
+    if keys.just_pressed(KeyCode::KeyP) {
         if s.gatefront.modal != GatefrontModal::None {
             s.gatefront.close_modal();
         } else {
@@ -5525,6 +5525,19 @@ fn spawn_top_right_battle_btns(
     font: &Handle<Font>,
     k: f32,
 ) {
+    let hangar_btn = btn_abs(
+        parent,
+        (1324.0, 12.0, 86.0, 54.0),
+        GatefrontAction::SaveAndExit,
+        NAVY_GLASS,
+        STEEL_BORDER,
+        10.0,
+        1.5,
+        k,
+    );
+    parent.commands().entity(hangar_btn).with_children(|b| {
+        txt(b, "← 机库", 14.0, CYAN_SOFT, font, k);
+    });
     let sfx_btn = btn_abs(
         parent,
         (1420.0, 12.0, 60.0, 54.0),

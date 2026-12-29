@@ -1,11 +1,8 @@
-//! 《保卫萝卜 · 萌系塔防》1:1 Pixar-3D 设计稿 UI、无底栏点选建塔/射程圈/集火交互与实时精灵池同步。
-//! 严格还原已确认的 3 张 1568×720 手机横屏正式稿：
-//!   - `design_carrot_01_levels.png`（天际浮岛选关大地图 + 5 主题 + 12 点阵）
-//!   - `design_carrot_02_battle.png`（无底栏核心战斗 + 原地建塔条 + 白射程圈升级/卖 + 红准星集火）
-//!   - `design_carrot_03_victory.png`（3D 金萝卜吉祥物勋章 + 双徽章结算板）
+//! 《保卫萝卜 · 萌系塔防》V3 Option A 1:1 绘本草坪战斗 HUD（胡桃木奶油雕塑顶栏 + 实时波次进度条）
+//! 与蜿蜒小径童话浮岛 12 关冒险选关大地图（`design_carrot_v3_optA_battle.png` & `design_carrot_v3_levels.png`）。
 
 use super::*;
-use crate::carrot_defense_canvas::{self, CD_CH, CD_CW, MINI_H, MINI_W};
+use crate::carrot_defense_canvas::{self, CD_CH, CD_CW};
 use crate::carrot_defense_game::{
     CarrotDefenseGame, CarrotMedal, CdOutcome, CdScreen, SelectionState,
 };
@@ -22,19 +19,35 @@ const MAX_MONSTERS: usize = 28;
 const MAX_POPUPS: usize = 12;
 
 const SKY_BG: Color = Color::srgb(0.60, 0.78, 0.44);
-const CREAM_TOP: Color = Color::srgba(1.0, 0.984, 0.935, 0.96);
-const CREAM_PANEL: Color = Color::srgb(0.992, 0.968, 0.906);
-const WOOD_RIM: Color = Color::srgb(0.76, 0.54, 0.28);
-const WOOD_DARK: Color = Color::srgb(0.58, 0.36, 0.16);
-const INK_BROWN: Color = Color::srgb(0.30, 0.17, 0.07);
-const MUTED_BROWN: Color = Color::srgb(0.45, 0.30, 0.16);
-const GOLD_BTN: Color = Color::srgb(0.96, 0.62, 0.14);
+const CREAM_TOP: Color = Color::srgba(1.0, 0.984, 0.925, 0.98);
+const CREAM_PANEL: Color = Color::srgb(1.0, 0.980, 0.926);
+const WOOD_RIM: Color = Color::srgb(0.71, 0.50, 0.27);
+const WOOD_DARK: Color = Color::srgb(0.57, 0.37, 0.16);
+const INK_BROWN: Color = Color::srgb(0.28, 0.16, 0.06);
+const MUTED_BROWN: Color = Color::srgb(0.44, 0.27, 0.11);
+const GOLD_BTN: Color = Color::srgb(0.95, 0.60, 0.14);
 const GOLD_LIP: Color = Color::srgb(0.69, 0.36, 0.05);
 const EMERALD: Color = Color::srgb(0.18, 0.72, 0.32);
 const EMERALD_LIP: Color = Color::srgb(0.09, 0.47, 0.18);
 const CORAL: Color = Color::srgb(0.91, 0.28, 0.23);
 const CORAL_LIP: Color = Color::srgb(0.62, 0.14, 0.11);
-const ESPRESSO_BAR: Color = Color::srgba(0.188, 0.122, 0.078, 0.92);
+const ESPRESSO_BAR: Color = Color::srgba(0.24, 0.15, 0.08, 0.95);
+
+/// 12 winding-path adventure trail nodes aligned pixel-for-pixel to `art_carrot_v3_levels_map` (1568×720).
+const MAP_NODES: [(f32, f32); LEVELS_PER_CHAPTER] = [
+    (235.0, 650.0),
+    (362.0, 608.0),
+    (492.0, 578.0),
+    (615.0, 558.0),
+    (706.0, 466.0),
+    (822.0, 438.0),
+    (956.0, 444.0),
+    (1088.0, 392.0),
+    (1118.0, 308.0),
+    (1018.0, 236.0),
+    (1054.0, 174.0),
+    (1196.0, 124.0),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CarrotDefenseAction {
@@ -126,8 +139,8 @@ pub(super) fn apply_carrot_defense_action(s: &mut Session, action: CarrotDefense
             g.tap_grid(col, row);
         }
         CarrotDefenseAction::QaSelectEmpty => {
-            // Prefer central scenic open bend tiles for balanced isometric composition
-            let candidates = [(3u8, 4u8), (6u8, 3u8), (4u8, 2u8), (7u8, 4u8), (5u8, 2u8), (9u8, 3u8)];
+            // Spacious open S-bend tiles on front-facing 12×7 Level 6 layout
+            let candidates = [(6u8, 3u8), (3u8, 3u8), (4u8, 2u8), (7u8, 4u8), (3u8, 2u8), (9u8, 3u8)];
             let target = candidates
                 .into_iter()
                 .find(|&(c, r)| !g.is_tile_occupied(c, r))
@@ -169,8 +182,7 @@ pub(super) fn apply_carrot_defense_action(s: &mut Session, action: CarrotDefense
 
 #[derive(Resource)]
 pub(super) struct CarrotDefenseAssets {
-    bg_map: Handle<Image>,
-    diorama_sky: Handle<Image>,
+    bg_maps: [Handle<Image>; TOTAL_CHAPTERS],
     bg_victory_bokeh: Handle<Image>,
     bg_themes: [Handle<Image>; TOTAL_CHAPTERS],
     turrets: [Handle<Image>; 8],
@@ -191,11 +203,6 @@ pub(super) struct CarrotDefenseAssets {
     vfx_top_canvas: Handle<Image>,
     terrain_buf: Vec<u8>,
     terrain_level: usize,
-
-    minimap_canvas: Handle<Image>,
-    minimap_prev: Handle<Image>,
-    minimap_next: Handle<Image>,
-    minimap_level: usize,
 }
 
 #[derive(Component)]
@@ -206,6 +213,8 @@ pub(super) struct CdWaveText;
 pub(super) struct CdPropCountText;
 #[derive(Component)]
 pub(super) struct CdCarrotHpText;
+#[derive(Component)]
+pub(super) struct CdWaveBarFill;
 
 #[derive(Component)]
 pub(super) struct CdPropSprite(usize);
@@ -241,8 +250,7 @@ pub(super) fn setup_carrot_defense_assets(
     asset_server: Res<AssetServer>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let bg_map = asset_server.load("carrot_defense/bg_map.webp");
-    let diorama_sky = asset_server.load("carrot_defense/diorama_sky.webp");
+    let bg_maps = std::array::from_fn(|i| asset_server.load(CdTheme::from_chapter(i).map_bg_asset()));
     let bg_victory_bokeh = asset_server.load("carrot_defense/bg_victory_bokeh.webp");
     let bg_themes = std::array::from_fn(|i| asset_server.load(CdTheme::from_chapter(i).bg_asset()));
     let turrets = std::array::from_fn(|i| asset_server.load(TurretKind::ALL[i].asset_path()));
@@ -277,25 +285,9 @@ pub(super) fn setup_carrot_defense_assets(
     carrot_defense_canvas::render_terrain_layer(&mut terrain_buf, &init_def);
     let battle_canvas = images.add(make_image_from_rgba(CD_CW, CD_CH, terrain_buf.clone()));
     let vfx_top_canvas = images.add(make_image_from_rgba(CD_CW, CD_CH, vec![0u8; CD_CW * CD_CH * 4]));
-    let minimap_canvas = images.add(make_image_from_rgba(
-        MINI_W,
-        MINI_H,
-        carrot_defense_canvas::render_level_minimap(&init_def),
-    ));
-    let minimap_prev = images.add(make_image_from_rgba(
-        MINI_W,
-        MINI_H,
-        carrot_defense_canvas::render_level_minimap(&level_def(4)),
-    ));
-    let minimap_next = images.add(make_image_from_rgba(
-        MINI_W,
-        MINI_H,
-        carrot_defense_canvas::render_level_minimap(&level_def(6)),
-    ));
 
     commands.insert_resource(CarrotDefenseAssets {
-        bg_map,
-        diorama_sky,
+        bg_maps,
         bg_victory_bokeh,
         bg_themes,
         turrets,
@@ -315,10 +307,6 @@ pub(super) fn setup_carrot_defense_assets(
         vfx_top_canvas,
         terrain_buf,
         terrain_level: usize::MAX,
-        minimap_canvas,
-        minimap_prev,
-        minimap_next,
-        minimap_level: 5,
     });
 }
 
@@ -370,14 +358,14 @@ fn upgrade_sell_rects(g: &CarrotDefenseGame, col: u8, row: u8) -> ((f32, f32, f3
         .turret_at(col, row)
         .map(|t| iso_range_radii(t.kind.range(t.level)).1)
         .unwrap_or(CELL_H * 1.4);
-    let uw = 152.0;
-    let uh = 46.0;
-    let sw = 126.0;
-    let sh = 42.0;
+    let uw = 156.0;
+    let uh = 48.0;
+    let sw = 132.0;
+    let sh = 44.0;
     let ux0 = (cx - uw * 0.5).clamp(20.0, DESIGN_W - uw - 20.0);
-    let uy0 = (cy - ry - uh * 0.42).clamp(68.0, DESIGN_H - 180.0);
+    let uy0 = (cy - ry - uh * 0.45).clamp(76.0, DESIGN_H - 180.0);
     let sx0 = (cx - sw * 0.5).clamp(20.0, DESIGN_W - sw - 20.0);
-    let sy0 = (cy + ry - sh * 0.55).clamp(140.0, DESIGN_H - sh - 16.0);
+    let sy0 = (cy + ry - sh * 0.55).clamp(140.0, DESIGN_H - sh - 14.0);
     ((ux0, uy0, uw, uh), (sx0, sy0, sw, sh))
 }
 
@@ -415,14 +403,6 @@ pub(super) fn carrot_defense_input(
         }
         if keys.just_pressed(KeyCode::KeyR) {
             apply_carrot_defense_action(&mut s, CarrotDefenseAction::RestartLevel);
-            return;
-        }
-        if keys.just_pressed(KeyCode::Escape) {
-            if s.carrot_defense.menu_open {
-                apply_carrot_defense_action(&mut s, CarrotDefenseAction::CloseMenu);
-            } else {
-                apply_carrot_defense_action(&mut s, CarrotDefenseAction::ToggleMenu);
-            }
             return;
         }
 
@@ -472,23 +452,26 @@ pub(super) fn carrot_defense_input(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn sync_carrot_defense_canvas(
     s: Res<Session>,
     assets: Option<ResMut<CarrotDefenseAssets>>,
     mut images: ResMut<Assets<Image>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
-    mut q_gold: Query<&mut Text, (With<CdGoldText>, Without<CdWaveText>, Without<CdPropCountText>, Without<CdCarrotHpText>, Without<CdTurretTierText>, Without<CdPopupText>)>,
-    mut q_wave: Query<&mut Text, (With<CdWaveText>, Without<CdGoldText>, Without<CdPropCountText>, Without<CdCarrotHpText>, Without<CdTurretTierText>, Without<CdPopupText>)>,
-    mut q_prop_cnt: Query<&mut Text, (With<CdPropCountText>, Without<CdGoldText>, Without<CdWaveText>, Without<CdCarrotHpText>, Without<CdTurretTierText>, Without<CdPopupText>)>,
-    mut q_hp: Query<&mut Text, (With<CdCarrotHpText>, Without<CdGoldText>, Without<CdWaveText>, Without<CdPropCountText>, Without<CdTurretTierText>, Without<CdPopupText>)>,
-    mut q_props: Query<(&CdPropSprite, &mut Node, &mut ImageNode, &mut ZIndex), (Without<CdTurretSprite>, Without<CdMonsterSprite>, Without<CdCarrotSprite>, Without<CdTurretTierText>, Without<CdPopupText>)>,
-    mut q_turrets: Query<(&CdTurretSprite, &mut Node, &mut ImageNode, &mut ZIndex), (Without<CdPropSprite>, Without<CdMonsterSprite>, Without<CdCarrotSprite>, Without<CdTurretTierText>, Without<CdPopupText>)>,
-    mut q_tiers: Query<(&CdTurretTierText, &mut Node, &mut Text, &mut ZIndex), (Without<CdPropSprite>, Without<CdTurretSprite>, Without<CdMonsterSprite>, Without<CdCarrotSprite>, Without<CdGoldText>, Without<CdWaveText>, Without<CdPropCountText>, Without<CdCarrotHpText>, Without<CdPopupText>)>,
-    mut q_monsters: Query<(&CdMonsterSprite, &mut Node, &mut ImageNode, &mut ZIndex), (Without<CdPropSprite>, Without<CdTurretSprite>, Without<CdCarrotSprite>, Without<CdTurretTierText>, Without<CdPopupText>)>,
-    mut q_carrot: Query<(&mut Node, &mut ZIndex), (With<CdCarrotSprite>, Without<CdPropSprite>, Without<CdTurretSprite>, Without<CdMonsterSprite>, Without<CdTurretTierText>, Without<CdPopupText>)>,
-    mut q_popups: Query<(&CdPopupText, &mut Node, &mut Text, &mut TextColor), (Without<CdPropSprite>, Without<CdTurretSprite>, Without<CdMonsterSprite>, Without<CdCarrotSprite>, Without<CdGoldText>, Without<CdWaveText>, Without<CdPropCountText>, Without<CdCarrotHpText>, Without<CdTurretTierText>)>,
+    mut hud_texts: ParamSet<(
+        Query<&mut Text, With<CdGoldText>>,
+        Query<&mut Text, With<CdWaveText>>,
+        Query<&mut Text, With<CdPropCountText>>,
+        Query<&mut Text, With<CdCarrotHpText>>,
+    )>,
+    mut q_wave_bar: Query<&mut Node, (With<CdWaveBarFill>, Without<CdPropSprite>, Without<CdTurretSprite>, Without<CdMonsterSprite>, Without<CdCarrotSprite>, Without<CdTurretTierText>, Without<CdPopupText>)>,
+    mut q_props: Query<(&CdPropSprite, &mut Node, &mut ImageNode, &mut ZIndex), (Without<CdTurretSprite>, Without<CdMonsterSprite>, Without<CdCarrotSprite>, Without<CdTurretTierText>, Without<CdPopupText>, Without<CdWaveBarFill>)>,
+    mut q_turrets: Query<(&CdTurretSprite, &mut Node, &mut ImageNode, &mut ZIndex), (Without<CdPropSprite>, Without<CdMonsterSprite>, Without<CdCarrotSprite>, Without<CdTurretTierText>, Without<CdPopupText>, Without<CdWaveBarFill>)>,
+    mut q_tiers: Query<(&CdTurretTierText, &mut Node, &mut Text, &mut ZIndex), (Without<CdPropSprite>, Without<CdTurretSprite>, Without<CdMonsterSprite>, Without<CdCarrotSprite>, Without<CdGoldText>, Without<CdWaveText>, Without<CdPropCountText>, Without<CdCarrotHpText>, Without<CdPopupText>, Without<CdWaveBarFill>)>,
+    mut q_monsters: Query<(&CdMonsterSprite, &mut Node, &mut ImageNode, &mut ZIndex), (Without<CdPropSprite>, Without<CdTurretSprite>, Without<CdCarrotSprite>, Without<CdTurretTierText>, Without<CdPopupText>, Without<CdWaveBarFill>)>,
+    mut q_carrot: Query<(&mut Node, &mut ZIndex), (With<CdCarrotSprite>, Without<CdPropSprite>, Without<CdTurretSprite>, Without<CdMonsterSprite>, Without<CdTurretTierText>, Without<CdPopupText>, Without<CdWaveBarFill>)>,
+    mut q_popups: Query<(&CdPopupText, &mut Node, &mut Text, &mut TextColor), (Without<CdPropSprite>, Without<CdTurretSprite>, Without<CdMonsterSprite>, Without<CdCarrotSprite>, Without<CdGoldText>, Without<CdWaveText>, Without<CdPropCountText>, Without<CdCarrotHpText>, Without<CdTurretTierText>, Without<CdWaveBarFill>)>,
 ) {
     if s.mode != GameMode::CarrotDefense || s.library_open {
         return;
@@ -498,39 +481,17 @@ pub(super) fn sync_carrot_defense_canvas(
     };
     let g = &s.carrot_defense;
 
-    // 1. Update minimap on level-select switch
     if g.screen == CdScreen::LevelSelect {
-        let sel = g.save.selected_level;
-        if assets.minimap_level != sel {
-            assets.minimap_level = sel;
-            for (handle, idx_opt) in [
-                (assets.minimap_canvas.clone(), Some(sel)),
-                (assets.minimap_prev.clone(), sel.checked_sub(1)),
-                (assets.minimap_next.clone(), (sel + 1 < TOTAL_LEVELS).then_some(sel + 1)),
-            ] {
-                let Some(lidx) = idx_opt else { continue };
-                let def = level_def(lidx);
-                let data = carrot_defense_canvas::render_level_minimap(&def);
-                if let Some(img) = images.get_mut(&handle) {
-                    if img.data.as_ref().is_some_and(|d| d.len() == data.len()) {
-                        img.data.as_mut().unwrap().copy_from_slice(&data);
-                    } else {
-                        *img = make_image_from_rgba(MINI_W, MINI_H, data);
-                    }
-                }
-            }
-        }
         return;
     }
 
-    // 2. Refresh static terrain layer if level changed
+    // 1. Refresh static cobblestone road layer if level changed
     if assets.terrain_level != g.active_level {
         assets.terrain_level = g.active_level;
         carrot_defense_canvas::render_terrain_layer(&mut assets.terrain_buf, &g.def);
     }
 
-    // 3. Render ground VFX (terrain + selection diamond + range ellipse + aura halos + contact shadows)
-    //    into `battle_canvas`, and top VFX (projectiles + beams + HP bars + red crosshair) into `vfx_top_canvas`!
+    // 2. Render ground VFX into `battle_canvas`, top VFX into `vfx_top_canvas`
     if let Some(img) = images.get_mut(&assets.battle_canvas) {
         if let Some(data) = img.data.as_mut() {
             if data.len() == assets.terrain_buf.len() {
@@ -550,49 +511,53 @@ pub(super) fn sync_carrot_defense_canvas(
     let sc = ui_scale.0.max(0.2);
     let (k, _, _) = layout_scale(win_w / sc, win_h / sc);
 
-    // 4. Live HUD texts
-    for mut t in &mut q_gold {
+    // 3. Live HUD texts & wave progress bar fill
+    for mut t in &mut hud_texts.p0() {
         t.0 = format!("{}", g.gold);
     }
-    for mut t in &mut q_wave {
+    for mut t in &mut hud_texts.p1() {
         t.0 = if g.paused {
             format!("暂停布阵 · {}", g.format_wave())
         } else {
             g.format_wave()
         };
     }
-    for mut t in &mut q_prop_cnt {
+    for mut t in &mut hud_texts.p2() {
         t.0 = format!("道具 {}/{}", g.props_cleared, g.props_total);
     }
-    for mut t in &mut q_hp {
+    for mut t in &mut hud_texts.p3() {
         t.0 = format!("{}", g.carrot_hp.max(0));
     }
+    let wave_ratio = (g.wave.max(1) as f32 / g.def.total_waves.max(1) as f32).clamp(0.06, 1.0);
+    for mut node in &mut q_wave_bar {
+        node.width = Val::Px((444.0 * wave_ratio) * k);
+    }
 
-    // 5. Carrot gentle idle breathe + 2.5D depth sort anchored at bottom ground foot
+    // 4. Carrot Abo gentle breathe + depth sort anchored at bottom ground foot
     let breath = (g.anim_time * 3.4).sin() * 2.8;
     let (ec, er) = g.def.carrot_cell();
     let (ex, ey) = cell_center(ec, er);
     for (mut node, mut z) in &mut q_carrot {
-        let sz = 148.0 + breath;
+        let sz = 152.0 + breath;
         node.left = Val::Px((ex - sz * 0.5) * k);
-        node.top = Val::Px((ey - sz * 0.80) * k);
+        node.top = Val::Px((ey - sz * 0.78) * k);
         node.width = Val::Px(sz * k);
         node.height = Val::Px(sz * k);
         z.0 = 100 + ((ey + 4.0) * 2.0) as i32;
     }
 
-    // 6. Pooled props anchored by bottom-center foot + 2.5D ZIndex
+    // 5. Pooled props anchored by bottom-center foot + depth sort
     for (tag, mut node, mut img, mut z) in &mut q_props {
         if let Some(p) = g.props.get(tag.0) {
             let (px, py) = cell_center(p.col, p.row);
             let shake = if p.hit_flash > 0.05 { (g.anim_time * 55.0).sin() * 4.5 * p.hit_flash } else { 0.0 };
             let (sz, foot_frac) = match p.kind {
-                PropKind::Pine => (120.0, 0.84),
-                PropKind::Lollipop => (116.0, 0.88),
-                PropKind::Chest => (110.0, 0.82),
-                PropKind::IceCream => (108.0, 0.84),
-                PropKind::Mushroom => (104.0, 0.84),
-                PropKind::Crystal => (110.0, 0.82),
+                PropKind::Pine => (110.0, 0.72),
+                PropKind::Lollipop => (108.0, 0.78),
+                PropKind::Chest => (108.0, 0.76),
+                PropKind::IceCream => (104.0, 0.76),
+                PropKind::Mushroom => (112.0, 0.76),
+                PropKind::Crystal => (108.0, 0.76),
             };
             node.display = Display::Flex;
             node.left = Val::Px((px + shake - sz * 0.5) * k);
@@ -611,20 +576,20 @@ pub(super) fn sync_carrot_defense_canvas(
         }
     }
 
-    // 7. Pooled turrets anchored by bottom-center foot + tier badges + 2.5D ZIndex
+    // 6. Pooled turrets anchored by bottom-center foot + tier badges + depth sort
     for (tag, mut node, mut img, mut z) in &mut q_turrets {
         if let Some(t) = g.turrets.get(tag.0) {
             let (tx, ty) = cell_center(t.col, t.row);
             let base_sz = match t.level {
-                1 => 112.0,
-                2 => 120.0,
-                _ => 128.0,
+                1 => 116.0,
+                2 => 124.0,
+                _ => 132.0,
             };
             let bounce = t.recoil * 10.0;
             let sz = base_sz + bounce;
             node.display = Display::Flex;
             node.left = Val::Px((tx - sz * 0.5) * k);
-            node.top = Val::Px((ty - sz * 0.80) * k);
+            node.top = Val::Px((ty - sz * 0.78) * k);
             node.width = Val::Px(sz * k);
             node.height = Val::Px(sz * k);
             z.0 = 100 + (ty * 2.0) as i32;
@@ -639,7 +604,7 @@ pub(super) fn sync_carrot_defense_canvas(
             let (tx, ty) = cell_center(t.col, t.row);
             node.display = Display::Flex;
             node.left = Val::Px((tx - 24.0) * k);
-            node.top = Val::Px((ty + 8.0) * k);
+            node.top = Val::Px((ty + 18.0) * k);
             z.0 = 102 + (ty * 2.0) as i32;
             txt.0 = match t.level {
                 1 => String::new(),
@@ -651,14 +616,14 @@ pub(super) fn sync_carrot_defense_canvas(
         }
     }
 
-    // 8. Pooled monsters with hop bounce, frost/poison tint & 2.5D ZIndex
+    // 7. Pooled monsters with hop bounce, frost/poison tint & depth sort
     for (tag, mut node, mut img, mut z) in &mut q_monsters {
         if let Some(m) = g.monsters.get(tag.0) {
             let hop = m.bob_phase.sin().abs() * 7.0;
-            let sz = if m.kind == MonsterKind::Boss { 134.0 } else { 86.0 };
+            let sz = if m.kind == MonsterKind::Boss { 138.0 } else { 88.0 };
             node.display = Display::Flex;
             node.left = Val::Px((m.x - sz * 0.5) * k);
-            node.top = Val::Px((m.y - sz * 0.82 - hop) * k);
+            node.top = Val::Px((m.y - sz * 0.78 - hop) * k);
             node.width = Val::Px(sz * k);
             node.height = Val::Px(sz * k);
             z.0 = 100 + (m.y * 2.0) as i32;
@@ -677,7 +642,7 @@ pub(super) fn sync_carrot_defense_canvas(
         }
     }
 
-    // 9. Pooled floating coin popups
+    // 8. Pooled floating coin popups
     for (tag, mut node, mut txt, mut col) in &mut q_popups {
         if let Some(p) = g.popups.get(tag.0) {
             let a = (p.timer / p.duration.max(0.01)).clamp(0.0, 1.0);
@@ -906,7 +871,7 @@ pub(super) fn carrot_defense_ui(
 }
 
 // ---------------------------------------------------------------------------
-// Screen 1: Sky-Island Level Select (1:1 design_carrot_01_levels.png)
+// Screen 1: Winding-Path Fairytale Adventure Map (1:1 design_carrot_v3_levels.png)
 // ---------------------------------------------------------------------------
 fn spawn_level_select(
     stage: &mut ChildSpawnerCommands,
@@ -915,26 +880,28 @@ fn spawn_level_select(
     g: &CarrotDefenseGame,
     k: f32,
 ) {
+    let ch = g.save.selected_chapter.min(TOTAL_CHAPTERS - 1);
     if let Some(a) = assets {
         stage.spawn((
             abs_node(0.0, 0.0, DESIGN_W, DESIGN_H, k),
-            ImageNode::new(a.bg_map.clone()),
+            ImageNode::new(a.bg_maps[ch].clone()),
+            ZIndex(0),
         ));
     }
 
     // Top bar: Back | 5 theme tabs | Gold Carrot & All-Clear counters
     pill_btn(
-        stage, art, 22.0, 16.0, 146.0, 50.0, 25.0,
+        stage, art, 22.0, 14.0, 144.0, 50.0, 25.0,
         CREAM_TOP, WOOD_RIM, Color::WHITE,
         "< 返回库", 20.0, INK_BROWN,
         CarrotDefenseAction::BackToLibrary, k,
     );
 
     for (ci, theme) in CdTheme::ALL.iter().enumerate() {
-        let active = ci == g.save.selected_chapter;
-        let x = 216.0 + ci as f32 * 166.0;
+        let active = ci == ch;
+        let x = 204.0 + ci as f32 * 162.0;
         pill_btn(
-            stage, art, x, 16.0, 154.0, 50.0, 25.0,
+            stage, art, x, 14.0, 150.0, 50.0, 25.0,
             if active { GOLD_BTN } else { CREAM_TOP },
             if active { GOLD_LIP } else { WOOD_RIM },
             Color::WHITE,
@@ -946,13 +913,12 @@ fn spawn_level_select(
         );
     }
 
-    // Global progress pills
     stage.spawn((
         Node {
             position_type: PositionType::Absolute,
-            left: Val::Px(1108.0 * k),
-            top: Val::Px(16.0 * k),
-            width: Val::Px(212.0 * k),
+            left: Val::Px(1096.0 * k),
+            top: Val::Px(14.0 * k),
+            width: Val::Px(218.0 * k),
             height: Val::Px(50.0 * k),
             border: UiRect { bottom: Val::Px(4.0 * k), ..UiRect::all(Val::Px(2.0 * k)) },
             align_items: AlignItems::Center,
@@ -976,9 +942,9 @@ fn spawn_level_select(
     stage.spawn((
         Node {
             position_type: PositionType::Absolute,
-            left: Val::Px(1336.0 * k),
-            top: Val::Px(16.0 * k),
-            width: Val::Px(210.0 * k),
+            left: Val::Px(1328.0 * k),
+            top: Val::Px(14.0 * k),
+            width: Val::Px(218.0 * k),
             height: Val::Px(50.0 * k),
             border: UiRect { bottom: Val::Px(4.0 * k), ..UiRect::all(Val::Px(2.0 * k)) },
             align_items: AlignItems::Center,
@@ -1002,148 +968,276 @@ fn spawn_level_select(
     let sel = g.save.selected_level;
     let def = level_def(sel);
 
-    // Side peeking cards (previous & next)
-    if sel > 0 {
-        let prev = level_def(sel - 1);
-        spawn_side_card(stage, art, assets, g, &prev, 44.0, 154.0, k);
-    }
-    if sel + 1 < TOTAL_LEVELS {
-        let next = level_def(sel + 1);
-        spawn_side_card(stage, art, assets, g, &next, 1184.0, 154.0, k);
+    // Subtle glowing breadcrumb dots connecting all 12 trail nodes!
+    for i in 0..LEVELS_PER_CHAPTER - 1 {
+        let (x0, y0) = MAP_NODES[i];
+        let (x1, y1) = MAP_NODES[i + 1];
+        let cleared = g.save.medals[ch * LEVELS_PER_CHAPTER + i] != CarrotMedal::None
+            || (ch * LEVELS_PER_CHAPTER + i) < sel;
+        let dot_col = if cleared {
+            Color::srgba(1.0, 0.91, 0.46, 0.85)
+        } else {
+            Color::srgba(1.0, 1.0, 1.0, 0.60)
+        };
+        for s_i in 1..6 {
+            let t = s_i as f32 / 6.0;
+            let px = x0 + (x1 - x0) * t;
+            let py = y0 + (y1 - y0) * t;
+            stage.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px((px - 3.2) * k),
+                    top: Val::Px((py - 3.2) * k),
+                    width: Val::Px(6.4 * k),
+                    height: Val::Px(6.4 * k),
+                    ..default()
+                },
+                BorderRadius::all(Val::Px(3.2 * k)),
+                BackgroundColor(dot_col),
+                ZIndex(4),
+            ));
+        }
     }
 
-    // Center Hero Card (434, 96, 700, 526)
+    // 12 interactive adventure trail nodes + active Carrot Abo + Boss crown + mini medals
+    for st in 0..LEVELS_PER_CHAPTER {
+        let lidx = ch * LEVELS_PER_CHAPTER + st;
+        let (nx, ny) = MAP_NODES[st];
+        let active = lidx == sel;
+        let medal = g.save.medals[lidx];
+        let cleared = medal != CarrotMedal::None;
+        let all_clear = g.save.all_clear[lidx];
+        let is_boss = st == LEVELS_PER_CHAPTER - 1;
+
+        if active && !is_boss {
+            // Radiant golden halo behind active node
+            stage.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px((nx - 42.0) * k),
+                    top: Val::Px((ny - 42.0) * k),
+                    width: Val::Px(84.0 * k),
+                    height: Val::Px(84.0 * k),
+                    ..default()
+                },
+                BorderRadius::all(Val::Px(42.0 * k)),
+                BackgroundColor(Color::srgba(1.0, 0.96, 0.66, 0.48)),
+                ZIndex(6),
+            ));
+        }
+
+        let (bw, bh, rad, bg, border, fs, tc) = if is_boss {
+            (84.0, 52.0, 26.0, CORAL, Color::srgb(1.0, 0.94, 0.67), 19.0, Color::WHITE)
+        } else if active {
+            (60.0, 60.0, 30.0, GOLD_BTN, Color::WHITE, 25.0, Color::WHITE)
+        } else if cleared {
+            (48.0, 48.0, 24.0, Color::srgb(0.98, 0.80, 0.24), Color::WHITE, 20.0, INK_BROWN)
+        } else {
+            (44.0, 44.0, 22.0, Color::srgba(0.97, 0.94, 0.88, 0.96), Color::WHITE, 18.0, MUTED_BROWN)
+        };
+
+        stage.spawn((
+            Button,
+            Action::CarrotDefense(CarrotDefenseAction::SelectLevel(lidx)),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px((nx - bw * 0.5) * k),
+                top: Val::Px((ny - bh * 0.5) * k),
+                width: Val::Px(bw * k),
+                height: Val::Px(bh * k),
+                border: UiRect {
+                    left: Val::Px(2.5 * k),
+                    right: Val::Px(2.5 * k),
+                    top: Val::Px(2.5 * k),
+                    bottom: Val::Px(5.0 * k),
+                },
+                overflow: Overflow::clip(),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BorderRadius::all(Val::Px(rad * k)),
+            BackgroundColor(bg),
+            BorderColor(border),
+            ZIndex(if active { 14 } else { 10 }),
+        )).with_children(|b| {
+            b.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px((rad * 0.48).max(8.0) * k),
+                    right: Val::Px((rad * 0.48).max(8.0) * k),
+                    top: Val::Px(2.0 * k),
+                    height: Val::Px((bh * 0.34).max(8.0) * k),
+                    ..default()
+                },
+                BorderRadius::all(Val::Px((rad * 0.72).max(4.0) * k)),
+                BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.28)),
+            ));
+            spawn_text(
+                b, art,
+                if is_boss { "BOSS".into() } else { format!("{}", st + 1) },
+                fs, tc, k,
+            );
+        });
+
+        // Floating Carrot Abo perched above currently selected non-boss node!
+        if active && !is_boss {
+            if let Some(a) = assets {
+                stage.spawn((
+                    abs_node(nx - 33.0, ny - 92.0, 66.0, 66.0, k),
+                    ImageNode::new(a.carrot_normal.clone()),
+                    ZIndex(18),
+                ));
+            }
+        }
+        // Golden jewel crown perched above BOSS summit node!
+        if is_boss {
+            if let Some(a) = assets {
+                stage.spawn((
+                    abs_node(nx - 16.0, ny - 54.0, 32.0, 32.0, k),
+                    ImageNode::new(a.ui_crown.clone()),
+                    ZIndex(18),
+                ));
+            }
+        } else if cleared && !active {
+            if let Some(a) = assets {
+                if medal == CarrotMedal::Gold {
+                    stage.spawn((
+                        abs_node(nx - 20.0, ny - 42.0, 22.0, 22.0, k),
+                        ImageNode::new(a.golden_medallion.clone()),
+                        ZIndex(15),
+                    ));
+                }
+                if all_clear {
+                    stage.spawn((
+                        abs_node(nx + 2.0, ny - 41.0, 20.0, 20.0, k),
+                        ImageNode::new(a.ui_crown.clone()),
+                        ZIndex(15),
+                    ));
+                }
+            }
+        }
+    }
+
+    // Compact Floating Level Detail & Start Card docked cleanly on calm lower-right corner (1146, 386, 398, 310)!
     stage.spawn((
         Node {
             position_type: PositionType::Absolute,
-            left: Val::Px(434.0 * k),
-            top: Val::Px(96.0 * k),
-            width: Val::Px(700.0 * k),
-            height: Val::Px(526.0 * k),
-            border: UiRect { bottom: Val::Px(9.0 * k), ..UiRect::all(Val::Px(5.0 * k)) },
+            left: Val::Px(1146.0 * k),
+            top: Val::Px(386.0 * k),
+            width: Val::Px(398.0 * k),
+            height: Val::Px(310.0 * k),
+            border: UiRect {
+                left: Val::Px(4.5 * k),
+                right: Val::Px(4.5 * k),
+                top: Val::Px(4.5 * k),
+                bottom: Val::Px(8.0 * k),
+            },
             ..default()
         },
-        BorderRadius::all(Val::Px(32.0 * k)),
+        BorderRadius::all(Val::Px(28.0 * k)),
         BackgroundColor(CREAM_PANEL),
         BorderColor(WOOD_RIM),
+        ZIndex(24),
     )).with_children(|card| {
-        // Header row
+        // Header row: title + wave badge pill
         card.spawn(Node {
             position_type: PositionType::Absolute,
-            left: Val::Px(26.0 * k),
+            left: Val::Px(22.0 * k),
             top: Val::Px(18.0 * k),
-            width: Val::Px(640.0 * k),
-            height: Val::Px(44.0 * k),
+            width: Val::Px(346.0 * k),
+            height: Val::Px(40.0 * k),
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
             ..default()
         }).with_children(|hdr| {
-            hdr.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(12.0 * k), ..default() })
-                .with_children(|left| {
-                    spawn_text(left, art, format!("第 {:02} 关 · {}", sel + 1, def.title), 26.0, INK_BROWN, k);
-                    left.spawn((
-                        Node {
-                            padding: UiRect::axes(Val::Px(12.0 * k), Val::Px(4.0 * k)),
-                            ..default()
-                        },
-                        BorderRadius::all(Val::Px(14.0 * k)),
-                        BackgroundColor(if def.is_boss_level { CORAL } else { GOLD_BTN }),
-                    )).with_children(|tag| {
-                        spawn_text(tag, art, if def.is_boss_level { format!("BOSS · {} 波", def.total_waves) } else { format!("{} 波", def.total_waves) }, 15.0, Color::WHITE, k);
-                    });
-                });
-
-            hdr.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0 * k), ..default() })
-                .with_children(|badges| {
-                    let has_gold = g.save.medals[sel] == CarrotMedal::Gold;
-                    let has_clear = g.save.all_clear[sel];
-                    badges.spawn((
-                        Node {
-                            padding: UiRect::axes(Val::Px(12.0 * k), Val::Px(5.0 * k)),
-                            align_items: AlignItems::Center,
-                            column_gap: Val::Px(5.0 * k),
-                            ..default()
-                        },
-                        BorderRadius::all(Val::Px(16.0 * k)),
-                        BackgroundColor(if has_gold { Color::srgb(0.98, 0.78, 0.24) } else { Color::srgba(0.68, 0.60, 0.48, 0.32) }),
-                    )).with_children(|b| {
-                        if let Some(a) = assets {
-                            b.spawn((Node { width: Val::Px(22.0 * k), height: Val::Px(22.0 * k), ..default() }, ImageNode::new(a.golden_medallion.clone())));
-                        }
-                        spawn_text(b, art, if has_gold { "金萝卜" } else { "待获金" }, 14.0, if has_gold { INK_BROWN } else { MUTED_BROWN }, k);
-                    });
-                    badges.spawn((
-                        Node {
-                            padding: UiRect::axes(Val::Px(12.0 * k), Val::Px(5.0 * k)),
-                            align_items: AlignItems::Center,
-                            column_gap: Val::Px(5.0 * k),
-                            ..default()
-                        },
-                        BorderRadius::all(Val::Px(16.0 * k)),
-                        BackgroundColor(if has_clear { EMERALD } else { Color::srgba(0.68, 0.60, 0.48, 0.32) }),
-                    )).with_children(|b| {
-                        if let Some(a) = assets {
-                            b.spawn((Node { width: Val::Px(22.0 * k), height: Val::Px(22.0 * k), ..default() }, ImageNode::new(a.ui_crown.clone())));
-                        }
-                        spawn_text(b, art, if has_clear { "全清" } else { "待全清" }, 14.0, if has_clear { Color::WHITE } else { MUTED_BROWN }, k);
-                    });
-                });
-        });
-
-        // Diorama thumbnail box with live route minimap overlay
-        card.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(24.0 * k),
-                top: Val::Px(70.0 * k),
-                width: Val::Px(642.0 * k),
-                height: Val::Px(258.0 * k),
-                border: UiRect::all(Val::Px(3.0 * k)),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BorderRadius::all(Val::Px(20.0 * k)),
-            BorderColor(WOOD_RIM),
-        )).with_children(|thumb| {
-            if let Some(a) = assets {
-                let bg = if def.theme == CdTheme::Sky && sel == 5 {
-                    a.diorama_sky.clone()
-                } else {
-                    a.bg_themes[def.chapter].clone()
-                };
-                thumb.spawn((abs_node(0.0, 0.0, 642.0, 258.0, k), ImageNode::new(bg)));
-                if !(def.theme == CdTheme::Sky && sel == 5) {
-                    thumb.spawn((abs_node(12.0, 8.0, 618.0, 240.0, k), ImageNode::new(a.minimap_canvas.clone())));
-                }
-            }
-            thumb.spawn((
+            spawn_text(hdr, art, format!("第 {:02} 关 · {}", sel + 1, def.title), 22.0, INK_BROWN, k);
+            hdr.spawn((
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(12.0 * k),
-                    bottom: Val::Px(12.0 * k),
-                    padding: UiRect::axes(Val::Px(14.0 * k), Val::Px(6.0 * k)),
+                    padding: UiRect::axes(Val::Px(12.0 * k), Val::Px(4.0 * k)),
+                    border: UiRect::all(Val::Px(2.0 * k)),
                     ..default()
                 },
-                BorderRadius::all(Val::Px(14.0 * k)),
-                BackgroundColor(Color::srgba(0.17, 0.11, 0.06, 0.80)),
+                BorderRadius::all(Val::Px(16.0 * k)),
+                BackgroundColor(if def.is_boss_level { CORAL } else { GOLD_BTN }),
+                BorderColor(Color::WHITE),
             )).with_children(|tag| {
-                spawn_text(tag, art, def.shape_desc, 14.0, Color::srgb(1.0, 0.96, 0.86), k);
+                spawn_text(
+                    tag, art,
+                    if def.is_boss_level { "BOSS".into() } else { format!("{} 波", def.total_waves) },
+                    14.0, Color::WHITE, k,
+                );
             });
         });
 
-        // Available turrets strip
+        // Dual achievement badges
+        let has_gold = g.save.medals[sel] == CarrotMedal::Gold;
+        let has_clear = g.save.all_clear[sel];
+        card.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(22.0 * k),
+                top: Val::Px(70.0 * k),
+                width: Val::Px(166.0 * k),
+                height: Val::Px(38.0 * k),
+                border: UiRect { bottom: Val::Px(3.0 * k), ..UiRect::all(Val::Px(2.0 * k)) },
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                column_gap: Val::Px(6.0 * k),
+                ..default()
+            },
+            BorderRadius::all(Val::Px(19.0 * k)),
+            BackgroundColor(if has_gold { Color::srgb(0.98, 0.79, 0.24) } else { Color::srgba(0.68, 0.60, 0.48, 0.28) }),
+            BorderColor(Color::WHITE),
+        )).with_children(|b| {
+            if let Some(a) = assets {
+                b.spawn((Node { width: Val::Px(22.0 * k), height: Val::Px(22.0 * k), ..default() }, ImageNode::new(a.golden_medallion.clone())));
+            }
+            spawn_text(b, art, if has_gold { "金萝卜达成" } else { "待获金萝卜" }, 14.0, if has_gold { INK_BROWN } else { MUTED_BROWN }, k);
+        });
+
+        card.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(202.0 * k),
+                top: Val::Px(70.0 * k),
+                width: Val::Px(164.0 * k),
+                height: Val::Px(38.0 * k),
+                border: UiRect { bottom: Val::Px(3.0 * k), ..UiRect::all(Val::Px(2.0 * k)) },
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                column_gap: Val::Px(6.0 * k),
+                ..default()
+            },
+            BorderRadius::all(Val::Px(19.0 * k)),
+            BackgroundColor(if has_clear { EMERALD } else { Color::srgba(0.68, 0.60, 0.48, 0.28) }),
+            BorderColor(Color::WHITE),
+        )).with_children(|b| {
+            if let Some(a) = assets {
+                b.spawn((Node { width: Val::Px(20.0 * k), height: Val::Px(20.0 * k), ..default() }, ImageNode::new(a.ui_crown.clone())));
+            }
+            spawn_text(b, art, if has_clear { "道具全清" } else { "待全清道具" }, 14.0, if has_clear { Color::WHITE } else { MUTED_BROWN }, k);
+        });
+
+        // Available turrets label + cards
         card.spawn(Node {
             position_type: PositionType::Absolute,
-            left: Val::Px(28.0 * k),
-            top: Val::Px(342.0 * k),
-            width: Val::Px(640.0 * k),
-            height: Val::Px(82.0 * k),
-            align_items: AlignItems::Center,
-            column_gap: Val::Px(14.0 * k),
+            left: Val::Px(24.0 * k),
+            top: Val::Px(120.0 * k),
+            ..default()
+        }).with_children(|l| {
+            spawn_text(l, art, "本关可用炮塔", 15.0, MUTED_BROWN, k);
+        });
+
+        let show_count = def.available_turrets.len().min(4);
+        card.spawn(Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(22.0 * k),
+            top: Val::Px(146.0 * k),
+            width: Val::Px(346.0 * k),
+            justify_content: JustifyContent::SpaceBetween,
             ..default()
         }).with_children(|row| {
-            spawn_text(row, art, "本关可用炮塔", 18.0, INK_BROWN, k);
-            let show_count = def.available_turrets.len().min(6);
             for &tk in &def.available_turrets[..show_count] {
                 row.spawn(Node {
                     flex_direction: FlexDirection::Column,
@@ -1153,20 +1247,20 @@ fn spawn_level_select(
                 }).with_children(|cell| {
                     cell.spawn((
                         Node {
-                            width: Val::Px(54.0 * k),
-                            height: Val::Px(54.0 * k),
+                            width: Val::Px(74.0 * k),
+                            height: Val::Px(56.0 * k),
                             border: UiRect::all(Val::Px(2.0 * k)),
                             align_items: AlignItems::Center,
                             justify_content: JustifyContent::Center,
                             ..default()
                         },
-                        BorderRadius::all(Val::Px(12.0 * k)),
-                        BackgroundColor(Color::srgb(0.95, 0.91, 0.82)),
+                        BorderRadius::all(Val::Px(14.0 * k)),
+                        BackgroundColor(Color::srgb(0.95, 0.91, 0.81)),
                         BorderColor(WOOD_RIM),
                     )).with_children(|ibox| {
                         if let Some(a) = assets {
                             ibox.spawn((
-                                Node { width: Val::Px(46.0 * k), height: Val::Px(46.0 * k), ..default() },
+                                Node { width: Val::Px(48.0 * k), height: Val::Px(48.0 * k), ..default() },
                                 ImageNode::new(a.turrets[tk.index()].clone()),
                             ));
                         }
@@ -1178,161 +1272,11 @@ fn spawn_level_select(
 
         // Start CTA button
         pill_btn(
-            card, art, 156.0, 438.0, 380.0, 62.0, 31.0,
+            card, art, 24.0, 232.0, 342.0, 56.0, 28.0,
             EMERALD, EMERALD_LIP, Color::WHITE,
-            "开始保卫萝卜", 27.0, Color::WHITE,
+            "开始保卫萝卜", 25.0, Color::WHITE,
             CarrotDefenseAction::StartSelectedLevel, k,
         );
-    });
-
-    // Prev / Next round wooden buttons
-    pill_btn(
-        stage, art, 380.0, 330.0, 56.0, 56.0, 28.0,
-        CREAM_TOP, WOOD_RIM, Color::WHITE,
-        "<", 26.0, INK_BROWN,
-        CarrotDefenseAction::StepLevel(-1), k,
-    );
-    pill_btn(
-        stage, art, 1132.0, 330.0, 56.0, 56.0, 28.0,
-        CREAM_TOP, WOOD_RIM, Color::WHITE,
-        ">", 26.0, INK_BROWN,
-        CarrotDefenseAction::StepLevel(1), k,
-    );
-
-    // Bottom 12-level quick-jump dot strip
-    stage.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(356.0 * k),
-            top: Val::Px(646.0 * k),
-            width: Val::Px(856.0 * k),
-            height: Val::Px(50.0 * k),
-            border: UiRect { bottom: Val::Px(4.0 * k), ..UiRect::all(Val::Px(2.0 * k)) },
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::SpaceEvenly,
-            padding: UiRect::axes(Val::Px(14.0 * k), Val::Px(0.0)),
-            ..default()
-        },
-        BorderRadius::all(Val::Px(25.0 * k)),
-        BackgroundColor(CREAM_TOP),
-        BorderColor(Color::WHITE),
-    )).with_children(|strip| {
-        let ch = g.save.selected_chapter;
-        for st in 0..LEVELS_PER_CHAPTER {
-            let lidx = ch * LEVELS_PER_CHAPTER + st;
-            let active = lidx == sel;
-            let cleared = g.save.medals[lidx] != CarrotMedal::None;
-            let is_boss = st == LEVELS_PER_CHAPTER - 1;
-            let bw = if is_boss { 58.0 } else if active { 38.0 } else { 32.0 };
-            let bh = if active { 38.0 } else { 32.0 };
-            let bg = if is_boss {
-                CORAL
-            } else if active {
-                GOLD_BTN
-            } else if cleared {
-                Color::srgb(0.98, 0.80, 0.28)
-            } else {
-                Color::srgb(0.95, 0.92, 0.86)
-            };
-            strip.spawn((
-                Button,
-                Action::CarrotDefense(CarrotDefenseAction::SelectLevel(lidx)),
-                Node {
-                    width: Val::Px(bw * k),
-                    height: Val::Px(bh * k),
-                    border: UiRect::all(Val::Px((if active { 3.0 } else { 1.5 }) * k)),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-                BorderRadius::all(Val::Px(18.0 * k)),
-                BackgroundColor(bg),
-                BorderColor(if active || is_boss { Color::WHITE } else { WOOD_RIM }),
-            )).with_children(|dot| {
-                spawn_text(
-                    dot, art,
-                    if is_boss { "BOSS".into() } else { format!("{}", st + 1) },
-                    if is_boss { 12.0 } else { 15.0 },
-                    if is_boss || active { Color::WHITE } else { INK_BROWN },
-                    k,
-                );
-            });
-        }
-    });
-}
-
-fn spawn_side_card(
-    stage: &mut ChildSpawnerCommands,
-    art: &Art,
-    assets: Option<&CarrotDefenseAssets>,
-    g: &CarrotDefenseGame,
-    def: &crate::carrot_defense_levels::LevelDef,
-    x: f32,
-    y: f32,
-    k: f32,
-) {
-    let cleared = g.save.medals[def.index] != CarrotMedal::None;
-    stage.spawn((
-        Button,
-        Action::CarrotDefense(CarrotDefenseAction::SelectLevel(def.index)),
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(x * k),
-            top: Val::Px(y * k),
-            width: Val::Px(340.0 * k),
-            height: Val::Px(406.0 * k),
-            border: UiRect { bottom: Val::Px(7.0 * k), ..UiRect::all(Val::Px(4.0 * k)) },
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            padding: UiRect::all(Val::Px(18.0 * k)),
-            row_gap: Val::Px(14.0 * k),
-            ..default()
-        },
-        BorderRadius::all(Val::Px(28.0 * k)),
-        BackgroundColor(Color::srgba(0.99, 0.96, 0.90, 0.90)),
-        BorderColor(WOOD_RIM),
-    )).with_children(|c| {
-        spawn_text(c, art, format!("第 {:02} 关 · {}", def.index + 1, def.title), 21.0, INK_BROWN, k);
-        c.spawn((
-            Node {
-                width: Val::Px(300.0 * k),
-                height: Val::Px(204.0 * k),
-                border: UiRect::all(Val::Px(2.0 * k)),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BorderRadius::all(Val::Px(16.0 * k)),
-            BorderColor(WOOD_RIM),
-        )).with_children(|tbox| {
-            if let Some(a) = assets {
-                tbox.spawn((
-                    abs_node(0.0, 0.0, 300.0, 204.0, k),
-                    ImageNode::new(if def.theme == CdTheme::Sky && def.index == 5 {
-                        a.diorama_sky.clone()
-                    } else {
-                        a.bg_themes[def.chapter].clone()
-                    }),
-                ));
-                if !(def.theme == CdTheme::Sky && def.index == 5) {
-                    let mini = if def.index + 1 == g.save.selected_level {
-                        a.minimap_prev.clone()
-                    } else {
-                        a.minimap_next.clone()
-                    };
-                    tbox.spawn((abs_node(4.0, 4.0, 292.0, 196.0, k), ImageNode::new(mini)));
-                }
-            }
-        });
-        c.spawn((
-            Node {
-                padding: UiRect::axes(Val::Px(20.0 * k), Val::Px(8.0 * k)),
-                ..default()
-            },
-            BorderRadius::all(Val::Px(18.0 * k)),
-            BackgroundColor(if cleared { GOLD_BTN } else { Color::srgb(0.38, 0.54, 0.70) }),
-        )).with_children(|b| {
-            spawn_text(b, art, if cleared { "已通关 · 可重玩".into() } else { format!("待挑战 · {} 波", def.total_waves) }, 16.0, Color::WHITE, k);
-        });
     });
 }
 
@@ -1512,106 +1456,170 @@ fn spawn_battle(
         ));
     }
 
-    // 9. Slim Floating Top HUD (NO bottom toolbar!)
+    // 9. Option A Walnut-Wood & Cream Sculpted Top HUD (1:1 design_carrot_v3_optA_battle.png)
     stage.spawn((
         Node {
             position_type: PositionType::Absolute,
             left: Val::Px(0.0),
             top: Val::Px(0.0),
             width: Val::Px(DESIGN_W * k),
-            height: Val::Px(72.0 * k),
+            height: Val::Px(78.0 * k),
             ..default()
         },
         ZIndex(2000),
     )).with_children(|hud| {
-        // Left Gold Coin Pill with embossed 3D coin icon
+        // Back to Level Select circular walnut-wood button
+        pill_btn(
+            hud, art, 20.0, 14.0, 54.0, 54.0, 27.0,
+            CREAM_TOP, WOOD_RIM, WOOD_DARK,
+            "<", 24.0, INK_BROWN,
+            CarrotDefenseAction::BackToLevels, k,
+        );
+        // Left Gold Coin Pouch Pill (x=84, y=14, w=172, h=54, walnut wood rim)
         hud.spawn((
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(20.0 * k),
-                top: Val::Px(12.0 * k),
-                width: Val::Px(164.0 * k),
-                height: Val::Px(46.0 * k),
-                border: UiRect { bottom: Val::Px(4.0 * k), ..UiRect::all(Val::Px(2.0 * k)) },
+                left: Val::Px(84.0 * k),
+                top: Val::Px(14.0 * k),
+                width: Val::Px(172.0 * k),
+                height: Val::Px(54.0 * k),
+                border: UiRect {
+                    left: Val::Px(3.5 * k),
+                    right: Val::Px(3.5 * k),
+                    top: Val::Px(3.5 * k),
+                    bottom: Val::Px(6.0 * k),
+                },
+                overflow: Overflow::clip(),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                column_gap: Val::Px(8.0 * k),
+                column_gap: Val::Px(10.0 * k),
                 ..default()
             },
-            BorderRadius::all(Val::Px(23.0 * k)),
+            BorderRadius::all(Val::Px(27.0 * k)),
             BackgroundColor(CREAM_TOP),
-            BorderColor(Color::WHITE),
+            BorderColor(WOOD_DARK),
         )).with_children(|gp| {
+            gp.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(16.0 * k),
+                    right: Val::Px(16.0 * k),
+                    top: Val::Px(2.0 * k),
+                    height: Val::Px(17.0 * k),
+                    ..default()
+                },
+                BorderRadius::all(Val::Px(12.0 * k)),
+                BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.34)),
+            ));
             if let Some(a) = assets {
                 gp.spawn((
-                    Node { width: Val::Px(32.0 * k), height: Val::Px(32.0 * k), ..default() },
+                    Node { width: Val::Px(36.0 * k), height: Val::Px(36.0 * k), ..default() },
                     ImageNode::new(a.ui_coin.clone()),
                 ));
             }
             gp.spawn((
                 CdGoldText,
                 Text::new(format!("{}", g.gold)),
-                TextFont { font: art.font.clone(), font_size: 25.0 * k, ..default() },
+                TextFont { font: art.font.clone(), font_size: 27.0 * k, ..default() },
                 TextColor(INK_BROWN),
             ));
         });
 
-        // Center Wave + Props Pill
+        // Center Wooden-Framed Wave & Props Status Board with embedded golden wave progress bar (x=518, y=14, w=532, h=56)
+        let wave_ratio = (g.wave.max(1) as f32 / g.def.total_waves.max(1) as f32).clamp(0.06, 1.0);
         hud.spawn((
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(548.0 * k),
-                top: Val::Px(12.0 * k),
-                width: Val::Px(472.0 * k),
-                height: Val::Px(46.0 * k),
-                border: UiRect { bottom: Val::Px(4.0 * k), ..UiRect::all(Val::Px(2.0 * k)) },
+                left: Val::Px(518.0 * k),
+                top: Val::Px(14.0 * k),
+                width: Val::Px(532.0 * k),
+                height: Val::Px(56.0 * k),
+                border: UiRect {
+                    left: Val::Px(3.5 * k),
+                    right: Val::Px(3.5 * k),
+                    top: Val::Px(3.5 * k),
+                    bottom: Val::Px(6.0 * k),
+                },
+                overflow: Overflow::clip(),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceEvenly,
+                padding: UiRect::axes(Val::Px(28.0 * k), Val::Px(2.0 * k)),
+                ..default()
+            },
+            BorderRadius::all(Val::Px(28.0 * k)),
+            BackgroundColor(if g.paused { Color::srgb(1.0, 0.94, 0.78) } else { CREAM_TOP }),
+            BorderColor(if g.paused { GOLD_BTN } else { WOOD_DARK }),
+        )).with_children(|cp| {
+            cp.spawn(Node {
+                width: Val::Px(456.0 * k),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::SpaceEvenly,
                 ..default()
-            },
-            BorderRadius::all(Val::Px(23.0 * k)),
-            BackgroundColor(if g.paused { Color::srgb(1.0, 0.94, 0.78) } else { CREAM_TOP }),
-            BorderColor(if g.paused { GOLD_BTN } else { Color::WHITE }),
-        )).with_children(|cp| {
+            }).with_children(|top_row| {
+                top_row.spawn((
+                    CdWaveText,
+                    Text::new(g.format_wave()),
+                    TextFont { font: art.font.clone(), font_size: 21.0 * k, ..default() },
+                    TextColor(INK_BROWN),
+                ));
+                top_row.spawn((
+                    Node { width: Val::Px(2.5 * k), height: Val::Px(20.0 * k), ..default() },
+                    BackgroundColor(Color::srgba(0.68, 0.52, 0.30, 0.68)),
+                ));
+                top_row.spawn((
+                    CdPropCountText,
+                    Text::new(format!("道具 {}/{}", g.props_cleared, g.props_total)),
+                    TextFont { font: art.font.clone(), font_size: 21.0 * k, ..default() },
+                    TextColor(MUTED_BROWN),
+                ));
+            });
+            // Embedded golden wave progress bar track
             cp.spawn((
-                CdWaveText,
-                Text::new(g.format_wave()),
-                TextFont { font: art.font.clone(), font_size: 21.0 * k, ..default() },
-                TextColor(INK_BROWN),
-            ));
-            cp.spawn((
-                Node { width: Val::Px(2.0 * k), height: Val::Px(22.0 * k), ..default() },
-                BackgroundColor(Color::srgba(0.62, 0.46, 0.26, 0.55)),
-            ));
-            cp.spawn((
-                CdPropCountText,
-                Text::new(format!("道具 {}/{}", g.props_cleared, g.props_total)),
-                TextFont { font: art.font.clone(), font_size: 21.0 * k, ..default() },
-                TextColor(MUTED_BROWN),
-            ));
+                Node {
+                    width: Val::Px(444.0 * k),
+                    height: Val::Px(8.0 * k),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                BorderRadius::all(Val::Px(4.0 * k)),
+                BackgroundColor(Color::srgb(0.84, 0.75, 0.57)),
+            )).with_children(|track| {
+                track.spawn((
+                    CdWaveBarFill,
+                    Node {
+                        width: Val::Px((444.0 * wave_ratio) * k),
+                        height: Val::Px(8.0 * k),
+                        ..default()
+                    },
+                    BorderRadius::all(Val::Px(4.0 * k)),
+                    BackgroundColor(GOLD_BTN),
+                ));
+            });
         });
 
-        // Right 3 compact tactile buttons: glossy 1x/2x | icon Pause/Play | icon Menu
+        // Right 3 compact walnut-wood / candy circular buttons: 2x | Pause | Menu
         pill_btn(
-            hud, art, 1300.0, 12.0, 74.0, 46.0, 23.0,
+            hud, art, 1302.0, 14.0, 76.0, 54.0, 27.0,
             if g.speed_2x { GOLD_BTN } else { CREAM_TOP },
-            GOLD_LIP, Color::WHITE,
-            if g.speed_2x { "2x" } else { "1x" }, 22.0,
+            GOLD_LIP,
+            if g.speed_2x { Color::WHITE } else { WOOD_DARK },
+            if g.speed_2x { "2x" } else { "1x" }, 23.0,
             if g.speed_2x { Color::WHITE } else { INK_BROWN },
             CarrotDefenseAction::ToggleSpeed, k,
         );
         if let Some(a) = assets {
             icon_pill_btn(
-                hud, 1388.0, 12.0, 68.0, 46.0, 23.0,
+                hud, 1394.0, 14.0, 68.0, 54.0, 27.0,
                 if g.paused { GOLD_BTN } else { CREAM_TOP },
-                WOOD_RIM, Color::WHITE,
-                if g.paused { a.ui_play.clone() } else { a.ui_pause.clone() }, 24.0,
+                WOOD_RIM, WOOD_DARK,
+                if g.paused { a.ui_play.clone() } else { a.ui_pause.clone() }, 25.0,
                 CarrotDefenseAction::TogglePause, k,
             );
             icon_pill_btn(
-                hud, 1470.0, 12.0, 68.0, 46.0, 23.0,
-                CREAM_TOP, WOOD_RIM, Color::WHITE,
-                a.ui_menu.clone(), 24.0,
+                hud, 1478.0, 14.0, 68.0, 54.0, 27.0,
+                CREAM_TOP, WOOD_RIM, WOOD_DARK,
+                a.ui_menu.clone(), 25.0,
                 CarrotDefenseAction::ToggleMenu, k,
             );
         }

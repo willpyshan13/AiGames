@@ -1132,13 +1132,27 @@ fn spawn_map_ui(
         ));
     }
 
-    // 1. Floating Left Brand Cluster
-    let brand = bevel_panel(c, 18.0, 14.0, 212.0, 60.0, k, IVORY, Color::WHITE, 2.0, IVORY_LIP, 4.0, 20.0);
-    c.commands().entity(brand).with_children(|b| {
+    // 1. Floating Left Brand Cluster (entire capsule clickable back to Library)
+    rect(c, 18.0, 18.0, 212.0, 60.0, k, IVORY_LIP, 20.0);
+    c.spawn((
+        Button,
+        Action::MathOdyssey(MathOdysseyAction::BackToLibrary),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(18.0 * k),
+            top: Val::Px(14.0 * k),
+            width: Val::Px(212.0 * k),
+            height: Val::Px(60.0 * k),
+            border: UiRect::all(Val::Px(2.0 * k)),
+            ..default()
+        },
+        BackgroundColor(IVORY),
+        BorderColor(Color::WHITE),
+        BorderRadius::all(Val::Px(20.0 * k)),
+    ))
+    .with_children(|b| {
         rect(b, 9.0, 11.0, 44.0, 44.0, k, EMERALD_LIP, 13.0);
         b.spawn((
-            Button,
-            Action::MathOdyssey(MathOdysseyAction::BackToLibrary),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(9.0 * k),
@@ -1649,7 +1663,7 @@ fn spawn_secret_modal(c: &mut ChildSpawnerCommands, art: &Art, def: &LessonDef, 
             txt_wrap(m, art, format!("小心别踩坑：{}", def.pitfall), 24.0, 18.0, 724.0, 16.5, k, CORAL_LIP);
         });
 
-        let close_action = if def.id > 0 { MathOdysseyAction::ToggleSecretModal } else { MathOdysseyAction::SetLessonStep(LessonStep::VisualDiscover) };
+        let close_action = MathOdysseyAction::ToggleSecretModal;
         rect(p, 240.0, 348.5, 360.0, 56.0, k, EMERALD_LIP, 18.0);
         mo_btn(p, art, "记住啦，继续玩！", close_action, 240.0, 343.0, 360.0, 56.0, k, EMERALD, Color::srgb(0.643, 0.941, 0.808), Color::WHITE, 20.5, 18.0);
     });

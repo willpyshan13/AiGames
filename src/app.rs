@@ -124,6 +124,9 @@ use crate::carrot_defense_game;
 #[path = "contra_ui.rs"]
 mod contra_ui;
 use crate::contra_game;
+#[path = "battle_city_ui.rs"]
+mod battle_city_ui;
+use crate::battle_city_game;
 #[cfg(debug_assertions)]
 #[path = "qa.rs"]
 mod qa;
@@ -219,7 +222,6 @@ enum GameMode {
     SpaceCourier,
     RabbitHome,
     Gatefront,
-    GatefrontWeb,
     PolyBridge,
     BadPiggies,
     Townscaper,
@@ -229,6 +231,7 @@ enum GameMode {
     AngryBirds,
     CarrotDefense,
     Contra,
+    BattleCity,
 }
 
 impl GameMode {
@@ -277,7 +280,6 @@ impl GameMode {
             Self::SpaceCourier => "星球快递员",
             Self::RabbitHome => "小兔回家",
             Self::Gatefront => "枪火军团 · 原生版",
-            Self::GatefrontWeb => "枪火军团 · WebGL版",
             Self::PolyBridge => "桥梁建筑师",
             Self::BadPiggies => "造车大冒险",
             Self::Townscaper => "城镇叠叠乐",
@@ -287,6 +289,7 @@ impl GameMode {
             Self::AngryBirds => "怒鸟弹弓",
             Self::CarrotDefense => "保卫萝卜",
             Self::Contra => "魂斗罗",
+            Self::BattleCity => "经典坦克大战",
         }
     }
 
@@ -335,7 +338,6 @@ impl GameMode {
             Self::SpaceCourier => "规划航线、送完六件包裹、破解终点谜题",
             Self::RabbitHome => "真 3D 追尾森林长赛道，自动向前奔跑，跳跃与翻滚冲刺回蘑菇树屋",
             Self::Gatefront => "纯 Rust/Bevy 3D 跨海桥跑酷射击：竖立光门、红门翻转、首领弱点与宝箱三选一",
-            Self::GatefrontWeb => "离线 WebGL2 网页版：拉丝装甲、双态光门、三大首领与 18 张突破卡",
             Self::PolyBridge => "12 关经典物理搭桥 + 自由沙盒：三角支架、钢索悬索、升降杆开合让帆船与真实拉压变色",
             Self::BadPiggies => "10 关真 3D 载具拼装冲坡 + 自由沙盒：木箱铁箱、弹簧车轮、马达火箭与气球滑翔",
             Self::Townscaper => "真 3D 不规则海面网格自由建造：轻点自动生长石台、拱桥、花园、彩旗与发光灯塔",
@@ -345,6 +347,7 @@ impl GameMode {
             Self::AngryBirds => "5 大主题章节 60 关弹弓拆猪堡：滚石巨球、悬空石台、5 鸟技能与终极猪皇决战",
             Self::CarrotDefense => "5 大主题 60 关 Pixar 3D 萌系塔防：8 种炮塔、拆宝箱送隐藏塔、暂停布阵与金萝卜全清双徽章",
             Self::Contra => "经典 8 关高清现代街机版：1P 红衣硬核闯关、爆炸吊桥、五路散弹、6 种飞鹰胶囊武器与 30 命秘籍",
+            Self::BattleCity => "FC 1985 / 90版像素复刻：26×26 半格碎砖、35 关、8 种道具与自建战场编辑器",
         }
     }
 
@@ -434,7 +437,7 @@ impl GameMode {
             Self::RabbitHome => {
                 "小兔在真 3D 森林木桥与草坡上自动向前奔跑。左下方向键或左右滑动控制走位，避开滚落的橡果与河水；右下角「跳跃」支持二段跳，「翻滚」可前空翻加速并撞碎木箱，一路收集胡萝卜回到山顶发光蘑菇树屋！"
             }
-            Self::Gatefront | Self::GatefrontWeb => {
+            Self::Gatefront => {
                 "左右滑动屏幕或按 A/D 控制蓝隼机甲小队，自动开火射击并翻转红门为增益绿门。贴近红圈边缘可触发极限闪避火力过载，蓄满右下角释放火力支援轰炸首领双肩炮与胸口蓝核！"
             }
             Self::PolyBridge => {
@@ -463,6 +466,9 @@ impl GameMode {
             }
             Self::Contra => {
                 "左下虚拟摇杆（或 WASD/方向键）八向移动与瞄准，右下「开火/跳跃/下跳」操作；经典 3 命与秘籍 30 命随时切换，打爆空中飞鹰胶囊捡取 S/M/L/F/R/B 强力武器！"
+            }
+            Self::BattleCity => {
+                "左侧大号十字键或摇杆（可随时切换）平滑移动，右侧大红按钮开火（支持开启连发 AUTO）；吃五角星升至 Lv3 破钢墙，钢化铲子保护老鹰基地，还有 90 加强版渡河小船与自建地图编辑器！"
             }
         }
     }
@@ -3960,6 +3966,7 @@ struct Session {
     angry_birds: angry_birds_game::AngryBirdsGame,
     carrot_defense: carrot_defense_game::CarrotDefenseGame,
     contra: contra_game::ContraGame,
+    battle_city: battle_city_game::BattleCityGame,
     contra_fire_timer: f32,
     contra_touch_jump: bool,
     contra_touch_drop: bool,
@@ -4149,6 +4156,7 @@ impl Session {
             angry_birds: angry_birds_game::AngryBirdsGame::new(load_angry_birds()),
             carrot_defense: carrot_defense_game::CarrotDefenseGame::new(load_carrot_defense()),
             contra: contra_game::ContraGame::new(load_contra()),
+            battle_city: battle_city_game::BattleCityGame::new(load_battle_city()),
             contra_fire_timer: 0.0,
             contra_touch_jump: false,
             contra_touch_drop: false,
@@ -4460,6 +4468,12 @@ impl Session {
             Ok("contra") | Ok("ct")
         ) {
             select_game(&mut session, GameMode::Contra);
+        }
+        if matches!(
+            std::env::var("MAGNET_START_GAME").as_deref(),
+            Ok("battlecity") | Ok("battle_city") | Ok("bc")
+        ) {
+            select_game(&mut session, GameMode::BattleCity);
         }
         if std::env::var("MAGNET_START_GAME").as_deref() == Ok("fruit") {
             select_game(&mut session, GameMode::FruitNinja);
@@ -4826,6 +4840,19 @@ impl Session {
             eprintln!("Could not save Contra: {error}");
         }
     }
+    fn persist_battle_city(&self) {
+        let path = save_directory().join("battle-city-v1.json");
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            fs::create_dir_all(path.parent().ok_or("missing save directory")?)?;
+            let temp = path.with_extension("tmp");
+            fs::write(&temp, serde_json::to_vec_pretty(&self.battle_city.save)?)?;
+            fs::rename(temp, path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not save BattleCity: {error}");
+        }
+    }
     fn reset_run(&mut self) {
         if let Some(r) = self.runner.take() {
             self.work.world = r.before;
@@ -4920,25 +4947,6 @@ fn island_base_intact(work: &Work) -> bool {
 }
 
 fn launch_game(s: &mut Session, mode: GameMode) {
-    #[cfg(not(test))]
-    if mode == GameMode::GatefrontWeb
-        && std::env::var_os("MAGNET_OFFSCREEN_CAPTURE").is_none()
-        && std::env::var_os("MAGNET_QA_NO_WEBVIEW").is_none()
-    {
-        match crate::web_game::open_gatefront() {
-            Ok(()) => {
-                s.library_open = true;
-                s.message = "已启动「枪火军团 · WebGL版」全离线网页版。".into();
-                return;
-            }
-            Err(error) => {
-                eprintln!("Gatefront offline WebView failed: {error}");
-                s.message = format!("离线 WebGL 启动失败，已回退原生版本：{error}");
-                select_game(s, GameMode::Gatefront);
-                return;
-            }
-        }
-    }
     select_game(s, mode);
 }
 
@@ -5045,7 +5053,6 @@ fn select_game(s: &mut Session, mode: GameMode) {
             | GameMode::Tangram
             | GameMode::RabbitHome
             | GameMode::Gatefront
-            | GameMode::GatefrontWeb
             | GameMode::PolyBridge
             | GameMode::BadPiggies
             | GameMode::Townscaper
@@ -5054,7 +5061,8 @@ fn select_game(s: &mut Session, mode: GameMode) {
             | GameMode::MathOdyssey
             | GameMode::AngryBirds
             | GameMode::CarrotDefense
-            | GameMode::Contra => Work::default(),
+            | GameMode::Contra
+            | GameMode::BattleCity => Work::default(),
             GameMode::Breakout => Work::default(),
             GameMode::ElementLab => Work::default(),
             GameMode::LightPath => Work::default(),
@@ -5241,6 +5249,13 @@ fn load_carrot_defense() -> carrot_defense_game::CdSave {
 }
 fn load_contra() -> contra_game::ContraSave {
     let path = save_directory().join("contra-v1.json");
+    fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+fn load_battle_city() -> battle_city_game::BattleCitySave {
+    let path = save_directory().join("battle-city-v1.json");
     fs::read(&path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -5557,6 +5572,7 @@ enum Action {
     AngryBirds(angry_birds_ui::AngryBirdsAction),
     CarrotDefense(carrot_defense_ui::CarrotDefenseAction),
     Contra(contra_ui::ContraAction),
+    BattleCity(battle_city_ui::BattleCityAction),
     Finish,
     ToggleEditor,
 }
@@ -6031,7 +6047,6 @@ fn game_sounds(
             s.gatefront.screen == gatefront_game::GatefrontScreen::Victory,
             false,
         ),
-        GameMode::GatefrontWeb => (0, 0, false, 0, false, false),
         GameMode::PolyBridge => {
             let sim_stars = s.poly_bridge.sim.as_ref().map(|x| x.earned_stars).unwrap_or(0);
             let done = s.poly_bridge.sim.as_ref().is_some_and(|x| x.outcome == poly_bridge_game::SimOutcome::Victory);
@@ -6094,6 +6109,14 @@ fn game_sounds(
                 contra_game::ContraOutcome::StageClear
                     | contra_game::ContraOutcome::CampaignVictory
             ),
+            false,
+        ),
+        GameMode::BattleCity => (
+            u64::from(s.battle_city.score),
+            s.battle_city.lives,
+            s.battle_city.screen == battle_city_game::BcScreen::GameOver,
+            0,
+            s.battle_city.screen == battle_city_game::BcScreen::StageClear,
             false,
         ),
         GameMode::FruitNinja => (
@@ -6280,11 +6303,15 @@ pub fn run() {
         .init_resource::<GameSoundState>()
         .init_resource::<BreakoutPointer>()
         .init_resource::<contra_ui::ContraInputState>()
+        .init_resource::<battle_city_ui::BattleCityInputState>()
         .add_plugins(plugins.set(bevy::render::texture::ImagePlugin::default_nearest()))
         .add_systems(Startup, (setup, setup_descent, setup_gold, setup_forest, magcube_ui::setup_magcube_assets, gatefront_ui::setup_gatefront_assets, poly_bridge_ui::setup_poly_bridge_assets, bad_piggies_ui::setup_bad_piggies_assets, townscaper_ui::setup_townscaper_assets, world_of_goo_ui::setup_world_of_goo_assets, mecha_survivor_ui::setup_mecha_survivor_assets, math_odyssey_ui::setup_math_odyssey_assets, angry_birds_ui::setup_angry_birds_assets, carrot_defense_ui::setup_carrot_defense_assets, contra_ui::setup_contra_assets))
+        .add_systems(Startup, battle_city_ui::setup_battle_city_assets)
         .add_systems(Update, forest_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, gold_input.before(rebuild_ui).after(buttons))
         .add_systems(Update, descent_input.before(rebuild_ui).after(buttons))
+        .add_systems(Update, battle_city_ui::battle_city_input.before(rebuild_ui).after(buttons))
+        .add_systems(Update, global_escape_back.before(rebuild_ui).after(buttons))
         .add_systems(
             Update,
             (
@@ -6308,7 +6335,6 @@ pub fn run() {
                     tank_key_input,
                     breakout_key_input,
                     garden_key_input,
-                    courier_key_input,
                     rabbit_runner_input,
                     gatefront_ui::gatefront_input,
                     poly_bridge_ui::poly_bridge_input,
@@ -6353,7 +6379,7 @@ pub fn run() {
                 world_input,
                 magcube_ui::magcube_world_input,
                 tangram_drag_input,
-                (sync_tangram_images, math_odyssey_ui::sync_math_odyssey_canvas, angry_birds_ui::sync_angry_birds_canvas, carrot_defense_ui::sync_carrot_defense_canvas, contra_ui::sync_contra_canvas).chain(),
+                (sync_tangram_images, math_odyssey_ui::sync_math_odyssey_canvas, angry_birds_ui::sync_angry_birds_canvas, carrot_defense_ui::sync_carrot_defense_canvas, contra_ui::sync_contra_canvas, battle_city_ui::sync_battle_city_canvas).chain(),
                 (tick, game_sounds).chain(),
                 (sync_game_orientation, layout_camera).chain(),
                 (
@@ -6482,26 +6508,260 @@ fn garden_key_input(keys: Res<ButtonInput<KeyCode>>, mut s: ResMut<Session>) {
     if keys.just_pressed(KeyCode::KeyC) {
         changed |= s.garden.collect_all() > 0;
     }
-    if keys.just_pressed(KeyCode::Escape) && s.garden.shovel {
-        s.garden.toggle_shovel();
-        changed = true;
-    }
     if changed {
         s.ui_dirty = true;
     }
 }
 
-fn courier_key_input(keys: Res<ButtonInput<KeyCode>>, mut s: ResMut<Session>) {
-    if s.mode != GameMode::SpaceCourier || s.library_open || s.help_open {
-        return;
+fn go_library(s: &mut Session) {
+    s.help_open = false;
+    s.magnet_modes_open = false;
+    s.reset_run();
+    s.library_open = true;
+    s.build = false;
+    s.editor_open = false;
+    s.world_dirty = true;
+    s.ui_dirty = true;
+    s.message = "选择一个想玩的小游戏吧".into();
+}
+
+fn handle_escape_back(s: &mut Session, forest: &mut ForestTrain) -> bool {
+    if s.library_open {
+        return false;
     }
-    if keys.just_pressed(KeyCode::Escape) {
-        s.reset_run();
-        s.library_open = true;
-        s.build = false;
-        s.editor_open = false;
-        s.message = "选择一个想玩的小游戏吧".into();
+    if s.help_open {
+        s.help_open = false;
         s.ui_dirty = true;
+        return true;
+    }
+    if s.magnet_modes_open {
+        s.magnet_modes_open = false;
+        s.library_open = true;
+        s.ui_dirty = true;
+        return true;
+    }
+    match s.mode {
+        GameMode::BattleCity => {
+            if s.battle_city.screen == battle_city_game::BcScreen::Title {
+                battle_city_ui::apply_battle_city_action(
+                    s,
+                    battle_city_ui::BattleCityAction::BackToLibrary,
+                );
+            } else {
+                battle_city_ui::apply_battle_city_action(
+                    s,
+                    battle_city_ui::BattleCityAction::BackToTitle,
+                );
+            }
+        }
+        GameMode::Contra => {
+            if s.contra.screen == contra_game::ContraScreen::Title {
+                contra_ui::apply_contra_action(s, contra_ui::ContraAction::BackToLibrary);
+            } else {
+                contra_ui::apply_contra_action(s, contra_ui::ContraAction::BackToTitle);
+            }
+        }
+        GameMode::CarrotDefense => match s.carrot_defense.screen {
+            carrot_defense_game::CdScreen::LevelSelect => {
+                carrot_defense_ui::apply_carrot_defense_action(
+                    s,
+                    carrot_defense_ui::CarrotDefenseAction::BackToLibrary,
+                );
+            }
+            carrot_defense_game::CdScreen::Battle if s.carrot_defense.menu_open => {
+                carrot_defense_ui::apply_carrot_defense_action(
+                    s,
+                    carrot_defense_ui::CarrotDefenseAction::CloseMenu,
+                );
+            }
+            carrot_defense_game::CdScreen::Battle => {
+                carrot_defense_ui::apply_carrot_defense_action(
+                    s,
+                    carrot_defense_ui::CarrotDefenseAction::BackToLevels,
+                );
+            }
+        },
+        GameMode::AngryBirds => match s.angry_birds.screen {
+            angry_birds_game::AbScreen::LevelSelect => {
+                angry_birds_ui::apply_angry_birds_action(
+                    s,
+                    angry_birds_ui::AngryBirdsAction::BackToLibrary,
+                );
+            }
+            angry_birds_game::AbScreen::Battle => {
+                angry_birds_ui::apply_angry_birds_action(
+                    s,
+                    angry_birds_ui::AngryBirdsAction::BackToLevels,
+                );
+            }
+        },
+        GameMode::MathOdyssey => match s.math_odyssey.screen {
+            math_odyssey_game::MoScreen::Map => {
+                math_odyssey_ui::apply_math_odyssey_action(
+                    s,
+                    math_odyssey_ui::MathOdysseyAction::BackToLibrary,
+                );
+            }
+            math_odyssey_game::MoScreen::Lesson if s.math_odyssey.show_secret_modal => {
+                math_odyssey_ui::apply_math_odyssey_action(
+                    s,
+                    math_odyssey_ui::MathOdysseyAction::ToggleSecretModal,
+                );
+            }
+            _ => {
+                math_odyssey_ui::apply_math_odyssey_action(
+                    s,
+                    math_odyssey_ui::MathOdysseyAction::GoMap,
+                );
+            }
+        },
+        GameMode::MechaSurvivor => {
+            mecha_survivor_ui::apply_mecha_survivor_action(
+                s,
+                mecha_survivor_ui::MechaSurvivorAction::BackToLibrary,
+            );
+        }
+        GameMode::Gatefront => {
+            if s.gatefront.modal != gatefront_game::GatefrontModal::None {
+                gatefront_ui::apply_gatefront_action(
+                    s,
+                    gatefront_ui::GatefrontAction::CloseModal,
+                );
+            } else if s.gatefront.screen == gatefront_game::GatefrontScreen::Hangar {
+                gatefront_ui::apply_gatefront_action(
+                    s,
+                    gatefront_ui::GatefrontAction::BackToLibrary,
+                );
+            } else {
+                gatefront_ui::apply_gatefront_action(
+                    s,
+                    gatefront_ui::GatefrontAction::SaveAndExit,
+                );
+            }
+        }
+        GameMode::PolyBridge => {
+            if s.poly_bridge.level_drawer_open {
+                poly_bridge_ui::apply_poly_bridge_action(
+                    s,
+                    poly_bridge_ui::PolyBridgeAction::ToggleLevels,
+                );
+            } else if s.poly_bridge.is_simulating() {
+                poly_bridge_ui::apply_poly_bridge_action(
+                    s,
+                    poly_bridge_ui::PolyBridgeAction::StopSim,
+                );
+            } else {
+                poly_bridge_ui::apply_poly_bridge_action(
+                    s,
+                    poly_bridge_ui::PolyBridgeAction::BackToLibrary,
+                );
+            }
+        }
+        GameMode::BadPiggies => {
+            if s.bad_piggies.level_drawer_open {
+                bad_piggies_ui::apply_bad_piggies_action(
+                    s,
+                    bad_piggies_ui::BadPiggiesAction::ToggleLevels,
+                );
+            } else if s.bad_piggies.is_simulating() {
+                bad_piggies_ui::apply_bad_piggies_action(
+                    s,
+                    bad_piggies_ui::BadPiggiesAction::StopSim,
+                );
+            } else {
+                bad_piggies_ui::apply_bad_piggies_action(
+                    s,
+                    bad_piggies_ui::BadPiggiesAction::BackToLibrary,
+                );
+            }
+        }
+        GameMode::Townscaper => {
+            if s.townscaper.photo_mode {
+                townscaper_ui::apply_townscaper_action(
+                    s,
+                    townscaper_ui::TownscaperAction::TogglePhoto,
+                );
+            } else {
+                townscaper_ui::apply_townscaper_action(
+                    s,
+                    townscaper_ui::TownscaperAction::BackToLibrary,
+                );
+            }
+        }
+        GameMode::WorldOfGoo => {
+            if s.world_of_goo.level_drawer_open {
+                world_of_goo_ui::apply_world_of_goo_action(
+                    s,
+                    world_of_goo_ui::WorldOfGooAction::ToggleLevels,
+                );
+            } else {
+                world_of_goo_ui::apply_world_of_goo_action(
+                    s,
+                    world_of_goo_ui::WorldOfGooAction::BackToLibrary,
+                );
+            }
+        }
+        GameMode::BubbleBomber => {
+            if s.bnb.screen == bnb_game::BnbScreen::Playing {
+                s.bnb.open_lobby();
+                s.ui_dirty = true;
+            } else {
+                go_library(s);
+            }
+        }
+        GameMode::GardenDefense => {
+            if s.garden.shovel {
+                s.garden.toggle_shovel();
+                s.ui_dirty = true;
+            } else if s.garden.screen != garden_game::GardenScreen::Battle {
+                s.garden.screen = garden_game::GardenScreen::Battle;
+                s.ui_dirty = true;
+            } else {
+                go_library(s);
+            }
+        }
+        GameMode::Math => {
+            if s.math.choosing_level {
+                s.math.choosing_level = false;
+                s.ui_dirty = true;
+            } else {
+                go_library(s);
+            }
+        }
+        GameMode::ForestTrain => {
+            forest.pause_if_running();
+            go_library(s);
+        }
+        _ => go_library(s),
+    }
+    true
+}
+
+fn is_android_back_event(ev: &bevy::input::keyboard::KeyboardInput) -> bool {
+    ev.state == bevy::input::ButtonState::Pressed
+        && !ev.repeat
+        && (matches!(
+            ev.logical_key,
+            bevy::input::keyboard::Key::BrowserBack | bevy::input::keyboard::Key::GoBack
+        ) || matches!(
+            ev.key_code,
+            KeyCode::BrowserBack
+                | KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Android(4))
+        ))
+}
+
+fn global_escape_back(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut key_events: EventReader<bevy::input::keyboard::KeyboardInput>,
+    mut s: ResMut<Session>,
+    mut forest: ResMut<ForestTrain>,
+) {
+    let android_back = key_events.read().any(is_android_back_event);
+    if keys.just_pressed(KeyCode::Escape)
+        || keys.just_pressed(KeyCode::BrowserBack)
+        || android_back
+    {
+        handle_escape_back(&mut s, &mut forest);
     }
 }
 
@@ -7443,7 +7703,7 @@ fn layout_camera(
     let Ok((cam_entity, mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
-    if s.mode == GameMode::RabbitHome || s.mode == GameMode::Gatefront || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra {
+    if s.mode == GameMode::RabbitHome || s.mode == GameMode::Gatefront || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra || s.mode == GameMode::BattleCity {
         for mut sun_vis in &mut main_sun {
             *sun_vis = Visibility::Hidden;
         }
@@ -7681,6 +7941,15 @@ fn layout_camera(
     }
     if s.mode == GameMode::Contra && !s.library_open {
         contra_ui::update_contra_camera(
+            &mut camera,
+            &mut projection,
+            &mut transform,
+            &mut ambient,
+        );
+        return;
+    }
+    if s.mode == GameMode::BattleCity && !s.library_open {
+        battle_city_ui::update_battle_city_camera(
             &mut camera,
             &mut projection,
             &mut transform,
@@ -8218,7 +8487,6 @@ fn rebuild_world(
                     | GameMode::Tangram
                     | GameMode::RabbitHome
                     | GameMode::Gatefront
-                    | GameMode::GatefrontWeb
                     | GameMode::PolyBridge
                     | GameMode::BadPiggies
                     | GameMode::Townscaper
@@ -8228,6 +8496,7 @@ fn rebuild_world(
                     | GameMode::AngryBirds
                     | GameMode::CarrotDefense
                     | GameMode::Contra
+                    | GameMode::BattleCity
                     | GameMode::FreeBuild
                     | GameMode::CrystalGarden
             ) {
@@ -8248,7 +8517,7 @@ fn rebuild_world(
         spawn_rabbit_home_3d_scene(&mut commands, &s.rabbit_home, &art.rabbit_3d, &mut meshes, &mut materials);
         return;
     }
-    if s.mode == GameMode::Gatefront || s.mode == GameMode::GatefrontWeb || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra {
+    if s.mode == GameMode::Gatefront || s.mode == GameMode::PolyBridge || s.mode == GameMode::BadPiggies || s.mode == GameMode::Townscaper || s.mode == GameMode::WorldOfGoo || s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra || s.mode == GameMode::BattleCity {
         return;
     }
     if s.mode == GameMode::Tetris {
@@ -9409,7 +9678,7 @@ fn tick(
         }
         return;
     }
-    if s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra {
+    if s.mode == GameMode::MechaSurvivor || s.mode == GameMode::MathOdyssey || s.mode == GameMode::AngryBirds || s.mode == GameMode::CarrotDefense || s.mode == GameMode::Contra || s.mode == GameMode::BattleCity {
         return;
     }
     if s.mode == GameMode::FruitNinja {
@@ -10202,7 +10471,7 @@ fn bomber_key_input(keys: Res<ButtonInput<KeyCode>>, mut s: ResMut<Session>) {
         return;
     }
     let mut changed = false;
-    if keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::KeyP) {
+    if keys.just_pressed(KeyCode::KeyP) {
         if !s.bomber.failed && !s.bomber.won {
             s.bomber.paused = !s.bomber.paused;
         }
@@ -10685,6 +10954,7 @@ fn normalize_game_buttons(
             | GameMode::AngryBirds
             | GameMode::CarrotDefense
             | GameMode::Contra
+            | GameMode::BattleCity
     ) && !session.library_open
     {
         return;
@@ -12564,6 +12834,9 @@ fn buttons(
             Action::Contra(a) => {
                 contra_ui::apply_contra_action(&mut s, a);
             }
+            Action::BattleCity(a) => {
+                battle_city_ui::apply_battle_city_action(&mut s, a);
+            }
             Action::ToggleFreeBuildTop => {
                 if s.mode == GameMode::FreeBuild {
                     s.freebuild_v2.apply(freebuild_v2::FbAction::ToggleTopView);
@@ -13691,9 +13964,10 @@ fn rebuild_ui(
         Option<Res<angry_birds_ui::AngryBirdsAssets>>,
         Option<Res<carrot_defense_ui::CarrotDefenseAssets>>,
         Option<Res<contra_ui::ContraAssets>>,
+        Option<Res<battle_city_ui::BattleCityAssets>>,
     ),
 ) {
-    let (gf_assets, pb_assets, bp_assets, wog_assets, ms_assets, mo_assets, ab_assets, cd_assets, ct_assets) = extra_assets;
+    let (gf_assets, pb_assets, bp_assets, wog_assets, ms_assets, mo_assets, ab_assets, cd_assets, ct_assets, bc_assets) = extra_assets;
     if !s.ui_dirty && !layout.is_changed() {
         return;
     }
@@ -14067,6 +14341,17 @@ fn rebuild_ui(
     }
     if s.mode == GameMode::Contra {
         contra_ui::contra_ui(&mut commands, &s, &art, ct_assets.as_deref());
+        return;
+    }
+    if s.mode == GameMode::BattleCity {
+        battle_city_ui::battle_city_ui(
+            &mut commands,
+            &s,
+            &art,
+            bc_assets.as_deref(),
+            layout.width / ui_scale.0,
+            layout.height / ui_scale.0,
+        );
         return;
     }
     if s.mode == GameMode::Snake {
@@ -25547,14 +25832,6 @@ fn library_icon(parent: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                     block(icon, 20., 30., 32., 9., 4., cyan);
                     block(icon, 12., 48., 48., 12., 4., Color::srgb(0.82, 0.16, 0.20));
                 }
-                GameMode::GatefrontWeb => {
-                    let gold = Color::srgb(0.98, 0.75, 0.14);
-                    let cyan = Color::srgb(0.22, 0.86, 1.0);
-                    block(icon, 14., 16., 44., 38., 12., Color::srgb(0.08, 0.22, 0.44));
-                    block(icon, 20., 22., 32., 18., 4., cyan);
-                    block(icon, 26., 27., 20., 8., 2., Color::srgb(0.06, 0.14, 0.28));
-                    block(icon, 18., 46., 36., 8., 4., gold);
-                }
                 GameMode::PolyBridge => {
                     let wood = Color::srgb(0.84, 0.60, 0.34);
                     let road = Color::srgb(0.24, 0.28, 0.33);
@@ -25646,6 +25923,19 @@ fn library_icon(parent: &mut ChildSpawnerCommands, art: &Art, mode: GameMode) {
                     block(icon, 19., 22., 16., 5., 2., brow);
                     block(icon, 36., 22., 16., 5., 2., brow);
                     block(icon, 32., 36., 16., 9., 4., beak);
+                }
+                GameMode::BattleCity => {
+                    let gold = Color::srgb(0.95, 0.72, 0.16);
+                    let gold_hi = Color::srgb(1.0, 0.90, 0.48);
+                    let dark = Color::srgb(0.46, 0.28, 0.04);
+                    // Pixel treads
+                    block(icon, 16., 18., 10., 40., 3., dark);
+                    block(icon, 46., 18., 10., 40., 3., dark);
+                    // Chassis & turret
+                    block(icon, 24., 22., 24., 32., 4., gold);
+                    block(icon, 28., 28., 16., 18., 6., gold_hi);
+                    // Upward cannon barrel
+                    block(icon, 33., 8., 6., 24., 2., gold_hi);
                 }
                 GameMode::Contra => {
                     let red = Color::srgb(0.92, 0.20, 0.16);
@@ -26042,7 +26332,6 @@ fn sync_game_orientation(
             | GameMode::RabbitHome
             | GameMode::BubbleBomber
             | GameMode::Gatefront
-            | GameMode::GatefrontWeb
             | GameMode::PolyBridge
             | GameMode::BadPiggies
             | GameMode::Townscaper
@@ -26052,6 +26341,7 @@ fn sync_game_orientation(
             | GameMode::AngryBirds
             | GameMode::CarrotDefense
             | GameMode::Contra
+            | GameMode::BattleCity
     ) && !s.library_open;
     // Lock orientation by default: only the few portrait-native games use portrait;
     // everything else (including the game library) stays locked to landscape.
@@ -26308,6 +26598,200 @@ mod bomber_multitouch_tests {
 }
 
 #[cfg(test)]
+mod contra_multitouch_tests {
+    use super::*;
+    use bevy::input::{
+        InputPlugin,
+        touch::{TouchInput, TouchPhase},
+    };
+    use bevy::window::WindowResolution;
+
+    fn make_contra_app() -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins(InputPlugin)
+            .init_resource::<Time>()
+            .init_resource::<contra_ui::ContraInputState>()
+            .add_systems(Update, contra_ui::contra_input);
+        let mut session = Session::new();
+        session.mode = GameMode::Contra;
+        session.library_open = false;
+        session.contra.start_stage(0);
+        session.contra.save.auto_fire = false;
+        session.contra.enemies.clear();
+        session.contra.hero.x = 200.0;
+        session.contra.hero.y = 470.0;
+        session.contra.hero.grounded = true;
+        session.ui_dirty = false;
+        app.insert_resource(session);
+
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    resolution: WindowResolution::new(844.0, 390.0)
+                        .with_scale_factor_override(3.0),
+                    ..default()
+                },
+                PrimaryWindow,
+            ))
+            .id();
+        app.world_mut().spawn((
+            contra_ui::CtStickBase,
+            ComputedNode {
+                size: Vec2::splat(360.0),
+                ..default()
+            },
+            GlobalTransform::from_translation(Vec3::new(220.0, 950.0, 0.0)),
+        ));
+        app.world_mut().spawn((
+            contra_ui::CtJumpBtn,
+            ComputedNode {
+                size: Vec2::splat(260.0),
+                ..default()
+            },
+            GlobalTransform::from_translation(Vec3::new(2050.0, 960.0, 0.0)),
+        ));
+        app.world_mut().spawn((
+            contra_ui::CtFireBtn,
+            ComputedNode {
+                size: Vec2::splat(320.0),
+                ..default()
+            },
+            GlobalTransform::from_translation(Vec3::new(2340.0, 940.0, 0.0)),
+        ));
+        app.world_mut().spawn((
+            contra_ui::CtDropBtn,
+            ComputedNode {
+                size: Vec2::splat(180.0),
+                ..default()
+            },
+            GlobalTransform::from_translation(Vec3::new(2080.0, 720.0, 0.0)),
+        ));
+        (app, window)
+    }
+
+    #[test]
+    fn multitouch_run_jump_fire_and_repeat_jump_at_android_dpi() {
+        let (mut app, window) = make_contra_app();
+        let send = |app: &mut App, id, phase, position| {
+            app.world_mut().send_event(TouchInput {
+                window,
+                id,
+                phase,
+                position,
+                force: None,
+            });
+        };
+        let step_16ms = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(16));
+            app.update();
+        };
+
+        // Action 1: Finger 1 starts running right on the right rim of the visible stick (3x DPI)
+        send(&mut app, 1, TouchPhase::Started, Vec2::new(220.0 / 3.0 + 45.0, 950.0 / 3.0));
+        step_16ms(&mut app);
+        {
+            let s = app.world().resource::<Session>();
+            let st = app.world().resource::<contra_ui::ContraInputState>();
+            assert!(s.contra.hero.vx > 200.0, "expected run right, vx={}", s.contra.hero.vx);
+            assert_eq!(st.stick_touch, Some(1));
+            assert!(!s.ui_dirty, "joystick touch should not rebuild UI");
+        }
+
+        // Action 2: While Finger 1 is still held, Finger 2 taps Jump
+        send(&mut app, 2, TouchPhase::Started, Vec2::new(2050.0 / 3.0, 960.0 / 3.0));
+        step_16ms(&mut app);
+        {
+            let s = app.world().resource::<Session>();
+            let st = app.world().resource::<contra_ui::ContraInputState>();
+            assert!(s.contra.hero.jumping && s.contra.hero.vy < -600.0, "expected jump, jumping={} vy={}", s.contra.hero.jumping, s.contra.hero.vy);
+            assert!(s.contra.hero.vx > 200.0, "must keep running right while jumping, vx={}", s.contra.hero.vx);
+            assert_eq!(st.stick_touch, Some(1));
+            assert_eq!(st.jump_touch, Some(2));
+            assert!(!s.ui_dirty, "jump tap must not rebuild UI");
+        }
+
+        // Action 3: While Finger 1 is still held mid-air, release Jump and press Fire with Finger 3
+        send(&mut app, 2, TouchPhase::Ended, Vec2::new(2050.0 / 3.0, 960.0 / 3.0));
+        send(&mut app, 3, TouchPhase::Started, Vec2::new(2340.0 / 3.0, 940.0 / 3.0));
+        step_16ms(&mut app);
+        {
+            let s = app.world().resource::<Session>();
+            let st = app.world().resource::<contra_ui::ContraInputState>();
+            assert!(!s.contra.bullets.is_empty(), "must fire mid-air while running");
+            assert!(s.contra.hero.vx > 200.0, "must keep running right while firing, vx={}", s.contra.hero.vx);
+            assert_eq!(st.stick_touch, Some(1));
+            assert_eq!(st.fire_touch, Some(3));
+            assert!(!s.ui_dirty, "fire hold must not rebuild UI");
+        }
+
+        // Action 4: Keep Finger 1 held until landing, then tap Jump a SECOND time with Finger 4
+        let mut landed = false;
+        for _ in 0..70 {
+            step_16ms(&mut app);
+            if app.world().resource::<Session>().contra.hero.grounded {
+                landed = true;
+                break;
+            }
+        }
+        assert!(landed, "hero should land within 70 frames");
+        send(&mut app, 4, TouchPhase::Started, Vec2::new(2050.0 / 3.0, 960.0 / 3.0));
+        step_16ms(&mut app);
+        {
+            let s = app.world().resource::<Session>();
+            assert!(s.contra.hero.jumping && s.contra.hero.vy < -600.0, "second jump failed while holding stick: jumping={} vy={}", s.contra.hero.jumping, s.contra.hero.vy);
+            assert!(s.contra.hero.vx > 200.0, "must keep running on second jump, vx={}", s.contra.hero.vx);
+            assert!(!s.ui_dirty, "second jump must not rebuild UI");
+        }
+
+        // Action 5: Release Finger 1 -> hero stops horizontal run
+        send(&mut app, 1, TouchPhase::Ended, Vec2::new(220.0 / 3.0 + 45.0, 950.0 / 3.0));
+        step_16ms(&mut app);
+        {
+            let s = app.world().resource::<Session>();
+            let st = app.world().resource::<contra_ui::ContraInputState>();
+            assert_eq!(st.stick_touch, None);
+            assert!(s.contra.hero.vx.abs() < 1.0, "expected stop after stick release, vx={}", s.contra.hero.vx);
+        }
+    }
+
+    #[test]
+    fn keyboard_run_diagonal_jump_and_fire_together() {
+        use bevy::input::ButtonState;
+        use bevy::input::keyboard::{Key, KeyboardInput};
+
+        let (mut app, window) = make_contra_app();
+        for (key_code, logical_key) in [
+            (KeyCode::KeyD, Key::Character("d".into())),
+            (KeyCode::KeyW, Key::Character("w".into())),
+            (KeyCode::Space, Key::Space),
+            (KeyCode::KeyJ, Key::Character("j".into())),
+        ] {
+            app.world_mut().send_event(KeyboardInput {
+                key_code,
+                logical_key,
+                state: ButtonState::Pressed,
+                text: None,
+                repeat: false,
+                window,
+            });
+        }
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(16));
+        app.update();
+
+        let s = app.world().resource::<Session>();
+        assert!(s.contra.hero.jumping && s.contra.hero.vy < -600.0, "vy={}", s.contra.hero.vy);
+        assert!(s.contra.hero.vx > 250.0, "vx={}", s.contra.hero.vx);
+        assert!(s.contra.hero.aim_x > 0.5 && s.contra.hero.aim_y < -0.5, "aim=({}, {})", s.contra.hero.aim_x, s.contra.hero.aim_y);
+        assert!(!s.contra.bullets.is_empty(), "should fire while running diagonally and jumping");
+    }
+}
+
+#[cfg(test)]
 mod bomber_gameplay_tests {
     use super::*;
     fn empty_arena() -> BomberGame {
@@ -26452,5 +26936,201 @@ mod bomber_gameplay_tests {
         g.advance(0.02);
         assert!(g.clear_wait > 0.);
         assert_eq!(g.total_stars, 2);
+    }
+
+    #[test]
+    fn global_escape_steps_back_cleanly_across_games() {
+        let mut s = Session::new();
+        let mut forest = ForestTrain::default();
+
+        // Library open => no-op
+        s.library_open = true;
+        assert!(!handle_escape_back(&mut s, &mut forest));
+
+        // Help overlay closes first
+        s.library_open = false;
+        s.help_open = true;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(!s.help_open);
+
+        // Magnet modes sheet returns to library
+        s.magnet_modes_open = true;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(!s.magnet_modes_open && s.library_open);
+
+        // BattleCity: Playing -> Title -> Library
+        select_game(&mut s, GameMode::BattleCity);
+        s.battle_city.start_new_campaign(false, 0);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.battle_city.screen, battle_city_game::BcScreen::Title);
+        assert!(!s.library_open);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // Contra: Playing -> Title -> Library
+        select_game(&mut s, GameMode::Contra);
+        s.contra.screen = contra_game::ContraScreen::Playing;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.contra.screen, contra_game::ContraScreen::Title);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // CarrotDefense: Battle(menu) -> Battle -> LevelSelect -> Library
+        select_game(&mut s, GameMode::CarrotDefense);
+        s.carrot_defense.screen = carrot_defense_game::CdScreen::Battle;
+        s.carrot_defense.menu_open = true;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(!s.carrot_defense.menu_open);
+        assert_eq!(s.carrot_defense.screen, carrot_defense_game::CdScreen::Battle);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.carrot_defense.screen, carrot_defense_game::CdScreen::LevelSelect);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // AngryBirds: Battle -> LevelSelect -> Library
+        select_game(&mut s, GameMode::AngryBirds);
+        s.angry_birds.screen = angry_birds_game::AbScreen::Battle;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.angry_birds.screen, angry_birds_game::AbScreen::LevelSelect);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // MathOdyssey: Lesson(secret) -> Lesson -> Map -> Library
+        select_game(&mut s, GameMode::MathOdyssey);
+        s.math_odyssey.screen = math_odyssey_game::MoScreen::Lesson;
+        s.math_odyssey.show_secret_modal = true;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(!s.math_odyssey.show_secret_modal);
+        assert_eq!(s.math_odyssey.screen, math_odyssey_game::MoScreen::Lesson);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.math_odyssey.screen, math_odyssey_game::MoScreen::Map);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // MechaSurvivor: Hangar -> Library
+        select_game(&mut s, GameMode::MechaSurvivor);
+        s.mecha_survivor.open_hangar();
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // Gatefront: Modal -> Battle -> Hangar -> Library
+        select_game(&mut s, GameMode::Gatefront);
+        s.gatefront.screen = gatefront_game::GatefrontScreen::Battle;
+        s.gatefront.modal = gatefront_game::GatefrontModal::Help;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.gatefront.modal, gatefront_game::GatefrontModal::None);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.gatefront.screen, gatefront_game::GatefrontScreen::Hangar);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // PolyBridge & BadPiggies: Drawer -> Sim -> Build -> Library
+        select_game(&mut s, GameMode::PolyBridge);
+        s.poly_bridge.level_drawer_open = true;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(!s.poly_bridge.level_drawer_open);
+        s.poly_bridge.start_sim();
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(!s.poly_bridge.is_simulating());
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        select_game(&mut s, GameMode::BadPiggies);
+        s.bad_piggies.level_drawer_open = true;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(!s.bad_piggies.level_drawer_open);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // Townscaper: Photo -> Library
+        select_game(&mut s, GameMode::Townscaper);
+        s.townscaper.photo_mode = true;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(!s.townscaper.photo_mode);
+        assert!(!s.library_open);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // WorldOfGoo: Drawer -> Library
+        select_game(&mut s, GameMode::WorldOfGoo);
+        s.world_of_goo.level_drawer_open = true;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(!s.world_of_goo.level_drawer_open);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // BubbleBomber: Playing -> Lobby -> Library
+        select_game(&mut s, GameMode::BubbleBomber);
+        s.bnb.screen = bnb_game::BnbScreen::Playing;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.bnb.screen, bnb_game::BnbScreen::Lobby);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // GardenDefense: Shovel -> Chapters -> Battle -> Library
+        select_game(&mut s, GameMode::GardenDefense);
+        s.garden.shovel = true;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(!s.garden.shovel);
+        s.garden.screen = garden_game::GardenScreen::Chapters;
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert_eq!(s.garden.screen, garden_game::GardenScreen::Battle);
+        assert!(handle_escape_back(&mut s, &mut forest));
+        assert!(s.library_open);
+
+        // Single-layer games -> Library immediately
+        for mode in [GameMode::GoldRunner, GameMode::Descent, GameMode::Snake] {
+            select_game(&mut s, mode);
+            assert!(handle_escape_back(&mut s, &mut forest));
+            assert!(s.library_open, "{mode:?} should return to library on Escape");
+        }
+
+        // Android system Back gesture / virtual navigation Back key mapping
+        let make_ev = |key_code: KeyCode, logical_key: bevy::input::keyboard::Key, state: bevy::input::ButtonState, repeat: bool| {
+            bevy::input::keyboard::KeyboardInput {
+                key_code,
+                logical_key,
+                state,
+                text: None,
+                repeat,
+                window: Entity::PLACEHOLDER,
+            }
+        };
+        assert!(is_android_back_event(&make_ev(
+            KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Android(4)),
+            bevy::input::keyboard::Key::BrowserBack,
+            bevy::input::ButtonState::Pressed,
+            false,
+        )));
+        assert!(is_android_back_event(&make_ev(
+            KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
+            bevy::input::keyboard::Key::GoBack,
+            bevy::input::ButtonState::Pressed,
+            false,
+        )));
+        assert!(is_android_back_event(&make_ev(
+            KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Android(4)),
+            bevy::input::keyboard::Key::Unidentified(bevy::input::keyboard::NativeKey::Android(4)),
+            bevy::input::ButtonState::Pressed,
+            false,
+        )));
+        assert!(!is_android_back_event(&make_ev(
+            KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Android(4)),
+            bevy::input::keyboard::Key::BrowserBack,
+            bevy::input::ButtonState::Released,
+            false,
+        )));
+        assert!(!is_android_back_event(&make_ev(
+            KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Android(4)),
+            bevy::input::keyboard::Key::BrowserBack,
+            bevy::input::ButtonState::Pressed,
+            true,
+        )));
+        assert!(!is_android_back_event(&make_ev(
+            KeyCode::KeyA,
+            bevy::input::keyboard::Key::Character("a".into()),
+            bevy::input::ButtonState::Pressed,
+            false,
+        )));
     }
 }

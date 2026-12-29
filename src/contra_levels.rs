@@ -241,7 +241,7 @@ fn stage_1_jungle() -> StageDef {
     platforms.push(PlatformDef { x: 1170.0, y: 470.0, w: 540.0, h: 250.0, kind: PlatformKind::SolidGround, bridge_group: None, bridge_seg: 0 });
     platforms.push(PlatformDef { x: 1260.0, y: 340.0, w: 240.0, h: 24.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
     platforms.push(PlatformDef { x: 1520.0, y: 245.0, w: 180.0, h: 24.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
-    platforms.push(PlatformDef { x: 1710.0, y: 585.0, w: 340.0, h: 135.0, kind: PlatformKind::Water, bridge_group: None, bridge_seg: 0 });
+    platforms.push(PlatformDef { x: 1710.0, y: 550.0, w: 340.0, h: 170.0, kind: PlatformKind::Water, bridge_group: None, bridge_seg: 0 });
     platforms.push(PlatformDef { x: 1760.0, y: 430.0, w: 240.0, h: 24.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
     // Bridge #2
     platforms.push(PlatformDef { x: 2050.0, y: 470.0, w: 300.0, h: 250.0, kind: PlatformKind::SolidGround, bridge_group: None, bridge_seg: 0 });
@@ -307,13 +307,13 @@ fn build_horiz_stage(
     let mut platforms = Vec::new();
     let world_w = 3680.0 + idx as f32 * 80.0;
     // Varied multi-tier run-and-gun stretches + exploding bridges + water/pit gaps
-    platforms.push(PlatformDef { x: 0.0, y: 500.0, w: 720.0, h: 220.0, kind: PlatformKind::SolidGround, bridge_group: None, bridge_seg: 0 });
-    platforms.push(PlatformDef { x: 260.0, y: 375.0, w: 260.0, h: 24.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
-    add_bridge(&mut platforms, 720.0, 500.0, 4, 100.0, 0);
+    platforms.push(PlatformDef { x: 0.0, y: 470.0, w: 720.0, h: 250.0, kind: PlatformKind::SolidGround, bridge_group: None, bridge_seg: 0 });
+    platforms.push(PlatformDef { x: 260.0, y: 350.0, w: 260.0, h: 24.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
+    add_bridge(&mut platforms, 720.0, 470.0, 4, 100.0, 0);
     platforms.push(PlatformDef { x: 1120.0, y: 470.0, w: 680.0, h: 250.0, kind: PlatformKind::SolidGround, bridge_group: None, bridge_seg: 0 });
     platforms.push(PlatformDef { x: 1240.0, y: 340.0, w: 240.0, h: 24.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
     platforms.push(PlatformDef { x: 1510.0, y: 250.0, w: 220.0, h: 24.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
-    platforms.push(PlatformDef { x: 1800.0, y: 590.0, w: 300.0, h: 130.0, kind: PlatformKind::Water, bridge_group: None, bridge_seg: 0 });
+    platforms.push(PlatformDef { x: 1800.0, y: 555.0, w: 300.0, h: 165.0, kind: PlatformKind::Water, bridge_group: None, bridge_seg: 0 });
     platforms.push(PlatformDef { x: 1840.0, y: 430.0, w: 220.0, h: 24.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
     platforms.push(PlatformDef { x: 2100.0, y: 490.0, w: 460.0, h: 230.0, kind: PlatformKind::SolidGround, bridge_group: None, bridge_seg: 0 });
     add_bridge(&mut platforms, 2560.0, 490.0, 3, 96.0, 1);
@@ -356,7 +356,7 @@ fn build_horiz_stage(
         world_w,
         world_h: DESIGN_H,
         spawn_x: 170.0,
-        spawn_y: 460.0,
+        spawn_y: 430.0,
         boss_kind,
         boss_hp,
         boss_x: world_w - 290.0,
@@ -379,18 +379,18 @@ fn stage_2_base() -> StageDef {
 
 fn stage_3_waterfall() -> StageDef {
     // Classic vertical upward climbing stage!
-    let world_h = 2200.0;
+    let world_h = 2020.0;
     let mut platforms = vec![
-        PlatformDef { x: 0.0, y: world_h - 140.0, w: DESIGN_W, h: 140.0, kind: PlatformKind::SolidGround, bridge_group: None, bridge_seg: 0 },
+        PlatformDef { x: 0.0, y: 1880.0, w: DESIGN_W, h: 140.0, kind: PlatformKind::SolidGround, bridge_group: None, bridge_seg: 0 },
     ];
     for step in 0..11 {
-        let y = world_h - 280.0 - step as f32 * 155.0;
+        let y = 1760.0 - step as f32 * 119.0;
         let left_side = step % 2 == 0;
         if left_side {
-            platforms.push(PlatformDef { x: 180.0, y, w: 540.0, h: 28.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
-            platforms.push(PlatformDef { x: 920.0, y: y - 40.0, w: 460.0, h: 28.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
+            platforms.push(PlatformDef { x: 140.0, y, w: 580.0, h: 28.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
+            platforms.push(PlatformDef { x: 860.0, y: y - 20.0, w: 560.0, h: 28.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
         } else {
-            platforms.push(PlatformDef { x: 460.0, y, w: 640.0, h: 28.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
+            platforms.push(PlatformDef { x: 420.0, y, w: 720.0, h: 28.0, kind: PlatformKind::OneWay, bridge_group: None, bridge_seg: 0 });
         }
     }
     // Summit Boss Arena
@@ -398,17 +398,17 @@ fn stage_3_waterfall() -> StageDef {
 
     let mut enemies = Vec::new();
     for step in 1..10 {
-        let y = world_h - 280.0 - step as f32 * 155.0;
+        let y = 1760.0 - step as f32 * 119.0;
         enemies.push(EnemySpawn {
-            x: if step % 2 == 0 { 420.0 } else { 1080.0 },
+            x: if step % 2 == 0 { 420.0 } else { 920.0 },
             y,
             kind: if step % 3 == 0 { EnemyKind::Turret } else { EnemyKind::Sniper },
             hp: if step % 3 == 0 { 82.0 } else { 34.0 },
         });
     }
     let pods = vec![
-        PodSpawn { trigger_x: 780.0, trigger_y: world_h - 460.0, pickup: PickupKind::Spread },
-        PodSpawn { trigger_x: 680.0, trigger_y: world_h - 1100.0, pickup: PickupKind::Fireball },
+        PodSpawn { trigger_x: 780.0, trigger_y: 1600.0, pickup: PickupKind::Spread },
+        PodSpawn { trigger_x: 680.0, trigger_y: 1040.0, pickup: PickupKind::Fireball },
         PodSpawn { trigger_x: 760.0, trigger_y: 620.0, pickup: PickupKind::Rapid },
     ];
     StageDef {
@@ -421,7 +421,7 @@ fn stage_3_waterfall() -> StageDef {
         world_w: DESIGN_W,
         world_h,
         spawn_x: 340.0,
-        spawn_y: world_h - 190.0,
+        spawn_y: 1830.0,
         boss_kind: BossKind::TwinClawAlien,
         boss_hp: 1380.0,
         boss_x: 1180.0,

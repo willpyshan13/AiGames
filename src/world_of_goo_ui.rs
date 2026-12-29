@@ -1644,6 +1644,19 @@ pub(super) fn world_of_goo_ui(
 
             // Level selector drawer overlay
             if g.level_drawer_open {
+                root.spawn((
+                    Button,
+                    Action::WorldOfGoo(WorldOfGooAction::ToggleLevels),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        top: Val::Px(0.0),
+                        width: Val::Px(width),
+                        height: Val::Px(height),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.02, 0.05, 0.09, 0.56)),
+                ));
                 let panel = glass_panel(root, 124.0, 96.0, 1320.0, 520.0, ox, oy, k, HUD_DEEP, CYAN_GLOW, 24.0);
                 root.commands().entity(panel).with_children(|p| {
                     p.spawn((
@@ -1652,6 +1665,24 @@ pub(super) fn world_of_goo_ui(
                         TextFont { font: art.font.clone(), font_size: 22.0 * k, ..default() },
                         TextColor(TEXT_GOLD),
                     ));
+                    hud_btn(
+                        p,
+                        art,
+                        "关闭",
+                        WorldOfGooAction::ToggleLevels,
+                        1206.0,
+                        18.0,
+                        86.0,
+                        40.0,
+                        0.0,
+                        0.0,
+                        k,
+                        Color::srgb(0.76, 0.24, 0.24),
+                        Color::srgb(1.0, 0.68, 0.68),
+                        TEXT_WHITE,
+                        17.0,
+                        12.0,
+                    );
                     for (idx, ldef) in g.levels.iter().enumerate() {
                         let col = idx % 4;
                         let row = idx / 4;

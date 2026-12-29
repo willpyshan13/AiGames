@@ -3,6 +3,9 @@ pub mod angry_birds_canvas;
 pub mod angry_birds_game;
 pub mod angry_birds_levels;
 pub mod bad_piggies_game;
+pub mod battle_city_canvas;
+pub mod battle_city_game;
+pub mod battle_city_levels;
 pub mod bnb_game;
 pub mod carrot_defense_canvas;
 pub mod carrot_defense_game;
@@ -21,7 +24,6 @@ pub mod mecha_survivor_game;
 pub mod poly_bridge_game;
 pub mod puzzle_game;
 pub mod townscaper_game;
-pub mod web_game;
 pub mod world_of_goo_game;
 
 pub fn run() {
